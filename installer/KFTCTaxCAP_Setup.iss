@@ -73,7 +73,8 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Microsoft Antimalware\Exclusions\Paths";
 ; 1) VC++ 런타임 — 이미 같은/새 버전이 있으면 아무것도 하지 않고 끝난다(종료코드 1638).
 Filename: "{tmp}\vc_redist.x86.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Visual C++ 런타임 설치 중..."; Flags: waituntilterminated
 ; 2) 작업 스케줄러 — 로그온 20초 후 관리자 권한으로 자동 실행(UAC 창 없이 상주 시작, 트레이 준비 전 실행 방지).
-Filename: "{sys}\schtasks.exe"; Parameters: "/create /tn ""{#AppName}"" /tr ""\""{app}\{#AppExeName}\"""" /sc onlogon /rl highest /delay 0000:20 /f"; Flags: runhidden waituntilterminated
+;    --tray: 창을 띄우지 않고 트레이 아이콘만 표시(PRD_WPF.md 3.2, 2026-10-16).
+Filename: "{sys}\schtasks.exe"; Parameters: "/create /tn ""{#AppName}"" /tr ""\""{app}\{#AppExeName}\"" --tray"" /sc onlogon /rl highest /delay 0000:20 /f"; Flags: runhidden waituntilterminated
 ; 3) schtasks CLI로 지정할 수 없는 설정을 Task Scheduler COM으로 보정한다.
 ;    ExecutionTimeLimit 기본 72시간 -> 무기한(상주 프로그램이 3일마다 강제 종료되는 것 방지)
 ;    배터리 관련 2개 -> 해제

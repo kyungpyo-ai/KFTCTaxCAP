@@ -46,6 +46,10 @@ public partial class HomeWindow : Window
         ViewModel.PaymentScreenRequested += OnPaymentScreenRequested;
         ViewModel.AlertRequested += (_, m) => AlertDialog.Show(this, m.Text, "KFTCTaxCAP", m.Kind);
         SourceInitialized += HomeWindow_SourceInitialized;
+
+        // PRD 3.6(2026-10-16): 트레이 아이콘은 앱이 실행되는 동안 항상 표시한다(종료 시에만 제거).
+        EnsureTrayIcon();
+        _trayIcon!.Visible = true;
     }
 
     /// <summary>
@@ -283,8 +287,6 @@ public partial class HomeWindow : Window
 
     private void MinimizeToTray()
     {
-        EnsureTrayIcon();
-        _trayIcon!.Visible = true;
         Hide();
     }
 
@@ -305,18 +307,25 @@ public partial class HomeWindow : Window
         }
     }
 
+    /// <summary>
+    /// PRD 3.2(2026-10-16) — PC 시작 자동 실행(<c>--tray</c>)일 때 창을 띄우지 않고 트레이에만 둔다.
+    /// Show() 대신 HWND만 만들어 두어(SourceInitialized 실행) 다른 창이 이 창을 소유자로 삼아도 안전하다.
+    /// </summary>
+    internal void StartHiddenInTray() => new WindowInteropHelper(this).EnsureHandle();
+
+    /// <summary>PRD 3.2(2026-10-16) — 이미 실행 중일 때 바로가기를 다시 실행하면 App이 이 메서드로 창을 띄운다.</summary>
+    internal void ShowFromExternalRequest() => RestoreFromTray();
+
     private void RestoreFromTray()
     {
         _hiddenForPaymentNotice = false;
         Show();
         WindowState = WindowState.Normal;
         Activate();
-        if (_trayIcon != null)
-            _trayIcon.Visible = false;
     }
 
     /// <summary>
-    /// NotifyIcon 지연 생성. 아이콘은 앱 아이콘(Assets/Icons/KFTCTaxCAP.ico, 2026-10-12)을 리소스에서 읽되
+    /// NotifyIcon 생성(생성자에서 1회). 아이콘은 앱 아이콘(Assets/Icons/KFTCTaxCAP.ico, 2026-10-12)을 리소스에서 읽되
     /// 트레이 크기(SystemInformation.SmallIconSize — 100% 16px, 150% 24px 등)에 맞는 이미지를 고른다.
     /// 실행 파일에서 꺼내는 ExtractAssociatedIcon은 32px 하나만 돌려줘 트레이에서 축소돼 흐려진다.
     /// </summary>

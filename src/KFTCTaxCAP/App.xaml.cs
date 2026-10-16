@@ -74,6 +74,26 @@ public partial class App : Application
     /// </summary>
     private Mutex? _singleInstanceMutex;
 
+    /// <summary>
+    /// PC 시작 자동 실행 표시 인자(PRD_WPF.md 3.2, 2026-10-16). 설치 파일이 작업 스케줄러에 붙인다.
+    /// 이 인자로 기동하면 홈 화면을 띄우지 않고 트레이 아이콘만 표시한다.
+    /// </summary>
+    private const string TrayStartArg = "--tray";
+
+    /// <summary>
+    /// 이미 실행 중인 인스턴스에 "홈 화면을 띄워라"를 알리는 이벤트(PRD_WPF.md 3.2, 2026-10-16).
+    /// 실행 중인 인스턴스가 만들어 기다리고, 중복 실행된 프로세스가 열어 Set한다.
+    /// </summary>
+    private const string ShowWindowEventName = @"Local\KFTCTaxCAP_ShowWindow";
+
+    private EventWaitHandle? _showWindowEvent;
+    private RegisteredWaitHandle? _showWindowWait;
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern bool AllowSetForegroundWindow(int dwProcessId);
+
+    private const int ASFW_ANY = -1;
+
     protected override void OnStartup(StartupEventArgs e)
     {
         // 배포본(KFTC_DISTRIBUTION — scripts/make_installer.ps1이 켠다, 2026-10-15)은 개발용 진단 인자를 전부
@@ -81,6 +101,12 @@ public partial class App : Application
         // 실수로 돌면 안 되는 것이 있고, 인자가 있으면 아래 단일 인스턴스 가드도 건너뛰기 때문이다.
         // 개발 PC의 Debug/Release 빌드(--memory-clear-test 등 Release 증적 포함)는 그대로 인자를 받는다.
         string[] args = e.Args;
+
+        // --tray(PC 시작 자동 실행)는 진단 인자가 아니라 정식 기동 인자다 — 배포본에서도 받고, 떼어 낸 뒤
+        // 인자 없는 정상 기동과 똑같이 단일 인스턴스 가드를 거친다(PRD_WPF.md 3.2, 2026-10-16).
+        bool startInTray = args.Length == 1 && string.Equals(args[0], TrayStartArg, StringComparison.OrdinalIgnoreCase);
+        if (startInTray)
+            args = Array.Empty<string>();
 #if KFTC_DISTRIBUTION
         string[] ignoredArgs = args;
         args = Array.Empty<string>();
@@ -95,9 +121,16 @@ public partial class App : Application
         // 간주한다.
         if (args.Length == 0 && !TryAcquireSingleInstance())
         {
+            // 사용자가 직접 다시 실행한 경우 실행 중인 인스턴스의 홈 화면을 앞으로 띄운다(PRD_WPF.md 3.2).
+            // 자동 실행이 겹친 경우(--tray)는 창을 띄우지 않는다.
+            if (!startInTray)
+                SignalRunningInstanceToShow();
             Shutdown();
             return;
         }
+
+        if (args.Length == 0)
+            ListenForShowWindowRequests();
 
         // Phase 22(docs/operations/development_plan.md P22-3/P22-4, PRD.md §1.3-a/§1.3-d): 로그 싱크
         // 목록을 앱 기동 시 한 번 구성한다. 다른 모든 FileLogger 호출보다 먼저 실행돼야 한다.
@@ -602,6 +635,15 @@ public partial class App : Application
             // 정상 동작이므로 어긋난다. 데모는 이 명시적 인자로만 접근하게 분리했다.
             StartupUri = new Uri("Views/PaymentNoticeWindow.xaml", UriKind.Relative);
         }
+        else if (startInTray)
+        {
+            // PC 시작 자동 실행(PRD_WPF.md 3.2, 2026-10-16): 홈 화면을 만들되 띄우지 않고 트레이 아이콘만 둔다.
+            // StartupUri로 만든 창은 Application이 곧바로 Show()하므로 직접 만든다.
+            var home = new HomeWindow();
+            MainWindow = home;
+            home.StartHiddenInTray();
+            FileLogger.Info(LogCategory.App, "자동 실행(--tray) — 트레이로 시작");
+        }
         else
         {
             // 기본 실행: 홈 화면(원본 앱 정상 동작과 일치 — 1차 범위 완료 문서 참고).
@@ -634,6 +676,8 @@ public partial class App : Application
     {
         // P22-6(PRD.md §1.5 경계 표 "앱 수명" — 종료).
         FileLogger.Info(LogCategory.App, "애플리케이션 종료 시작");
+        _showWindowWait?.Unregister(null);
+        _showWindowEvent?.Dispose();
         PosServer?.Stop();
         PaymentQueue?.Stop(TimeSpan.FromSeconds(5));
         ReaderConnections?.CloseAll();
@@ -704,5 +748,47 @@ public partial class App : Application
 
         _singleInstanceMutex = mutex;
         return true;
+    }
+
+    /// <summary>
+    /// 실행 중인 인스턴스로서 "홈 화면을 띄워라" 신호를 기다린다(PRD_WPF.md 3.2, 2026-10-16).
+    /// 실패해도 기동은 계속한다 — 다시 실행했을 때 창이 안 뜨는 것 외에는 영향이 없다.
+    /// </summary>
+    private void ListenForShowWindowRequests()
+    {
+        try
+        {
+            _showWindowEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ShowWindowEventName);
+            _showWindowWait = ThreadPool.RegisterWaitForSingleObject(
+                _showWindowEvent,
+                (_, _) => Dispatcher.BeginInvoke(new Action(() => (MainWindow as HomeWindow)?.ShowFromExternalRequest())),
+                null,
+                Timeout.Infinite,
+                executeOnlyOnce: false);
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.App, $"창 표시 신호 대기 등록 실패: {ex.Message}", code: null, transactionId: null);
+        }
+    }
+
+    /// <summary>
+    /// 중복 실행된 프로세스가 실행 중인 인스턴스에 창 표시를 요청한다. 사용자가 클릭해 얻은 포그라운드 권한을
+    /// 넘겨줘야(AllowSetForegroundWindow) 실행 중인 인스턴스의 Activate()가 포커스 잠금에 막히지 않는다.
+    /// </summary>
+    private static void SignalRunningInstanceToShow()
+    {
+        try
+        {
+            using (EventWaitHandle showEvent = EventWaitHandle.OpenExisting(ShowWindowEventName))
+            {
+                AllowSetForegroundWindow(ASFW_ANY);
+                showEvent.Set();
+            }
+        }
+        catch (Exception)
+        {
+            // 실행 중인 인스턴스가 다른 세션이거나 아직 대기 등록 전이면 조용히 넘어간다.
+        }
     }
 }
