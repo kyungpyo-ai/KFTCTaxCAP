@@ -144,6 +144,22 @@ public partial class ShopSetupWindow : Window
     }
 
     /// <summary>
+    /// 트레이 메뉴 "프로그램 종료"에서 사용자가 종료를 확정했을 때(PRD_WPF.md §3.6, 2026-10-16) — 변경 확인을 다시
+    /// 묻지 않고 저장 없이 닫는다(취소와 같음).
+    /// </summary>
+    internal void CloseDiscardingChanges()
+    {
+        if (FieldInfoPopup.IsOpen)
+            FieldInfoPopup.IsOpen = false;
+
+        _closeHandled = true;
+        if (Owner != null)
+            DialogResult = false;
+        else
+            Close();
+    }
+
+    /// <summary>
     /// 2026-09-02 개선권장 9 — <see cref="ReaderSetupWindow.ReaderSetupWindow_Closing"/>과 동일
     /// 원칙. 취소 버튼을 거치지 않은 닫기(X, Alt+F4)를 가로채 같은 dirty-check를 적용한다.
     /// <see cref="_closeHandled"/>면(취소 버튼이 이미 처리) 아무것도 하지 않는다.

@@ -4,6 +4,7 @@ using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
 using KFTCTaxCAP.ViewModels;
+using KFTCTaxCAP.ViewModels.Alerts;
 using KFTCTaxCAP.Views.Dialogs;
 
 namespace KFTCTaxCAP.Views;
@@ -34,6 +35,15 @@ public partial class HomeWindow : Window
 
     /// <summary>결제 알림창 때문에 트레이로 내려갔는지(<see cref="MinimizeToTrayForPaymentNotice"/>) — 결제창을 닫을 때 복원 판단용.</summary>
     private bool _hiddenForPaymentNotice;
+    private bool _exitConfirmOpen;
+
+    /// <summary>지금 열려 있는 설정창(리더기/가맹점, 모달) — 트레이 메뉴가 잠금·"열림" 표시와 종료 처리에 쓴다
+    /// (PRD 3.6, 2026-10-16). 워밍업 인스턴스는 넣지 않는다.</summary>
+    private Window? _openSetupDialog;
+
+    private TrayMenuWindow? _trayMenu;
+
+    internal const string ExitQuestion = "프로그램을 종료하시겠습니까?";
 
     public HomeViewModel ViewModel { get; } = new();
 
@@ -60,6 +70,8 @@ public partial class HomeWindow : Window
     /// </summary>
     private void HomeWindow_SourceInitialized(object? sender, EventArgs e)
     {
+        HwndSource.FromHwnd(new WindowInteropHelper(this).Handle)?.AddHook(CloseCommandHook);
+
         if (!IsWindows10Build17763OrGreater())
             return;
 
@@ -147,8 +159,7 @@ public partial class HomeWindow : Window
             return;
         }
 
-        var dialog = new ReaderSetupWindow { Owner = this };
-        dialog.ShowDialog();
+        ShowSetupDialog(new ReaderSetupWindow { Owner = this });
     }
 
     /// <summary>
@@ -166,8 +177,35 @@ public partial class HomeWindow : Window
             return;
         }
 
-        var dialog = new ShopSetupWindow { Owner = this };
-        dialog.ShowDialog();
+        ShowSetupDialog(new ShopSetupWindow { Owner = this });
+    }
+
+    /// <summary>설정창을 모달로 열고, 열려 있는 동안 <see cref="_openSetupDialog"/>에 기록한다. 이미 하나가 열려
+    /// 있으면(트레이 메뉴 경로 등) 새로 열지 않고 그 창을 앞으로 가져온다 — 두 설정창이 겹치지 않게.</summary>
+    private void ShowSetupDialog(Window dialog)
+    {
+        if (_openSetupDialog != null)
+        {
+            BringToFront(_openSetupDialog);
+            return;
+        }
+
+        _openSetupDialog = dialog;
+        try
+        {
+            dialog.ShowDialog();
+        }
+        finally
+        {
+            _openSetupDialog = null;
+        }
+    }
+
+    private static void BringToFront(Window window)
+    {
+        if (window.WindowState == WindowState.Minimized)
+            window.WindowState = WindowState.Normal;
+        window.Activate();
     }
 
     /// <summary>
@@ -269,6 +307,24 @@ public partial class HomeWindow : Window
 
     private void ExitButton_Click(object sender, RoutedEventArgs e) => ShutdownApp();
 
+    private const int WM_SYSCOMMAND = 0x0112;
+    private const int SC_CLOSE = 0xF060;
+
+    /// <summary>
+    /// 타이틀바 X 버튼·Alt+F4·시스템 메뉴/작업 표시줄 "창 닫기"는 모두 WM_SYSCOMMAND(SC_CLOSE)로 들어온다 —
+    /// 여기서 "프로그램 종료" 버튼과 같은 확인을 거친다. Closing 이벤트에서 묻지 않는 이유: Closing은
+    /// Application.Shutdown()과 Windows 로그오프/종료 때도 불려 그때는 묻지 않고 닫혀야 한다.
+    /// </summary>
+    private IntPtr CloseCommandHook(IntPtr hwnd, int msg, IntPtr wParam, IntPtr lParam, ref bool handled)
+    {
+        if (msg == WM_SYSCOMMAND && (wParam.ToInt64() & 0xFFF0) == SC_CLOSE)
+        {
+            handled = true;
+            ShutdownApp();
+        }
+        return IntPtr.Zero;
+    }
+
     private void HomeWindow_Closing(object? sender, System.ComponentModel.CancelEventArgs e)
     {
         // 타이틀바 X 버튼(또는 Alt+F4)으로 닫는 경우에도 트레이 아이콘 잔상이 남지 않도록 정리.
@@ -276,8 +332,50 @@ public partial class HomeWindow : Window
         _trayIcon = null;
     }
 
+    /// <summary>
+    /// 홈 화면 "프로그램 종료" 버튼·트레이 메뉴 "프로그램 종료" 공통 — 원본 MFC와 같은 문구로 종료 여부를 먼저 묻는다.
+    /// 알림창이 떠 있는 동안 트레이 메뉴를 다시 눌러 질문이 겹치지 않도록 막는다.
+    /// 설정창이 열려 있으면(트레이 경로) 그 창을 앞으로 가져와 그 위에 묻고, "예"면 저장하지 않은 변경을 버리고
+    /// 설정창을 닫은 뒤 종료한다 — 설정창 자체의 "저장하지 않고 닫을까요?" 질문은 다시 띄우지 않는다(PRD 3.6).
+    /// </summary>
     private void ShutdownApp()
     {
+        if (_exitConfirmOpen)
+            return;
+
+        var setupDialog = _openSetupDialog;
+        Window owner = this;
+        if (setupDialog != null)
+        {
+            RestoreFromTray();
+            BringToFront(setupDialog);
+            owner = setupDialog;
+        }
+
+        _exitConfirmOpen = true;
+        AlertResult result;
+        try
+        {
+            result = AlertDialog.Show(owner, ExitQuestion, "KFTCTaxCAP", AlertKind.Question, AlertButtons.YesNo);
+        }
+        finally
+        {
+            _exitConfirmOpen = false;
+        }
+
+        if (result != AlertResult.Yes)
+            return;
+
+        switch (setupDialog)
+        {
+            case ReaderSetupWindow reader:
+                reader.CloseDiscardingChanges();
+                break;
+            case ShopSetupWindow shop:
+                shop.CloseDiscardingChanges();
+                break;
+        }
+
         _trayIcon?.Dispose();
         _trayIcon = null;
         Application.Current.Shutdown();
@@ -353,36 +451,81 @@ public partial class HomeWindow : Window
             Icon = icon,
             Text = "KFTCTaxCAP",
             Visible = false,
-            ContextMenuStrip = BuildTrayContextMenu(),
         };
         _trayIcon.DoubleClick += (_, _) => RestoreFromTray();
+        _trayIcon.MouseUp += (_, e) =>
+        {
+            if (e.Button == System.Windows.Forms.MouseButtons.Right)
+                ShowTrayMenu();
+        };
     }
 
     /// <summary>
-    /// PRD 3.6 트레이 우클릭 메뉴: 열기 / 리더기 설정 / 가맹점 설정 / 구분선 / 프로그램 종료.
-    /// WinForms ContextMenuStrip을 사용(WPF ContextMenu를 NotifyIcon에 붙이려면 SetForegroundWindow
-    /// 등 별도 포커스 트릭이 필요해 신뢰성이 떨어짐 — CLAUDE.md 서브에이전트 지침대로 과도한
-    /// 추상화 없이 표준적이고 안정적인 방식을 택함). "완전히 동일한 커스텀 스타일"까지는 구현하지
-    /// 않았고 항목 구성/동작만 PRD를 따름(작업 지시사항 명시적으로 허용).
+    /// PRD 3.6 트레이 우클릭 메뉴(2026-10-16 개편) — 원본 CTrayPopup 형태의 커스텀 메뉴(<see cref="TrayMenuWindow"/>).
+    /// 열 때의 상태로 항목을 잠근다: 설정창이 열려 있으면 그 항목은 "열림"(누르면 앞으로), 다른 설정 항목은 잠금.
+    /// 결제 진행 중이면 두 설정 항목 잠금. 결제는 홈 카드와 같다(설정창이 열려 있으면 잠금, 결제 화면이 열려 있으면
+    /// "열림" — 누르면 앞으로). 종료 확인창이 떠 있으면 메뉴 대신 그 확인창을 앞으로 가져온다.
+    /// 항목 동작은 메뉴가 닫힌 뒤(BeginInvoke) 실행한다 — 메뉴 창이 남은 채 모달이 뜨지 않게.
     /// </summary>
-    private System.Windows.Forms.ContextMenuStrip BuildTrayContextMenu()
+    private void ShowTrayMenu()
     {
-        var menu = new System.Windows.Forms.ContextMenuStrip();
+        _trayMenu?.Close();
 
-        menu.Items.Add("KFTCTaxCAP 열기", null, (_, _) => RestoreFromTray());
-        menu.Items.Add("리더기 설정", null, (_, _) =>
+        if (_exitConfirmOpen)
         {
-            RestoreFromTray();
-            OpenReaderSetup();
-        });
-        menu.Items.Add("가맹점 설정", null, (_, _) =>
-        {
-            RestoreFromTray();
-            OpenShopSetup();
-        });
-        menu.Items.Add(new System.Windows.Forms.ToolStripSeparator());
-        menu.Items.Add("프로그램 종료", null, (_, _) => ShutdownApp());
+            foreach (Window w in Application.Current.Windows)
+            {
+                if (w is AlertDialog)
+                    BringToFront(w);
+            }
+            return;
+        }
 
-        return menu;
+        var state = _openSetupDialog switch
+        {
+            ReaderSetupWindow => TrayMenuState.ReaderSetupOpen,
+            ShopSetupWindow => TrayMenuState.ShopSetupOpen,
+            _ when App.PaymentQueue?.IsProcessing == true => TrayMenuState.PaymentInProgress,
+            _ => TrayMenuState.Idle,
+        };
+
+        var viewModel = new TrayMenuViewModel(state, _paymentScreenWindow != null);
+        var menu = new TrayMenuWindow(viewModel);
+        viewModel.ActionRequested += (_, action) =>
+            Dispatcher.BeginInvoke(new Action(() => OnTrayMenuAction(action)), DispatcherPriority.Background);
+        menu.Closed += (_, _) =>
+        {
+            if (ReferenceEquals(_trayMenu, menu))
+                _trayMenu = null;
+        };
+        _trayMenu = menu;
+        menu.ShowAtCursor();
+    }
+
+    private void OnTrayMenuAction(TrayMenuAction action)
+    {
+        switch (action)
+        {
+            case TrayMenuAction.Open:
+                RestoreFromTray();
+                if (_openSetupDialog != null)
+                    BringToFront(_openSetupDialog);
+                break;
+            case TrayMenuAction.ReaderSetup:
+                RestoreFromTray();
+                OpenReaderSetup();
+                break;
+            case TrayMenuAction.ShopSetup:
+                RestoreFromTray();
+                OpenShopSetup();
+                break;
+            case TrayMenuAction.PaymentScreen:
+                RestoreFromTray();
+                OpenPaymentScreen();
+                break;
+            case TrayMenuAction.Exit:
+                ShutdownApp();
+                break;
+        }
     }
 }

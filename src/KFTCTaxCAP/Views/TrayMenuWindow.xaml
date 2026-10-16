@@ -1,0 +1,252 @@
+<Window x:Class="KFTCTaxCAP.Views.TrayMenuWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        WindowStartupLocation="Manual"
+        ShowInTaskbar="False"
+        Topmost="True"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True"
+        Title="KFTCTaxCAP"
+        Deactivated="Window_Deactivated"
+        PreviewKeyDown="Window_PreviewKeyDown">
+    <!--
+        트레이 우클릭 메뉴(PRD_WPF.md §3.6, 2026-10-16). 원본 MFC CTrayPopup(ModernUI.cpp — 모서리 12 카드, 그림자,
+        항목 안쪽 둥근 강조, 종료만 빨강)을 재현하고 개선했다: 앱 이름·상태 헤더, 항목 아이콘, 설정창 열림/결제 중 잠금.
+        구조는 알림창(Views/Dialogs/AlertDialog.xaml)과 같다 — 그림자는 텍스트 없는 배경 층에만 걸고(Effect가 걸린
+        요소의 텍스트는 흐려진다), 내용 카드는 불투명 흰 배경 위에서 ClearType을 다시 켠다.
+        바깥을 누르면(창 비활성) 닫힌다 — 원본은 저수준 마우스 훅으로 같은 일을 했다.
+    -->
+    <Window.Resources>
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+
+        <SolidColorBrush x:Key="TrayItemTextBrush" Color="#333D4B"/>
+        <SolidColorBrush x:Key="TrayItemIconBrush" Color="#6B7684"/>
+        <SolidColorBrush x:Key="TrayItemHoverBgBrush" Color="#EEF4FF"/>
+        <SolidColorBrush x:Key="TrayItemHoverIconBrush" Color="#1B64F2"/>
+        <SolidColorBrush x:Key="TrayItemPressedBgBrush" Color="#DCEAFF"/>
+        <SolidColorBrush x:Key="TrayItemDisabledBrush" Color="#C1C8D1"/>
+        <SolidColorBrush x:Key="TrayDangerTextBrush" Color="#F04452"/>
+        <SolidColorBrush x:Key="TrayDangerHoverBgBrush" Color="#FFEEF0"/>
+        <SolidColorBrush x:Key="TrayDangerPressedBgBrush" Color="#FFDDE1"/>
+        <SolidColorBrush x:Key="TrayStatusIdleBrush" Color="#22C55E"/>
+        <SolidColorBrush x:Key="TrayStatusBusyBrush" Color="#3182F6"/>
+        <SolidColorBrush x:Key="TrayOpenBadgeBgBrush" Color="#EBF4FF"/>
+        <SolidColorBrush x:Key="TrayOpenBadgeTextBrush" Color="#1B64F2"/>
+        <SolidColorBrush x:Key="TraySeparatorBrush" Color="#F0F2F5"/>
+
+        <!-- 항목 버튼: Content = 글자(또는 글자 + "열림" 표시), Tag = 아이콘 Geometry(면 채우기).
+             종료 항목만 선 아이콘이라 아래 TrayDangerItemButtonStyle이 템플릿을 따로 둔다. -->
+        <Style x:Key="TrayItemButtonStyle" TargetType="Button">
+            <Setter Property="Height" Value="36"/>
+            <Setter Property="Focusable" Value="False"/>
+            <Setter Property="Cursor" Value="Hand"/>
+            <Setter Property="Foreground" Value="{StaticResource TrayItemTextBrush}"/>
+            <Setter Property="FontFamily" Value="{StaticResource PretendardMediumFontFamily}"/>
+            <Setter Property="FontSize" Value="13"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Margin="6,1" CornerRadius="8" Background="Transparent" Padding="12,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path x:Name="Icon" Grid.Column="0" Width="16" Height="16" Stretch="Uniform"
+                                      VerticalAlignment="Center" Data="{TemplateBinding Tag}"
+                                      Fill="{StaticResource TrayItemIconBrush}"/>
+                                <ContentPresenter Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
+                                                  RecognizesAccessKey="False"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource TrayItemHoverBgBrush}"/>
+                                <Setter TargetName="Icon" Property="Fill" Value="{StaticResource TrayItemHoverIconBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource TrayItemPressedBgBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsEnabled" Value="False">
+                                <Setter Property="Foreground" Value="{StaticResource TrayItemDisabledBrush}"/>
+                                <Setter TargetName="Icon" Property="Fill" Value="{StaticResource TrayItemDisabledBrush}"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 프로그램 종료(원본 bDanger) — 글자·아이콘 빨강, 강조도 연빨강 -->
+        <Style x:Key="TrayDangerItemButtonStyle" TargetType="Button" BasedOn="{StaticResource TrayItemButtonStyle}">
+            <Setter Property="Foreground" Value="{StaticResource TrayDangerTextBrush}"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="Button">
+                        <Border x:Name="Bg" Margin="6,1" CornerRadius="8" Background="Transparent" Padding="12,0">
+                            <Grid>
+                                <Grid.ColumnDefinitions>
+                                    <ColumnDefinition Width="16"/>
+                                    <ColumnDefinition Width="*"/>
+                                </Grid.ColumnDefinitions>
+                                <Path Grid.Column="0" Width="16" Height="16" Stretch="Uniform" VerticalAlignment="Center"
+                                      Data="{TemplateBinding Tag}" Stroke="{StaticResource TrayDangerTextBrush}"
+                                      StrokeThickness="1.6" StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                                <ContentPresenter Grid.Column="1" Margin="10,0,0,0" VerticalAlignment="Center"
+                                                  RecognizesAccessKey="False"/>
+                            </Grid>
+                        </Border>
+                        <ControlTemplate.Triggers>
+                            <Trigger Property="IsMouseOver" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource TrayDangerHoverBgBrush}"/>
+                            </Trigger>
+                            <Trigger Property="IsPressed" Value="True">
+                                <Setter TargetName="Bg" Property="Background" Value="{StaticResource TrayDangerPressedBgBrush}"/>
+                            </Trigger>
+                        </ControlTemplate.Triggers>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
+
+        <!-- 설정창이 열려 있는 항목의 오른쪽 "열림" 표시 -->
+        <Style x:Key="TrayOpenBadgeStyle" TargetType="Border">
+            <Setter Property="DockPanel.Dock" Value="Right"/>
+            <Setter Property="Background" Value="{StaticResource TrayOpenBadgeBgBrush}"/>
+            <Setter Property="CornerRadius" Value="6"/>
+            <Setter Property="Padding" Value="6,1,6,2"/>
+            <Setter Property="VerticalAlignment" Value="Center"/>
+        </Style>
+        <Style x:Key="TrayOpenBadgeTextStyle" TargetType="TextBlock">
+            <Setter Property="Text" Value="열림"/>
+            <Setter Property="FontFamily" Value="{StaticResource PretendardFontFamily}"/>
+            <Setter Property="FontSize" Value="11"/>
+            <Setter Property="FontWeight" Value="Bold"/>
+            <Setter Property="Foreground" Value="{StaticResource TrayOpenBadgeTextBrush}"/>
+        </Style>
+
+        <!-- 아이콘 — 리더기·가맹점·결제는 홈 화면 카드 아이콘(HomeWindow.xaml, 28 단위)과 같은 모양 -->
+        <Geometry x:Key="TrayOpenIcon">M3.5,2.5 H12.5 A2,2 0 0 1 14.5,4.5 V11.5 A2,2 0 0 1 12.5,13.5 H3.5 A2,2 0 0 1 1.5,11.5 V4.5 A2,2 0 0 1 3.5,2.5 Z M3,6 V11.5 A0.5,0.5 0 0 0 3.5,12 H12.5 A0.5,0.5 0 0 0 13,11.5 V6 Z</Geometry>
+        <GeometryGroup x:Key="TrayReaderIcon" FillRule="EvenOdd">
+            <RectangleGeometry Rect="4.5,2.25,19,23.5" RadiusX="3" RadiusY="3"/>
+            <RectangleGeometry Rect="7.5,5.25,13,8" RadiusX="1.5" RadiusY="1.5"/>
+            <RectangleGeometry Rect="7.5,15,3.4,2.6" RadiusX="0.7" RadiusY="0.7"/>
+            <RectangleGeometry Rect="12.3,15,3.4,2.6" RadiusX="0.7" RadiusY="0.7"/>
+            <RectangleGeometry Rect="17.1,15,3.4,2.6" RadiusX="0.7" RadiusY="0.7"/>
+            <RectangleGeometry Rect="7.5,18.8,3.4,2.6" RadiusX="0.7" RadiusY="0.7"/>
+            <RectangleGeometry Rect="12.3,18.8,3.4,2.6" RadiusX="0.7" RadiusY="0.7"/>
+            <RectangleGeometry Rect="17.1,18.8,3.4,2.6" RadiusX="0.7" RadiusY="0.7"/>
+            <RectangleGeometry Rect="8.5,23,11,1.2" RadiusX="0.6" RadiusY="0.6"/>
+        </GeometryGroup>
+        <GeometryGroup x:Key="TrayShopIcon" FillRule="EvenOdd">
+            <PathGeometry Figures="M14,3 L26,11 L2,11 Z"/>
+            <RectangleGeometry Rect="3.5,11,21,15"/>
+            <RectangleGeometry Rect="10.5,17.5,6,8.5"/>
+        </GeometryGroup>
+        <GeometryGroup x:Key="TrayPaymentIcon" FillRule="EvenOdd">
+            <RectangleGeometry Rect="1,4.5,26,19" RadiusX="2.5" RadiusY="2.5"/>
+            <RectangleGeometry Rect="1,9,26,3"/>
+            <RectangleGeometry Rect="7,14,9,6" RadiusX="1" RadiusY="1"/>
+            <RectangleGeometry Rect="8,15,2,1.8"/>
+            <RectangleGeometry Rect="11,15,2,1.8"/>
+            <RectangleGeometry Rect="14,15,2,1.8"/>
+            <RectangleGeometry Rect="8,17.8,2,1.8"/>
+            <RectangleGeometry Rect="11,17.8,2,1.8"/>
+            <RectangleGeometry Rect="14,17.8,2,1.8"/>
+        </GeometryGroup>
+        <Geometry x:Key="TrayExitIcon">M5,4.2 A5.6,5.6 0 1 0 11,4.2 M8,1.8 V7.6</Geometry>
+    </Window.Resources>
+
+    <Grid Width="216" Margin="16,12,16,20">
+        <!-- 그림자 전용 배경(텍스트 없음) -->
+        <Border CornerRadius="12" Background="{StaticResource CardBgBrush}">
+            <Border.Effect>
+                <DropShadowEffect Color="#1A202C" Opacity="0.14" BlurRadius="24" ShadowDepth="6" Direction="270"/>
+            </Border.Effect>
+        </Border>
+
+        <Border RenderOptions.ClearTypeHint="Enabled"
+                CornerRadius="12"
+                Background="{StaticResource CardBgBrush}"
+                BorderBrush="{StaticResource CardBorderBrush}"
+                BorderThickness="1"
+                Padding="0,6,0,6">
+            <StackPanel>
+                <!-- 헤더: 앱 이름 + 상태 -->
+                <Grid Height="38" Margin="18,0,16,0">
+                    <Grid.ColumnDefinitions>
+                        <ColumnDefinition Width="Auto"/>
+                        <ColumnDefinition Width="*"/>
+                        <ColumnDefinition Width="Auto"/>
+                    </Grid.ColumnDefinitions>
+                    <TextBlock Grid.Column="0" Text="KFTCTaxCAP" VerticalAlignment="Center"
+                               FontFamily="{StaticResource PretendardFontFamily}" FontSize="13" FontWeight="Bold"
+                               Foreground="{StaticResource TitleTextBrush}"/>
+                    <StackPanel Grid.Column="2" Orientation="Horizontal" VerticalAlignment="Center">
+                        <Ellipse x:Name="StatusDot" Width="7" Height="7" VerticalAlignment="Center" Margin="0,1,6,0">
+                            <Ellipse.Style>
+                                <Style TargetType="Ellipse">
+                                    <Setter Property="Fill" Value="{StaticResource TrayStatusBusyBrush}"/>
+                                    <Style.Triggers>
+                                        <DataTrigger Binding="{Binding IsIdle}" Value="True">
+                                            <Setter Property="Fill" Value="{StaticResource TrayStatusIdleBrush}"/>
+                                        </DataTrigger>
+                                    </Style.Triggers>
+                                </Style>
+                            </Ellipse.Style>
+                        </Ellipse>
+                        <TextBlock Text="{Binding StatusText}" VerticalAlignment="Center"
+                                   FontFamily="{StaticResource PretendardFontFamily}" FontSize="12"
+                                   Foreground="{StaticResource SubTextBrush}"/>
+                    </StackPanel>
+                </Grid>
+
+                <Rectangle Height="1" Margin="16,2,16,4" Fill="{StaticResource TraySeparatorBrush}"/>
+
+                <Button Style="{StaticResource TrayItemButtonStyle}" Content="KFTCTaxCAP 열기"
+                        Tag="{StaticResource TrayOpenIcon}" Command="{Binding OpenCommand}"/>
+                <Button Style="{StaticResource TrayItemButtonStyle}"
+                        Tag="{StaticResource TrayReaderIcon}" Command="{Binding ReaderSetupCommand}">
+                    <DockPanel LastChildFill="True">
+                        <Border Style="{StaticResource TrayOpenBadgeStyle}"
+                                Visibility="{Binding IsReaderSetupOpen, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource TrayOpenBadgeTextStyle}"/>
+                        </Border>
+                        <TextBlock Text="리더기 설정"/>
+                    </DockPanel>
+                </Button>
+                <Button Style="{StaticResource TrayItemButtonStyle}"
+                        Tag="{StaticResource TrayShopIcon}" Command="{Binding ShopSetupCommand}">
+                    <DockPanel LastChildFill="True">
+                        <Border Style="{StaticResource TrayOpenBadgeStyle}"
+                                Visibility="{Binding IsShopSetupOpen, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource TrayOpenBadgeTextStyle}"/>
+                        </Border>
+                        <TextBlock Text="가맹점 설정"/>
+                    </DockPanel>
+                </Button>
+                <Button Style="{StaticResource TrayItemButtonStyle}"
+                        Tag="{StaticResource TrayPaymentIcon}" Command="{Binding PaymentScreenCommand}">
+                    <DockPanel LastChildFill="True">
+                        <Border Style="{StaticResource TrayOpenBadgeStyle}"
+                                Visibility="{Binding ShowPaymentScreenBadge, Converter={StaticResource BoolToVisibility}}">
+                            <TextBlock Style="{StaticResource TrayOpenBadgeTextStyle}"/>
+                        </Border>
+                        <TextBlock Text="결제"/>
+                    </DockPanel>
+                </Button>
+
+                <Rectangle Height="1" Margin="16,4" Fill="{StaticResource TraySeparatorBrush}"/>
+
+                <Button Style="{StaticResource TrayDangerItemButtonStyle}" Content="프로그램 종료"
+                        Tag="{StaticResource TrayExitIcon}" Command="{Binding ExitCommand}"/>
+            </StackPanel>
+        </Border>
+    </Grid>
+</Window>

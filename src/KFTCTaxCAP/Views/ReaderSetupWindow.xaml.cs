@@ -235,6 +235,23 @@ public partial class ReaderSetupWindow : Window
     }
 
     /// <summary>
+    /// 트레이 메뉴 "프로그램 종료"에서 사용자가 종료를 확정했을 때(PRD_WPF.md §3.6, 2026-10-16) — 변경 확인을 다시
+    /// 묻지 않고 취소와 같은 정리(<see cref="ReaderSetupViewModel.DiscardPortChanges"/>)만 하고 닫는다.
+    /// </summary>
+    internal void CloseDiscardingChanges()
+    {
+        if (MultipadInfoPopup.IsOpen)
+            MultipadInfoPopup.IsOpen = false;
+
+        ViewModel.DiscardPortChanges();
+        _closeHandled = true;
+        if (Owner != null)
+            DialogResult = false;
+        else
+            Close();
+    }
+
+    /// <summary>
     /// 2026-08-20 추가 — X/Alt+F4 등 취소 버튼을 거치지 않는 모든 닫기 경로를 여기서 가로챈다.
     /// 확인/취소 버튼이 이미 자신의 정상 경로로 처리를 마쳤다면(<see cref="_closeHandled"/>) 아무
     /// 것도 하지 않는다. 그 외의 경우(X 클릭 등)는 취소와 동일하게 dirty-check 확인 →

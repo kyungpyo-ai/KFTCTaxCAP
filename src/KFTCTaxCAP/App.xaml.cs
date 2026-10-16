@@ -589,6 +589,26 @@ public partial class App : Application
                     "print <포트번호> <속도> | status <포트번호> <속도>");
             }
         }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--tray-menu-test")
+        {
+            // 개발/검증용(PRD_WPF.md §3.6, 2026-10-16): 트레이 우클릭 메뉴를 상태별로 커서 위치에 띄운다.
+            // `--tray-menu-test idle | payment | reader | shop [screen]` — screen이면 결제 화면 "열림". 메뉴가 닫히면 종료한다.
+            var state = (args.Length > 1 ? args[1].ToLowerInvariant() : "idle") switch
+            {
+                "payment" => ViewModels.TrayMenuState.PaymentInProgress,
+                "reader" => ViewModels.TrayMenuState.ReaderSetupOpen,
+                "shop" => ViewModels.TrayMenuState.ShopSetupOpen,
+                _ => ViewModels.TrayMenuState.Idle,
+            };
+            ShutdownMode = ShutdownMode.OnLastWindowClose;
+            Dispatcher.BeginInvoke(new Action(() =>
+            {
+                bool screenOpen = args.Length > 2 && args[2].ToLowerInvariant() == "screen";
+                var viewModel = new ViewModels.TrayMenuViewModel(state, screenOpen);
+                viewModel.ActionRequested += (_, action) => FileLogger.Info($"[tray-menu-test] 선택: {action}");
+                new Views.TrayMenuWindow(viewModel).ShowAtCursor();
+            }));
+        }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--alert-gallery")
         {
             // 개발/검증용(docs/alert_dialog/development_plan.md P38-2~P38-4 화면 검증, 최종 산출물 아님):
