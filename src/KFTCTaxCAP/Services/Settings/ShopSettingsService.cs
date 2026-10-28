@@ -189,6 +189,10 @@ public sealed class ShopSettingsService
     /// 취급하면 §2.3.2의 "빈 값은 거부" 규칙 하나로 통일되고, 관리자가 20자 넘는 값을 실수로
     /// 넣었다는 사실 자체는 아래 WARN 로그로 남으므로 현장에서 원인 추적은 여전히 가능하다.
     /// (동작 자체는 그대로다 — 이 주석만 최신 정책에 맞춰 정정했다.)
+    /// 2026-10-28 — SPEC 20261028판 p.19로 형식이 "세무서 사업자등록번호 10 + 일련번호 2 = 숫자 12자리"로 정해져,
+    /// 폴백 조건을 "20자 초과"에서 "숫자 12자리가 아님"(<see cref="ShopSettings.IsValidKioskId"/>)으로 넓혔다.
+    /// 옛 체계(징수관 계좌번호 6 + "BF" + 일련번호 4) 값이 남아 있는 PC도 여기서 빈 값이 돼 E06으로 거부되고
+    /// WARN 로그로 원인이 남는다 — 앞 10자리가 902614 #36으로 나가므로 형식이 틀린 값을 그대로 쓰면 안 된다.
     /// </summary>
     private string ResolveKioskId(string? raw)
     {
@@ -200,11 +204,11 @@ public sealed class ShopSettingsService
             return string.Empty;
         }
 
-        if (raw.Length > 20)
+        if (!ShopSettings.IsValidKioskId(raw))
         {
             if (raw != _lastWarnedKioskIdRaw)
             {
-                FileLogger.Warn(LogCategory.Settings, $"[ShopSettingsService] KIOSK_ID 길이 초과({raw.Length}자) — 빈 값으로 취급(검증 미수행)", code: null, transactionId: null);
+                FileLogger.Warn(LogCategory.Settings, $"[ShopSettingsService] KIOSK_ID 형식 오류({raw.Length}자, 숫자 12자리 아님) — 빈 값으로 취급", code: null, transactionId: null);
                 _lastWarnedKioskIdRaw = raw;
             }
 

@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KFTCTaxCAP.Protocol.Pos;
 using KFTCTaxCAP.Services.Pos;
+using KFTCTaxCAP.Services.Settings;
 
 namespace KFTCTaxCAP.ViewModels.Payment;
 
@@ -308,9 +309,14 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
             // 고유번호 불일치) 검사 대상이다. 생성기는 #42를 공백 규칙으로 두므로(가맹점 설정값) 여기서
             // 설정값으로 덮는다. 설정값이 비어 있으면(개발 환경 등) 공백 그대로 둔다 — 그 경우 설정 자체가
             // 비어 있어 원캡도 검사를 건너뛴다(ShopSettingsService.ResolveKioskId 참고).
+            // #36(수취 세무서 사업자등록번호)은 SPEC 20261028판 p.19 체계상 #42 앞 10자리와 같은 값이라 함께 채운다
+            // (ShopSettings.KioskTaxOfficeBusinessNumber).
             string kioskId = _kioskIdProvider();
             if (!string.IsNullOrEmpty(kioskId))
+            {
                 _requestTelegram.Write(42, kioskId);
+                _requestTelegram.Write(36, ShopSettings.KioskTaxOfficeBusinessNumber(kioskId));
+            }
         }
 
         // Phase 40 P40-3(PRD §14.2) — 연쇄 대상 필드는 빈 칸으로 시작한다(앞 전문의 정상 응답이 오기 전에는 값이

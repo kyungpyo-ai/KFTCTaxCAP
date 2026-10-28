@@ -13,8 +13,31 @@ public sealed class ShopSettings
     /// <summary>금융결제원 서버 — <c>FNAISCRDVAN</c>의 Mode 인자(PRD §2.2). "R"/"OT"/"IT" 중 하나.</summary>
     public string VanMode { get; set; } = "R";
 
-    /// <summary>키오스크 고유번호(PRD §2.3). AN 20, 빈 값 허용.</summary>
+    /// <summary>키오스크 고유번호(PRD §2.3). SPEC 20261028판 p.19 체계 — 수취 세무서 사업자등록번호 10자리 +
+    /// 일련번호 2자리 = 숫자 12자리(<see cref="IsValidKioskId"/>). 빈 값은 "미설정"(결제 시 E06 거부).</summary>
     public string KioskId { get; set; } = string.Empty;
+
+    /// <summary>키오스크 고유번호 자릿수(SPEC 20261028판 p.19 — 세무서 사업자등록번호 10 + 일련번호 2).</summary>
+    public const int KioskIdLength = 12;
+
+    /// <summary>키오스크 고유번호 앞부분 = 수취 세무서 사업자등록번호 자릿수(902614 #36에 들어가는 값).</summary>
+    public const int TaxOfficeBusinessNumberLength = 10;
+
+    /// <summary>숫자 12자리인지(SPEC 20261028판 p.19). 빈 값은 false — 빈 값 허용 여부는 호출자가 따로 판단한다.</summary>
+    public static bool IsValidKioskId(string? kioskId)
+    {
+        if (kioskId is null || kioskId.Length != KioskIdLength)
+            return false;
+        foreach (char c in kioskId)
+            if (c < '0' || c > '9')
+                return false;
+        return true;
+    }
+
+    /// <summary>키오스크 고유번호에서 902614 #36(수취 세무서 사업자등록번호)에 넣을 앞 10자리를 뗀다.
+    /// 10자리보다 짧으면(형식 오류 — 저장 단계에서 막지만 방어적으로) 있는 그대로 돌려준다.</summary>
+    public static string KioskTaxOfficeBusinessNumber(string kioskId)
+        => kioskId.Length > TaxOfficeBusinessNumberLength ? kioskId.Substring(0, TaxOfficeBusinessNumberLength) : kioskId;
 
     /// <summary>
     /// 카드입력 타임아웃(초, PRD §2.4). <b>레지스트리 원본이 <c>0</c>이거나 값이 없으면 이미

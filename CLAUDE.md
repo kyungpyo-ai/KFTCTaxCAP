@@ -70,8 +70,11 @@ KioskSim은 범위 밖. 원본 캡처는 `docs/alert_dialog/screenshots/`(캡처
 - `.claude/agents/reader-pinpad-spec-expert.md` — 리더기/핀패드 SPEC 원문 및 `ReaderSerial.dll` API 계약 확인 전담(아래 "리더기 연동 DLL" 절 참고).
 - `.claude/agents/reader-dll-integration-developer.md` — `ReaderSerial.dll` P/Invoke 연동 개발 전담(아래 "리더기 연동 DLL" 절 참고).
 - `.claude/agents/pos-onecap-spec-expert.md` — POS ↔ KFTCTaxCAP 간 전문(telegram) SPEC 확인 전담. 근거 문서는
-  `docs/payment_relay/spec/국세 베리어프리 키오스크용 전산설계서(POS-원캡)_20261013.pdf`(hwp 원본은 DRM
-  배포용 문서 래퍼라 열 수 없음, PDF가 유일하게 파싱 가능 — **2026-10-13판이 최신 정본**이다. 이 판은 필드 표
+  `docs/payment_relay/spec/국세 베리어프리 키오스크용 전산설계서(POS-원캡)_20261028.pdf`(hwp 원본은 DRM
+  배포용 문서 래퍼라 열 수 없음, PDF가 유일하게 파싱 가능 — **2026-10-28판이 최신 정본**이다. 이 판은 길이·POSITION
+  무변경이고 501008 `#16` kiosk SET 제외, 902614 `#36` → 수취 세무서 사업자등록번호(`#42` 앞 10자리, 연쇄 아님),
+  `#42` = 세무서 사업자번호 10 + 일련번호 2(숫자 12자리 — 가맹점 설정 검증), p.17 902614↔501008 대응표 신설로
+  `#27` = 501008 `#44`(`'B'` → `#25` 납기내 / `'A'` → `#27` 납기후)로 바뀌었다 — PRD §3.3.1-f. 직전 2026-10-13판은 필드 표
   무변경이고 응답코드 장을 개편했다 — 인터넷지로 서버 코드 `111`~`191` → `311`~`369`, 800000 `V01`/`V02` →
   `N01`/`N02`, VAN 승인(902614·키다운로드) 거절 코드는 같은 폴더 `(별첨1)응답코드표_20240131.pdf`의 2자리 앞에
   `V`(정상은 `000`), TCP/IP Bitmap 전문 장 삭제, p.19 `#51` 오기 정정 — PRD §3.3.1-e. 직전 2026-10-12판은 필드 표

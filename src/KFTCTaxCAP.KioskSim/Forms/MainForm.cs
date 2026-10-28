@@ -480,6 +480,13 @@ namespace KFTCTaxCAP.KioskSim.Forms
         /// </summary>
         private static string DescribeChainSource(TelegramChainEntry entry)
         {
+            // 납기 내후 선택은 더하는 게 아니라 고르는 것이라 "+"로 잇지 않는다(예: 902614 #27).
+            if (entry.Conversion == TelegramChainConversion.SelectByDueFlag)
+            {
+                return $"kiosk ← {entry.SourceTx} 응답 #{entry.SourceFields[0]} " +
+                       $"'B'→#{entry.SourceFields[1]} / 'A'→#{entry.SourceFields[2]}";
+            }
+
             string fields = "#" + string.Join("+#", entry.SourceFields);
             return entry.IsWithinSameRequest
                 ? $"kiosk ← 이 전문 {fields}"

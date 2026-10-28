@@ -157,8 +157,9 @@ namespace KFTCTaxCAP.KioskSim.Protocol
                     "조회 키다(#16 실 납부자번호는 국세청 연대 납부 등 특수 케이스의 보조 키)."),
                 new TelegramField(15, "납부 순번", TelegramRepresentation.N, 3, 89, TelegramSetLocation.InternetGiro,
                     "dBrain이 '001'부터 순차 채번(SPEC 설명). 응답 전용.", zeroFilled: true),
-                new TelegramField(16, "실 납부자번호(고객관리번호)", TelegramRepresentation.AN, 13, 92, TelegramSetLocation.Kiosk,
-                    "국세청 연대 납부인 경우 필수(SPEC 설명). SPEC 표는 디지털예산+kiosk 열 체크."),
+                new TelegramField(16, "실 납부자번호(고객관리번호)", TelegramRepresentation.AN, 13, 92, TelegramSetLocation.InternetGiro,
+                    "국세청 연대 납부인 경우 필수(SPEC 설명). SPEC 20261028판부터 표는 디지털예산 열만 체크 — " +
+                    "키오스크는 채우지 않고 공백으로 보낸다(이전 판은 디지털예산+kiosk)."),
                 new TelegramField(17, "납세 의무자 번호", TelegramRepresentation.AN, 13, 105, TelegramSetLocation.InternetGiro),
                 new TelegramField(18, "납세 의무자 명", TelegramRepresentation.AHN, 40, 118, TelegramSetLocation.InternetGiro),
                 new TelegramField(19, "징수 기관명", TelegramRepresentation.AHN, 40, 158, TelegramSetLocation.InternetGiro),
@@ -370,7 +371,9 @@ namespace KFTCTaxCAP.KioskSim.Protocol
                 new TelegramField(33, "카드사 코드", TelegramRepresentation.N, 2, 278, TelegramSetLocation.Kiosk),
                 new TelegramField(34, "할부 개월 수", TelegramRepresentation.N, 2, 280, TelegramSetLocation.Kiosk),
                 new TelegramField(35, "연락 전화 번호", TelegramRepresentation.ANS, 14, 282, TelegramSetLocation.Kiosk),
-                new TelegramField(36, "납부자 주민(사업자)등록번호", TelegramRepresentation.AN, 13, 296, TelegramSetLocation.Kiosk),
+                new TelegramField(36, "수취 세무서 사업자등록번호", TelegramRepresentation.AN, 13, 296, TelegramSetLocation.Kiosk,
+                    "키오스크가 설치된 세무서의 사업자등록번호 10자리(SPEC 20261028판 p.18). #42 키오스크 고유번호의 " +
+                    "앞 10자리와 같은 값이다(p.19)."),
                 new TelegramField(37, "납부자 성명", TelegramRepresentation.AHNS, 10, 309, TelegramSetLocation.Kiosk),
                 new TelegramField(38, "카드소유주 주민(사업자)등록번호", TelegramRepresentation.AN, 13, 319, TelegramSetLocation.Kiosk,
                     "SPEC 표에 SET 장소 체크가 없다 — 카드 소유주가 납부자와 다른 경우에 대비한 선택 입력으로 " +
@@ -381,7 +384,9 @@ namespace KFTCTaxCAP.KioskSim.Protocol
                     "SPEC 표에서 \"인터넷지로\" 열만 체크됨 — 과거(기존) 납부 채널을 응답으로 알려주는 필드로 보인다."),
                 new TelegramField(41, "납부 형태 구분", TelegramRepresentation.AN, 1, 334, TelegramSetLocation.Kiosk,
                     "베리어프리 조회납부는 \"Q\"(실장비 왕복 확인된 값)."),
-                new TelegramField(42, "키오스크 고유번호", TelegramRepresentation.AN, 20, 335, TelegramSetLocation.Kiosk),
+                new TelegramField(42, "키오스크 고유번호", TelegramRepresentation.AN, 20, 335, TelegramSetLocation.Kiosk,
+                    "베리어프리 키오스크 기기 관리 번호 12자리 = #36 수취 세무서 사업자등록번호(10) + 일련번호(숫자 2)" +
+                    "(SPEC 20261028판 p.19). 원캡 가맹점 설정의 키오스크 고유번호와 같아야 한다(다르면 E06)."),
                 new TelegramField(43, "보안단말기 인증번호", TelegramRepresentation.ANS, 32, 355, TelegramSetLocation.OneCap,
                     "리더기(보안단말기)가 만들어내는 인증번호. 원캡이 ReaderSerial.dll로 리딩해 채운다."),
                 new TelegramField(44, "FALLBACK CODE", TelegramRepresentation.N, 2, 387, TelegramSetLocation.OneCap),

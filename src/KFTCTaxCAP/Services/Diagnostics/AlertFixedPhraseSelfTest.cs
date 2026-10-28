@@ -289,11 +289,12 @@ internal static class AlertFixedPhraseSelfTest
     {
         var cases = new List<WidthCase>
         {
-            // ShopSetupViewModel 고정 문구 6개.
+            // ShopSetupViewModel 고정 문구 7개.
             new() { Source = "ShopSetupViewModel.TimeoutInvalidMessage", Text = ShopSetupViewModel.TimeoutInvalidMessage },
             new() { Source = "ShopSetupViewModel.InvalidInputMessage", Text = ShopSetupViewModel.InvalidInputMessage },
             new() { Source = "ShopSetupViewModel.SaveFailedMessage", Text = ShopSetupViewModel.SaveFailedMessage },
             new() { Source = "ShopSetupViewModel.PrinterPortRequiredMessage", Text = ShopSetupViewModel.PrinterPortRequiredMessage },
+            new() { Source = "ShopSetupViewModel.KioskIdInvalidMessage", Text = ShopSetupViewModel.KioskIdInvalidMessage },
             new() { Source = "ShopSetupViewModel.NoLastReceiptMessage", Text = ShopSetupViewModel.NoLastReceiptMessage },
             new() { Source = "ShopSetupViewModel.DiscardChangesQuestion", Text = ShopSetupViewModel.DiscardChangesQuestion },
 

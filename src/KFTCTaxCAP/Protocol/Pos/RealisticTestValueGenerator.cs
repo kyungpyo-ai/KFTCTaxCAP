@@ -84,6 +84,10 @@ public static class RealisticTestValueGenerator
     /// <summary>902614 <c>#33</c> 카드사 코드 초기값(연쇄 전) — 신한카드.</summary>
     private const string DefaultCardCompanyCode = "66";
 
+    /// <summary>902614 <c>#36</c>(수취 세무서 사업자등록번호, SPEC 20261028판) 테스트값 — 결제창은 가맹점 설정이 있으면
+    /// 키오스크 고유번호 앞 10자리로 덮는다(<c>PaymentTelegramTabViewModel</c>). 실제 세무서 번호가 아닌 가짜 값.</summary>
+    internal const string TestTaxOfficeBusinessNumber = "1234567890";
+
     /// <summary>요청 금액 초기값·본세 범위 R(10,000~1,000,000), 10원 단위.</summary>
     private const int AmountMinTens = 1_000;
     private const int AmountMaxTensInclusive = 100_000;
@@ -94,7 +98,8 @@ public static class RealisticTestValueGenerator
     /// <summary>
     /// 값 표의 "요청" 열로 채운 요청 전문을 만든다. kiosk 담당이 아닌 필드는 <see cref="PosTelegram.CreateEmpty"/>의
     /// 공백 그대로다. 902614 <c>#42</c>(키오스크 고유번호)는 공백 규칙 — 가맹점 설정값이므로 호출자(결제창)가
-    /// 덮는다(P30-7과 같은 방식).
+    /// 덮는다(P30-7과 같은 방식). <c>#36</c>(수취 세무서 사업자등록번호)은 <see cref="TestTaxOfficeBusinessNumber"/>로
+    /// 채우고, 결제창이 설정값(키오스크 고유번호 앞 10자리)으로 함께 덮는다.
     /// </summary>
     public static PosTelegram GenerateRequest(PosTelegramSchema schema, Random random, DateTime now)
     {
@@ -159,7 +164,7 @@ public static class RealisticTestValueGenerator
                 values[11] = "01";       // 국세청 분류코드(SPEC p.7, Q9)
                 values[12] = "2600000";  // 국세청 지로번호
                 values[14] = ElectronicPaymentNumber(random, now);
-                values[16] = string.Empty; // 실 납부자번호 — 연대납부 아님
+                // #16 실 납부자번호는 20261028판부터 kiosk SET이 아니다(디지털예산 단독) — 요청에서 채우지 않는다.
                 break;
 
             case CardInfo800000:
@@ -190,16 +195,16 @@ public static class RealisticTestValueGenerator
                 values[24] = baseTax.ToString(CultureInfo.InvariantCulture); // 연쇄(501008 #30)
                 values[25] = "0";                                // 연쇄(501008 #32 교육세)
                 values[26] = "0";                                // 연쇄(501008 #31 농특세)
-                values[27] = baseTax.ToString(CultureInfo.InvariantCulture);          // = #24+#25+#26
+                values[27] = baseTax.ToString(CultureInfo.InvariantCulture);          // 연쇄(501008 #44='B' → #25 납기내 금액)
                 values[28] = fee.ToString(CultureInfo.InvariantCulture);              // = #27 × 0.8% 내림
                 values[29] = (baseTax + fee).ToString(CultureInfo.InvariantCulture);  // = #27+#28
-                values[30] = "1";
+                values[30] = TelegramFieldChainConverter.DueFlagWithinPeriod; // 'B' 납기 내(SPEC 20261028 p.11)
                 values[31] = YearMonthDay(today.AddDays(14));    // 연쇄(501008 #26)
                 values[32] = YearMonthDay(today);
                 values[33] = DefaultCardCompanyCode;             // 연쇄(800000 #17)
                 values[34] = "00";
                 values[35] = "010" + Digits(random, 8);
-                values[36] = taxpayerNumber;                     // #14와 같게
+                values[36] = TestTaxOfficeBusinessNumber;        // 수취 세무서 사업자등록번호(결제창이 설정값으로 덮음)
                 values[37] = TaxpayerName;
                 values[39] = "O";
                 values[41] = "Q";
@@ -247,6 +252,7 @@ public static class RealisticTestValueGenerator
                 string noticeDate = YearMonthDay(today.AddDays(-random.Next(5, 21)));   // today − R(5~20)
 
                 values[15] = "001";
+                values[16] = string.Empty; // 실 납부자번호 — 연대 납부 아님(SPEC p.10 "연대 납부인 경우 필수")
                 values[17] = TaxpayerNumber(random);
                 values[18] = TaxpayerName;
                 values[19] = CollectingAgencyName;
@@ -269,7 +275,7 @@ public static class RealisticTestValueGenerator
                 values[41] = JurisdictionName;
                 values[42] = PayerAddress;
                 values[43] = string.Empty;
-                values[44] = "1";
+                values[44] = TelegramFieldChainConverter.DueFlagWithinPeriod; // 'B' 납기 내(SPEC 20261028 p.11)
                 values[45] = "N";
                 values[46] = "N";
                 values[47] = "0";
@@ -326,7 +332,7 @@ public static class RealisticTestValueGenerator
                 values[7] = "000";
                 values[10] = string.Empty;   // 이용기관/센터 전문 관리 번호 — 표에 없음
                 values[13] = string.Empty;   // FILLER
-                values[38] = request.Read(36); // 카드소유주 주민번호 = 요청 납부자 주민번호
+                values[38] = request.Read(14); // 카드소유주 주민번호 = 요청 #14 주민(사업자)등록번호(#36은 20261028판부터 세무서 번호)
                 values[40] = string.Empty;   // 기 납부 이용 시스템 — 기 납부 아님
                 values[52] = string.Empty;   // 선불카드 잔액 — 선불카드 아님
                 break;

@@ -119,7 +119,7 @@ internal static class PaymentFlowTestScenarios
     /// 운영 상태"</b>로 바꿨다 — <see cref="BuildOrchestrator"/>의 <c>kioskId</c> 기본값과 <see
     /// cref="BuildRequest"/>의 902614 자동 채움이 둘 다 이 상수를 쓴다(둘 다 P23-7 신규 시나리오
     /// 15/16 전용이던 것을 기본값으로 승격).</summary>
-    private const string ConfiguredKioskId = "TESTKIOSK001";
+    private const string ConfiguredKioskId = "123456789001"; // SPEC 20261028판 p.19 체계(세무서 사업자번호 10 + 일련번호 2)
 
     private static PaymentOrchestrator BuildOrchestrator(
         out FakeReaderEndpoint reader1, out FakeReaderEndpoint reader2,
@@ -715,14 +715,15 @@ internal static class PaymentFlowTestScenarios
         // 암호화된 데이터가 들어갈 자리지만, 이 시나리오는 "일반 마스킹 패턴에 걸리는 숫자열"이
         // 어떻게 되는지가 관심사라 의도적으로 숫자열을 쓴다.
         const string decoyDigits = "9412345678901234"; // 16자리 — 범용 카드번호 패턴(13~19자리)에 해당.
-        // #14/#36(13자리 등록번호) 마스킹(2026-09-14 CP2 리뷰 지적 + 사용자 결정, TelegramLogRedactor
-        // 클래스 요약 참고) — 앞6+뒤4 노출, 가운데 3자리만 '*'.
+        // #14(13자리 등록번호) 마스킹(2026-09-14 CP2 리뷰 지적 + 사용자 결정, TelegramLogRedactor
+        // 클래스 요약 참고) — 앞6+뒤4 노출, 가운데 3자리만 '*'. #36은 SPEC 20261028판부터 수취 세무서
+        // 사업자등록번호(공개 정보)라 마스킹하지 않는다(2026-10-28 사용자 결정) — 원문 그대로 남는지 확인한다.
         const string registrationNumber14 = "1234567890123"; // #14(주민/사업자/법인등록번호), 13자리.
-        const string registrationNumber36 = "9876543210987"; // #36(납부자 주민/사업자등록번호), 13자리.
+        const string taxOfficeNumber36 = "9876543210";       // #36(수취 세무서 사업자등록번호), 10자리.
         var telegram = PosTelegram.CreateEmpty(schema);
         telegram.Write(46, decoyDigits);
         telegram.Write(14, registrationNumber14);
-        telegram.Write(36, registrationNumber36);
+        telegram.Write(36, taxOfficeNumber36);
         byte[] wellFormedBody = telegram.ToBody();
         Check("기형전문: 대조군 본문 길이가 스키마 TotalLength와 일치(전제조건)", wellFormedBody.Length == schema.TotalLength);
 
@@ -735,12 +736,10 @@ internal static class PaymentFlowTestScenarios
         Check("기형전문(대조군): #14는 앞6+뒤4 노출, 가운데 3자리만 마스킹",
             !wellFormedRedacted.Contains(registrationNumber14)
             && wellFormedRedacted.Contains(registrationNumber14.Substring(0, 6) + "***" + registrationNumber14.Substring(9, 4)));
-        Check("기형전문(대조군): #36은 앞6+뒤4 노출, 가운데 3자리만 마스킹",
-            !wellFormedRedacted.Contains(registrationNumber36)
-            && wellFormedRedacted.Contains(registrationNumber36.Substring(0, 6) + "***" + registrationNumber36.Substring(9, 4)));
+        Check("기형전문(대조군): #36(수취 세무서 사업자등록번호)은 마스킹하지 않고 원문 그대로",
+            wellFormedRedacted.Contains(taxOfficeNumber36 + "   "));
         FileLogger.Info($"[payment-flow-test] #14 마스킹 결과 원문: {registrationNumber14}");
-        FileLogger.Info($"[payment-flow-test] #36 마스킹 결과 원문: {registrationNumber36}");
-        FileLogger.Info($"[payment-flow-test] #46/#14/#36 마스킹 적용된 전체 본문: {wellFormedRedacted}");
+        FileLogger.Info($"[payment-flow-test] #46/#14 마스킹 적용된 전체 본문(#36 원문 유지): {wellFormedRedacted}");
 
         // --- 본 시나리오: 본문 끝에 1바이트를 덧붙여 길이를 스키마와 어긋나게 만든다(기형 전문). ---
         byte[] malformedBody = new byte[wellFormedBody.Length + 1];
@@ -756,25 +755,22 @@ internal static class PaymentFlowTestScenarios
         Check("기형전문: 길이 불일치 시 위치 기반 마스킹을 시도하지 않고 원문을 그대로 반환(#46 숫자열이 마스킹 없이 그대로 남음)",
             malformedRedacted.Contains(decoyDigits));
 
-        // --- 값이 없는 경우(전부 space) — #46과 마찬가지로 #14/#36도 마스킹하지 않고 원문(공백) 그대로
-        // 남아야 한다(TelegramLogRedactor 클래스 요약 "값이 아직 채워지지 않음" 예외). #14/#36을 쓰지 않은
+        // --- 값이 없는 경우(전부 space) — #46과 마찬가지로 #14도 마스킹하지 않고 원문(공백) 그대로
+        // 남아야 한다(TelegramLogRedactor 클래스 요약 "값이 아직 채워지지 않음" 예외). #14를 쓰지 않은
         // 텔레그램은 PosField.Pad에 의해 자동으로 전체 space가 된다.
         var emptyTelegram = PosTelegram.CreateEmpty(schema);
         byte[] emptyBody = emptyTelegram.ToBody();
         string emptyRedacted = TelegramLogRedactor.Redact("902614", emptyBody);
-        if (!TryGetFieldForTest(schema, 14, out PosField? field14) || !TryGetFieldForTest(schema, 36, out PosField? field36))
+        if (!TryGetFieldForTest(schema, 14, out PosField? field14))
         {
-            Check("빈값: #14/#36 스키마 필드 조회(전제조건)", false);
+            Check("빈값: #14 스키마 필드 조회(전제조건)", false);
         }
         else
         {
             string field14Region = PosMessageEncoding.Value.GetString(emptyBody, field14!.Position, field14.Length);
-            string field36Region = PosMessageEncoding.Value.GetString(emptyBody, field36!.Position, field36.Length);
             Check("빈값(#14 미설정): 마스킹하지 않고 원문(공백) 그대로 남음",
                 !field14Region.Contains('*') && emptyRedacted.Contains(field14Region));
-            Check("빈값(#36 미설정): 마스킹하지 않고 원문(공백) 그대로 남음",
-                !field36Region.Contains('*') && emptyRedacted.Contains(field36Region));
-            FileLogger.Info($"[payment-flow-test] #14/#36 미설정(전체 space) 본문 마스킹 결과(회귀 확인용, 전체 space 그대로): #14구간='{field14Region}' #36구간='{field36Region}'");
+            FileLogger.Info($"[payment-flow-test] #14 미설정(전체 space) 본문 마스킹 결과(회귀 확인용, 전체 space 그대로): #14구간='{field14Region}'");
         }
     }
 

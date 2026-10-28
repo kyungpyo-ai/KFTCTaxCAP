@@ -40,6 +40,7 @@ public partial class ShopSetupWindow : Window
         // Phase 31(P31-3) — 포커스 요청은 ViewModel이 TextBox를 몰라야 하므로 별도 이벤트로 받는다
         // (계층 규칙).
         ViewModel.FocusPrinterPortRequested += ViewModel_FocusPrinterPortRequested;
+        ViewModel.FocusKioskIdRequested += ViewModel_FocusKioskIdRequested;
     }
 
     /// <summary>
@@ -92,6 +93,12 @@ public partial class ShopSetupWindow : Window
     {
         PrinterPortTextBox.Focus();
         PrinterPortTextBox.SelectAll();
+    }
+
+    private void ViewModel_FocusKioskIdRequested(object? sender, EventArgs e)
+    {
+        KioskIdTextBox.Focus();
+        KioskIdTextBox.SelectAll();
     }
 
     /// <summary>
@@ -286,7 +293,8 @@ public partial class ShopSetupWindow : Window
         // 함께 정정했다. "비워두면 안전하다"는 인상을 주면 안 된다 — 설치 시 반드시 입력해야 한다.
         "KioskId" => ("키오스크 고유번호", new[]
         {
-            "베리어프리 키오스크 기기 관리 번호",
+            "베리어프리 키오스크 기기 관리 번호 (숫자 12자리)",
+            "· 수취 세무서 사업자등록번호 10자리 + 일련번호 2자리",
             "· 902614 #42 필드와 동일하게 세팅 필요",
         }),
         // ShopSetupDlg.cpp 원본 문구는 "100초"지만 실제 동작은 0=120초(PRD §2.4,

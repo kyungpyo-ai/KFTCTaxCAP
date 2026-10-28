@@ -42,13 +42,14 @@ internal static class NoticeInquirySchema
 
         IEnumerable<PosField> header = PosCommonHeader.Create(CommonHeaderNameVariant.NoticeInquiry501008, headerOwners);
 
-        // 업무부(#14~56, p.7~8) — SET 장소는 전부 "디지털예산" 단독이고, #14는 kiosk, #16만 디지털예산+kiosk.
+        // 업무부(#14~56, p.7~8) — SET 장소는 #14(kiosk)를 빼면 전부 "디지털예산" 단독이다. #16은 20261013판까지
+        // 디지털예산+kiosk였으나 20261028판에서 kiosk가 빠졌다(키오스크는 공백으로 보낸다).
         var D = PosFieldOwner.DigitalBudget;
         var business = new List<PosField>
         {
             new(14, "전자납부번호", PosFieldType.AN, 19, 70, PosFieldOwner.Kiosk),
             new(15, "납부 순번", PosFieldType.N, 3, 89, D),
-            new(16, "실 납부자번호(고객관리번호)", PosFieldType.AN, 13, 92, D | PosFieldOwner.Kiosk),
+            new(16, "실 납부자번호(고객관리번호)", PosFieldType.AN, 13, 92, D),
             new(17, "납세 의무자 번호", PosFieldType.AN, 13, 105, D),
             new(18, "납세 의무자 명", PosFieldType.AHN, 40, 118, D),
             new(19, "징수 기관명", PosFieldType.AHN, 40, 158, D),

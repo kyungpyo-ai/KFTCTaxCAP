@@ -186,7 +186,7 @@
                             </StackPanel>
                             <TextBox x:Name="KioskIdTextBox" Style="{StaticResource SkinnedTextBoxStyle}"
                                      FontSize="{StaticResource ReaderComboFontSize}" Height="48" MinHeight="48" Margin="0,8,0,0"
-                                     MaxLength="20"
+                                     MaxLength="12" InputMethod.IsInputMethodEnabled="False"
                                      Text="{Binding KioskId, Mode=TwoWay, UpdateSourceTrigger=PropertyChanged}"/>
                         </StackPanel>
                     </Grid>

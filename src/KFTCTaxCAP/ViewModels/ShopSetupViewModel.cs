@@ -100,6 +100,10 @@ public sealed partial class ShopSetupViewModel : ObservableObject
     /// ViewModel은 WPF 컨트롤(TextBox)을 몰라야 하므로 포커스 자체는 View 책임이다(계층 규칙).</summary>
     public event EventHandler? FocusPrinterPortRequested;
 
+    /// <summary>2026-10-28(SPEC 20261028판 p.19) — 키오스크 고유번호 형식 검증 실패 시 View가 그 입력칸에
+    /// 포커스를 주도록 요청한다(<see cref="FocusPrinterPortRequested"/>와 같은 분담).</summary>
+    public event EventHandler? FocusKioskIdRequested;
+
     // Phase 39(docs/alert_dialog/PRD.md §4.2·§4.4) — 고정 문구. View에 리터럴로 있던 #7도 여기로
     // 옮겼다(문구의 주인은 각 화면 ViewModel, 중앙 카탈로그를 두지 않는다 — PRD §4.2).
     internal const string TimeoutInvalidMessage = "입력값을 확인해주세요.\n카드입력 타임아웃은 30초 이상 입력해주세요.";
@@ -107,6 +111,7 @@ public sealed partial class ShopSetupViewModel : ObservableObject
     internal const string SaveFailedMessage =
         "설정 저장 실패\n설정을 저장하지 못했습니다.\n다시 시도하고, 반복되면 담당자에게\n문의해주세요.";
     internal const string PrinterPortRequiredMessage = "프린터 포트번호를 입력해주세요.";
+    internal const string KioskIdInvalidMessage = "입력값을 확인해주세요.\n키오스크 고유번호는 숫자 12자리입니다.\n(세무서 사업자등록번호 10 + 일련번호 2)";
     internal const string NoLastReceiptMessage = "출력할 직전 거래가 없습니다.";
     internal const string DiscardChangesQuestion = "변경된 내용이 있습니다.\n저장하지 않고 종료하시겠습니까?";
 
@@ -254,6 +259,16 @@ public sealed partial class ShopSetupViewModel : ObservableObject
         {
             AlertRequested?.Invoke(this, new AlertMessage(AlertKind.Warning, InvalidInputMessage));
             FocusPrinterPortRequested?.Invoke(this, EventArgs.Empty);
+            return false;
+        }
+
+        // 2026-10-28(SPEC 20261028판 p.19) — 키오스크 고유번호 = 수취 세무서 사업자등록번호 10 + 일련번호 2.
+        // 앞 10자리가 그대로 902614 #36으로 나가므로 형식이 틀리면 저장을 막는다. 빈 값은 지금처럼 저장을
+        // 허용한다(미설정 — 결제 시 E06 거부, PRD §2.3.2).
+        if (KioskId.Length > 0 && !ShopSettings.IsValidKioskId(KioskId))
+        {
+            AlertRequested?.Invoke(this, new AlertMessage(AlertKind.Warning, KioskIdInvalidMessage));
+            FocusKioskIdRequested?.Invoke(this, EventArgs.Empty);
             return false;
         }
 

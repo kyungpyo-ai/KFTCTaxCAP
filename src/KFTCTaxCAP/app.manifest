@@ -364,6 +364,9 @@
   한시적으로 asInvoker로 낮췄다. 가맹점 설정·리더기 설정·결제창(VAN 스텁 경로)·alert-gallery를
   mcp__windows__*로 직접 조작·캡처해 PRD §4.2 14행의 종류·문구·버튼과 질문창 키 동작(Enter/ESC/Alt+F4)을
   확인했다. 확인 즉시 requireAdministrator로 되돌리고 exe 임베딩까지 확인했다.
+  [2026-10-28] SPEC 20261028판 반영(902614 #36/#27, #42 체계, 501008 #16) 검증을 위해 한시적으로 asInvoker로
+  낮췄다. field-chain-converter/realistic-test-value/payment-flow(192/0)/receipt-print self/alert-dialog self
+  전부 통과와 가맹점 설정 키오스크 고유번호 검증 알림을 화면으로 확인한 즉시 requireAdministrator로 되돌렸다.
 -->
 <assembly xmlns="urn:schemas-microsoft-com:asm.v1" manifestVersion="1.0">
   <trustInfo xmlns="urn:schemas-microsoft-com:asm.v2">

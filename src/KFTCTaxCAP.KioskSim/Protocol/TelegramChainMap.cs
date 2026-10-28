@@ -70,6 +70,13 @@ namespace KFTCTaxCAP.KioskSim.Protocol
         /// 직접 입력할 수 있다(<see cref="TelegramChainMap.SplitInstallmentList"/> 참고).
         /// </summary>
         SelectFirstFromList,
+
+        /// <summary>
+        /// 납기 내후 구분으로 금액을 고른다. 출처는 [납기 내후 구분, 납기내 금액, 납기후 금액] 순서 3개다.
+        /// 구분이 'B'(납기 내)면 납기내 금액, 'A'(납기 후)면 납기후 금액, 그 밖(공백 등)이면 빈 칸이다
+        /// (SPEC 20261028판 p.11 코드값, p.17 902614 #27 설명).
+        /// </summary>
+        SelectByDueFlag,
     }
 
     /// <summary>연쇄 표의 한 줄 — "대상 전문의 대상 필드 = 출처 전문의 출처 필드들을 변환한 값".</summary>
@@ -124,7 +131,7 @@ namespace KFTCTaxCAP.KioskSim.Protocol
         private static readonly Encoding Cp949 = Encoding.GetEncoding(949);
 
         /// <summary>
-        /// 연쇄 표 전체(25항목). 같은 전문 안에서 계산하는 항목(<see cref="TelegramChainEntry.IsWithinSameRequest"/>)은
+        /// 연쇄 표 전체(24항목). 같은 전문 안에서 계산하는 항목(<see cref="TelegramChainEntry.IsWithinSameRequest"/>)은
         /// 그 입력이 되는 항목보다 뒤에 둔다 — 위에서부터 차례로 적용하면 입력이 먼저 채워진다.
         /// </summary>
         public static readonly IReadOnlyList<TelegramChainEntry> Entries = Array.AsReadOnly(new[]
@@ -189,8 +196,9 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             // #26 납부세액(농어촌특별세)(N15) ← 501008 #31 농어촌 특별세(N15). 그대로.
             new TelegramChainEntry(Approval902614, 26, Notice501008, TelegramChainConversion.Copy, 31),
 
-            // #27 납부 세액(N15) ← 501008 #30 본세 + #31 농어촌 특별세 + #32 교육세. 공백은 0.
-            new TelegramChainEntry(Approval902614, 27, Notice501008, TelegramChainConversion.SumResponseFields, 30, 31, 32),
+            // #27 납부 세액(N15) ← 501008 #44 납기 내후 구분이 'B'(납기 내)면 #25 납기내 금액, 'A'(납기 후)면 #27 납기후 금액.
+            // [SPEC 명문] p.17 표 — "고지내역 조회 응답의 (#44)납기 내후 구분에 따라 (#25)납기내 금액 혹은 (#27)납기후 금액 SET".
+            new TelegramChainEntry(Approval902614, 27, Notice501008, TelegramChainConversion.SelectByDueFlag, 44, 25, 27),
 
             // #30 납기 내후 구분(AN1) ← 501008 #44 납기 내후 구분(AN1). 그대로.
             new TelegramChainEntry(Approval902614, 30, Notice501008, TelegramChainConversion.Copy, 44),
@@ -198,8 +206,7 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             // #31 납기 일자(N8) ← 501008 #26 납기일(납기내)(N8). 납기내 일자로 고정.
             new TelegramChainEntry(Approval902614, 31, Notice501008, TelegramChainConversion.Copy, 26),
 
-            // #36 납부자 주민(사업자)등록번호(AN13) ← 501008 #17 납세 의무자 번호(AN13). 그대로(#14와 같은 출처).
-            new TelegramChainEntry(Approval902614, 36, Notice501008, TelegramChainConversion.Copy, 17),
+            // (#36 수취 세무서 사업자등록번호는 연쇄 아님 — #42 키오스크 고유번호 앞 10자리를 직접 입력)
 
             // #37 납부자 성명(AHNS10) ← 501008 #18 납세 의무자 명(AHN40). 대상이 짧아 반글자 방지 절삭.
             new TelegramChainEntry(Approval902614, 37, Notice501008, TelegramChainConversion.TruncateCp949, 18),
@@ -226,7 +233,7 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             // [SPEC 명문] 총 납부 금액 = 납부 세액 + 수수료.
             new TelegramChainEntry(Approval902614, 29, Approval902614, TelegramChainConversion.SumRequestFields, 27, 28),
 
-            // (연쇄 아님: 902614 #32 납부 일자·#35 연락 전화 번호·#42 키오스크 고유번호는 키오스크가 직접 입력,
+            // (연쇄 아님: 902614 #32 납부 일자·#35 연락 전화 번호·#36 수취 세무서 사업자등록번호·#42 키오스크 고유번호는 키오스크가 직접 입력,
             //  #39 'O'·#41 'Q'·#49 '0'은 고정값, #38 카드소유주 주민(사업자)등록번호는 인터넷지로 담당이라 공백,
             //  800000 #11/#12는 공백)
         });
@@ -277,6 +284,14 @@ namespace KFTCTaxCAP.KioskSim.Protocol
                 case TelegramChainConversion.SelectFirstFromList:
                     var list = SplitInstallmentList(sourceValues[0]);
                     return list.Count > 0 ? list[0] : string.Empty;
+
+                case TelegramChainConversion.SelectByDueFlag:
+                    string flag = (sourceValues[0] ?? string.Empty).Trim();
+                    if (flag == "B")
+                        return (sourceValues[1] ?? string.Empty).TrimEnd(' ');
+                    if (flag == "A")
+                        return (sourceValues[2] ?? string.Empty).TrimEnd(' ');
+                    return string.Empty;
 
                 default:
                     throw new NotSupportedException($"{entry}: 알 수 없는 변환 방식.");

@@ -269,7 +269,7 @@ internal static class PaymentChainBehaviorSelfTest
         ok &= Check("③ 501008 #7=111 → SendCompleted=Failed 1회, 응답은 받았으므로 HasResponse=true(의미 불변)",
             h.Events.SequenceEqual(new[] { "501008:Failed" }) && h.Tab(Notice).HasResponse, string.Join(",", h.Events));
         string stillFilled = NotBlankUnchained(h, FedBy(Notice));
-        ok &= Check("③ 501008 출처 항목(902614 #14~#27·#30·#31·#36·#37·공통부 #11/#12, 800000 #15/#16)은 빈 칸·연쇄 표시 해제", stillFilled.Length == 0, stillFilled);
+        ok &= Check("③ 501008 출처 항목(902614 #14~#27·#30·#31·#37·공통부 #11/#12, 800000 #15/#16)은 빈 칸·연쇄 표시 해제", stillFilled.Length == 0, stillFilled);
         ok &= Check("③ #27이 비어 902614 #29도 빈 칸·연쇄 표시 해제", Row(t902, 29).Value.Length == 0 && !Row(t902, 29).IsChainedField);
         string noHint = string.Join(",", FedBy(Notice).Where(e => !Row(h.Tab(e.TargetTelegram), e.TargetFieldNumber).ShowChainHint).Select(Tx));
         ok &= Check("③ 비워진 501008 출처 칸과 #29에 출처 안내 문구가 다시 보임", noHint.Length == 0 && Row(t902, 29).ShowChainHint, noHint);

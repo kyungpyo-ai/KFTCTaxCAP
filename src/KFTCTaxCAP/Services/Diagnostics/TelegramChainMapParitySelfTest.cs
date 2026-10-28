@@ -40,6 +40,7 @@ internal static class TelegramChainMapParitySelfTest
         FieldChainConversion.Sum => TelegramChainConversion.SumResponseFields,
         FieldChainConversion.SumAllRequired => TelegramChainConversion.SumRequestFields,
         FieldChainConversion.SelectFromList => TelegramChainConversion.SelectFirstFromList,
+        FieldChainConversion.SelectByDueFlag => TelegramChainConversion.SelectByDueFlag,
         _ => null,
     };
 
@@ -190,6 +191,25 @@ internal static class TelegramChainMapParitySelfTest
                 KioskConvert(TelegramChainConversion.SelectFirstFromList, new[] { list }));
         }
 
+        // 납기 내후 선택(SPEC 20261028 p.11/p.17 — 902614 #27) — 'B' 납기내 / 'A' 납기후 / 그 밖 빈 칸.
+        var dueFlagSamples = new string[][]
+        {
+            new[] { "B", "150000", "160000" },
+            new[] { "A", "150000", "160000" },
+            new[] { string.Empty, "150000", "160000" },
+            new[] { "1", "150000", "160000" },
+            new[] { "b", "150000", "160000" },
+            new[] { "A", "150000", string.Empty },
+            new[] { "B", "000000000344980", "000000000350000" },
+        };
+        foreach (string[] values in dueFlagSamples)
+        {
+            string label = "[" + string.Join("|", values.Select(v => $"\"{v}\"")) + "]";
+            Compare($"납기 내후 선택 {label}",
+                NormalizeNumber(TelegramFieldChainConverter.Convert(FieldChainConversion.SelectByDueFlag, values, 15)),
+                NormalizeNumber(KioskConvert(TelegramChainConversion.SelectByDueFlag, values)));
+        }
+
         // 그대로 옮김(Direct/RepresentationChange/Widen ↔ Copy) — 값이 그대로여야 한다.
         foreach (string value in new[] { "000000003915", "9001011649195", "김테스트", "2610510", "001" })
         {
@@ -216,7 +236,7 @@ internal static class TelegramChainMapParitySelfTest
 
         bool ok = problems.Count == 0;
         if (ok)
-            FileLogger.Info($"{Tag} 변환 결과 대조 — 샘플 {samples}건(절삭 {truncateSamples.Length}, 합산 두 규칙 {sumSamples.Length * 2 + 2}, 목록 {listSamples.Length * 2}, 그대로 옮김 15) 전부 일치");
+            FileLogger.Info($"{Tag} 변환 결과 대조 — 샘플 {samples}건(절삭 {truncateSamples.Length}, 합산 두 규칙 {sumSamples.Length * 2 + 2}, 목록 {listSamples.Length * 2}, 납기 내후 선택 {dueFlagSamples.Length}, 그대로 옮김 15) 전부 일치");
         return ok;
     }
 

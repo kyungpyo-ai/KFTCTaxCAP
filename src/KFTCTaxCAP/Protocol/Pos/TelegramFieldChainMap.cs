@@ -24,7 +24,8 @@ public enum FieldChainConversion
 
     /// <summary><see cref="TelegramFieldChainMap.ChainEntry.SourceFieldNumbers"/> 여러 <b>응답</b> 필드의 정수합.
     /// <b>공백 입력 = 0</b>(전부 공백이면 <c>"0"</c>) — 실 VAN이 일부 업무부(501008 #31/#32 등)를 공백으로 돌려줄 수
-    /// 있어서다(Phase 30 P30 체크포인트 L-5). 902614 #27, 800000 #15가 쓴다.</summary>
+    /// 있어서다(Phase 30 P30 체크포인트 L-5). 800000 #15가 쓴다(902614 #27은 20261028판부터
+    /// <see cref="SelectByDueFlag"/>).</summary>
     Sum,
 
     /// <summary>같은 전문 <b>요청</b> 필드끼리의 정수합(자기참조 — 902614 #29 = #27+#28). <b>입력 하나라도 공백이면
@@ -38,6 +39,13 @@ public enum FieldChainConversion
     /// <see cref="TelegramFieldChainConverter.SplitInstallmentList"/>가 만든다(PRD §14.4).
     /// </summary>
     SelectFromList,
+
+    /// <summary>
+    /// 출처 3개 [납기 내후 구분, 납기내 값, 납기후 값] 중 구분값으로 하나를 고른다 — <c>'B'</c>(납기 내)면 두 번째,
+    /// <c>'A'</c>(납기 후)면 세 번째, 그 밖의 값(공백 포함)이면 빈 문자열(SPEC 20261028판 p.11 납기 내후 구분 코드,
+    /// p.17 902614 #27 대응표). 902614 #27(납부 세액) ← 501008 #44/#25/#27이 쓴다.
+    /// </summary>
+    SelectByDueFlag,
 
     /// <summary>출처 전문과 무관한 고정값(<see cref="TelegramFieldChainMap.ChainEntry.FixedValue"/>).
     /// <b>현재 사용처 없음</b>(902614 <c>#34</c>가 Phase 40에서 <see cref="SelectFromList"/>로 바뀜) — SPEC이 다시
@@ -53,14 +61,16 @@ public enum FieldChainConversion
 /// 참조하고, 연쇄용 필드번호 리터럴을 직접 흩뿌리지 않는다. SPEC이 또 바뀌면(2026-09-18 → 09-21 →
 /// 09-22로 세 번 바뀐 전례가 있다) 이 파일 하나만 고치면 된다.
 ///
-/// <b>근거 수준이 항목마다 다르다.</b> SPEC 원문에 명문 근거가 있는 항목은 <c>#29</c>(2026-09-22
-/// 재배포본에서 p.16 자기참조 오탈자가 정정돼 근거가 생겼다)와 공통부 <c>#11</c>/<c>#12</c>(p.7, 2026-10-01 추가)뿐이고, 나머지는 전부 필드명 일치
-/// 또는 사용자 확정만 근거다 — SPEC은 이 저장소 개발팀이 직접 작성·관리하는 문서이며(발주처 질의
+/// <b>근거 수준이 항목마다 다르다.</b> 501008 → 902614 항목은 20261028판 p.17 대응표("902614 전문 항목 ↔
+/// 501008 고지내역 조회 응답값 항목")로 전부 SPEC 명문 근거가 생겼다. 그 밖에 명문 근거가 있는 항목은 <c>#29</c>(2026-09-22
+/// 재배포본에서 p.16 자기참조 오탈자가 정정돼 근거가 생겼다)와 공통부 <c>#11</c>/<c>#12</c>(p.7, 2026-10-01 추가)이고, 나머지(800000 관련)는
+/// 필드명 일치 또는 사용자 확정만 근거다 — SPEC은 이 저장소 개발팀이 직접 작성·관리하는 문서이며(발주처 질의
 /// 대상이 아니다), 미기재 항목의 조사 기록과 확정 상태는 <c>docs/payment_relay/spec_open_questions.md</c>
 /// §4(Q1~Q10)가 정본이다. 각 항목의 <see cref="ChainEntry.Evidence"/>가 그 Q번호를 가리킨다.
 ///
 /// <b>연쇄 대상에서 제외한 필드</b>(PRD.md §3.3.1-c, §3.3.2): <c>902614 #38</c>(인터넷지로 담당, kiosk가
 /// 채우지 않음), <c>902614 #42</c>(전문 간 연쇄가 아니라 가맹점 설정값 — 이 테이블의 범위 밖),
+/// <c>902614 #36</c>(20261028판부터 수취 세무서 사업자등록번호 — <c>#42</c> 앞 10자리, 역시 가맹점 설정값),
 /// <c>800000 #11</c>/<c>#12</c>(2026-09-22 SPEC 개정으로 공백 확정, spec_open_questions.md Q9).
 /// </summary>
 public static class TelegramFieldChainMap
@@ -121,10 +131,10 @@ public static class TelegramFieldChainMap
     }
 
     /// <summary>
-    /// 연쇄 매핑 전체 목록(25건 — 501008→902614 공통부 #11/#12 2건(2026-10-01 추가, SPEC p.7 명문) + 501008→902614 16건 +
+    /// 연쇄 매핑 전체 목록(24건 — 501008→902614 공통부 #11/#12 2건(2026-10-01 추가, SPEC p.7 명문) + 501008→902614 15건 +
     /// 800000→902614 3건(#28/#33 + LIST 선택 #34, Phase 40) + 902614 내부 합산 1건(#29, <c>SumAllRequired</c> — 공백 있으면 빈 칸) +
-    /// 501008→902614 응답 합산 1건(#27, <c>Sum</c> — 공백=0) + 501008→800000 2건 = PRD.md §3.3.2 표의
-    /// 모든 필드를 빠짐없이 옮긴 것, §38/§42/800000 #11·#12는 의도적 제외(클래스 주석 참고)).
+    /// 501008→902614 납기 내후 선택 1건(#27, <c>SelectByDueFlag</c>, 20261028판) + 501008→800000 2건 = PRD.md §3.3.2 표의
+    /// 모든 필드를 빠짐없이 옮긴 것, #36/#38/#42/800000 #11·#12는 의도적 제외(클래스 주석 참고)).
     /// </summary>
     public static readonly IReadOnlyList<ChainEntry> Entries = new[]
     {
@@ -134,44 +144,44 @@ public static class TelegramFieldChainMap
         new ChainEntry(CardApproval902614, 12, Notice501008, new[] { 12 }, FieldChainConversion.Direct,
             "SPEC 20260930 p.7 원문 \"'501008' 응답부에 전달한 값 SET\"(이용기관 지로 번호, N7=N7)"),
 
-        // ── 501008 응답 → 902614 요청 (PRD §3.3.2, 이름 일치 그룹 — SPEC 명문 없음, 이름 동일성만 근거) ──
+        // ── 501008 응답 → 902614 요청 (PRD §3.3.2 — 20261028판 p.17 대응표로 SPEC 명문 근거가 생겼다.
+        //    아래 Evidence의 "이름 일치"는 그 이전에 짝을 지은 근거로, 대응표와 전부 일치함을 확인했다) ──
         new ChainEntry(CardApproval902614, 14, Notice501008, new[] { 17 }, FieldChainConversion.Direct,
-            "spec_open_questions.md Q7 — #14/#36 둘 다 501008 #17(납세의무자번호)에서 옴, SPEC 명문 없음(사용자 확정)"),
+            "SPEC 20261028 p.17 대응표 — 501008 #17(납세의무자 번호) (예전 Q7의 #14/#36 동일 출처는 #36 개정으로 폐기)"),
         new ChainEntry(CardApproval902614, 15, Notice501008, new[] { 14 }, FieldChainConversion.Direct,
-            "이름 일치(전자납부번호, AN19=AN19), SPEC 명문 없음"),
+            "이름 일치(전자납부번호, AN19=AN19), SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 16, Notice501008, new[] { 15 }, FieldChainConversion.RepresentationChange,
-            "이름 일치(납부 순번), 501008 N3 → 902614 AN3, SPEC 명문 없음"),
+            "이름 일치(납부 순번), 501008 N3 → 902614 AN3, SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 18, Notice501008, new[] { 20 }, FieldChainConversion.RepresentationChange,
-            "이름 일치(징수 과목 코드), 501008 AN7 → 902614 N7, SPEC 명문 없음"),
+            "이름 일치(징수 과목 코드), 501008 AN7 → 902614 N7, SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 19, Notice501008, new[] { 22 }, FieldChainConversion.Direct,
-            "이름 일치(징수관 계좌번호, AN6=AN6), SPEC 명문 없음"),
+            "이름 일치(징수관 계좌번호, AN6=AN6), SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 20, Notice501008, new[] { 19 }, FieldChainConversion.Truncate,
-            "이름 일치(징수 기관명), 501008 AHN40 → 902614 AHN20 — 반글자 방지 절삭(P30-3), SPEC 명문 없음"),
+            "이름 일치(징수 기관명), 501008 AHN40 → 902614 AHN20 — 반글자 방지 절삭(P30-3), SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 21, Notice501008, new[] { 21 }, FieldChainConversion.Truncate,
-            "이름 일치(징수 과목명), 501008 AHN40 → 902614 AHN20 — 반글자 방지 절삭(P30-3), SPEC 명문 없음"),
+            "이름 일치(징수 과목명), 501008 AHN40 → 902614 AHN20 — 반글자 방지 절삭(P30-3), SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 22, Notice501008, new[] { 23 }, FieldChainConversion.Direct,
-            "이름 일치(소계정, N1=N1), SPEC 명문 없음"),
+            "이름 일치(소계정, N1=N1), SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 23, Notice501008, new[] { 24 }, FieldChainConversion.Direct,
-            "이름 일치(징수 결의 회계 년도, N4=N4), SPEC 명문 없음"),
+            "이름 일치(징수 결의 회계 년도, N4=N4), SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 24, Notice501008, new[] { 30 }, FieldChainConversion.Direct,
-            "이름 유사(본세, N15=N15) — 902614 #24 '납부세액(본세)' ← 501008 #30 '본세', SPEC 명문 없음"),
+            "이름 유사(본세, N15=N15) — 902614 #24 '납부세액(본세)' ← 501008 #30 '본세', SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 25, Notice501008, new[] { 32 }, FieldChainConversion.Direct,
             "이름 유사(교육세, N15=N15) — 902614 #25 '납부세액(교육세)' ← 501008 #32 '교육세'" +
-            "(501008 #31/#32 순서가 902614 #25/#26과 반대이니 번호가 아니라 이름으로 짝지었다), SPEC 명문 없음"),
+            "(501008 #31/#32 순서가 902614 #25/#26과 반대이니 번호가 아니라 이름으로 짝지었다), SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 26, Notice501008, new[] { 31 }, FieldChainConversion.Direct,
-            "이름 유사(농어촌특별세, N15=N15) — 902614 #26 '납부세액(농어촌특별세)' ← 501008 #31 '농어촌 특별세', SPEC 명문 없음"),
+            "이름 유사(농어촌특별세, N15=N15) — 902614 #26 '납부세액(농어촌특별세)' ← 501008 #31 '농어촌 특별세', SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 30, Notice501008, new[] { 44 }, FieldChainConversion.Direct,
-            "이름 일치(납기 내후 구분, AN1=AN1), SPEC 명문 없음"),
+            "이름 일치(납기 내후 구분, AN1=AN1), SPEC 20261028 p.17 대응표 명문"),
         new ChainEntry(CardApproval902614, 31, Notice501008, new[] { 26 }, FieldChainConversion.Direct,
-            "spec_open_questions.md Q6 — 501008 #26(납기일-납기내)/#28(납기일-납기후) 중 #26 고정 선택, SPEC 명문 없음"),
-        new ChainEntry(CardApproval902614, 36, Notice501008, new[] { 17 }, FieldChainConversion.Direct,
-            "spec_open_questions.md Q7 — #14와 동일 출처(501008 #17 납세의무자번호), SPEC 명문 없음"),
+            "spec_open_questions.md Q6 — 501008 #26(납기일-납기내)/#28(납기일-납기후) 중 #26 — SPEC 20261028 p.17 대응표 명문(#26 납기일(납기내))"),
         new ChainEntry(CardApproval902614, 37, Notice501008, new[] { 18 }, FieldChainConversion.Truncate,
-            "이름 일치(납세 의무자 명 → 납부자 성명), 501008 AHN40 → 902614 AHNS10 — 절삭 + 표현 변환(P30-3), SPEC 명문 없음"),
+            "이름 일치(납세 의무자 명 → 납부자 성명), 501008 AHN40 → 902614 AHNS10 — 절삭 + 표현 변환(P30-3), SPEC 20261028 p.17 대응표 명문"),
 
-        // ── 501008 응답 → 902614 요청, 합산 ──
-        new ChainEntry(CardApproval902614, 27, Notice501008, new[] { 30, 31, 32 }, FieldChainConversion.Sum,
-            "spec_open_questions.md Q5 — 501008 #30(본세)+#31(농어촌특별세)+#32(교육세) 단순합, SPEC 명문 없음"),
+        // ── 501008 응답 → 902614 요청, 납기 내후 구분으로 금액 선택 ──
+        new ChainEntry(CardApproval902614, 27, Notice501008, new[] { 44, 25, 27 }, FieldChainConversion.SelectByDueFlag,
+            "SPEC 20261028 p.17 대응표 — 501008 #44(납기 내후 구분)가 'B'(납기 내)면 #25(납기내 금액), 'A'(납기 후)면 " +
+            "#27(납기후 금액), 코드값은 p.11. 그 전(Phase 30~)에는 spec_open_questions.md Q5의 #30+#31+#32 단순합이었다"),
 
         // ── 800000 응답 → 902614 요청 ──
         new ChainEntry(CardApproval902614, 28, CardInfo800000, new[] { 24 }, FieldChainConversion.Widen,
@@ -193,7 +203,8 @@ public static class TelegramFieldChainMap
 
         // ── 501008 응답 → 800000 요청 ──
         new ChainEntry(CardInfo800000, 15, Notice501008, new[] { 30, 31, 32 }, FieldChainConversion.Sum,
-            "902614 #27과 동일 합산 규칙(501008 #30+#31+#32), SPEC 명문 없음"),
+            "501008 #30+#31+#32 합산(spec_open_questions.md Q5, 사용자 연쇄 정리 2026-10-28 재확인 — 902614 #27이 " +
+            "납기 내후 선택으로 바뀐 뒤에도 800000 #15는 합산 유지), SPEC 명문 없음"),
         new ChainEntry(CardInfo800000, 16, Notice501008, new[] { 55 }, FieldChainConversion.Direct,
             "이름 일치(납세자 유형, AN2=AN2), SPEC 명문 없음"),
     };

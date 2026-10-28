@@ -95,20 +95,20 @@ switch ($TxType) {
         Set-Field -Buffer $body -Pos 171 -Len 15 -Value "1000" -Numeric           # #24 납부세액(본세)
         Set-Field -Buffer $body -Pos 186 -Len 15 -Value "0" -Numeric              # #25 납부세액(교육세)
         Set-Field -Buffer $body -Pos 201 -Len 15 -Value "0" -Numeric              # #26 납부세액(농어촌특별세)
-        Set-Field -Buffer $body -Pos 216 -Len 15 -Value "1000" -Numeric           # #27 납부 세액
+        Set-Field -Buffer $body -Pos 216 -Len 15 -Value "1000" -Numeric           # #27 납부 세액 (501008 #44='B'면 #25, 'A'면 #27)
         Set-Field -Buffer $body -Pos 231 -Len 15 -Value "0" -Numeric              # #28 수수료
         Set-Field -Buffer $body -Pos 246 -Len 15 -Value "1000" -Numeric           # #29 총 납부 금액(#27+#28)
-        Set-Field -Buffer $body -Pos 261 -Len 1  -Value "1"                       # #30 납기 내후 구분
+        Set-Field -Buffer $body -Pos 261 -Len 1  -Value "B"                       # #30 납기 내후 구분('B' 납기 내 / 'A' 납기 후)
         Set-Field -Buffer $body -Pos 262 -Len 8  -Value $now.ToString("yyyyMMdd") -Numeric  # #31 납기 일자
         Set-Field -Buffer $body -Pos 270 -Len 8  -Value $now.ToString("yyyyMMdd") -Numeric  # #32 납부 일자
         Set-Field -Buffer $body -Pos 278 -Len 2  -Value "01" -Numeric             # #33 카드사 코드
         Set-Field -Buffer $body -Pos 280 -Len 2  -Value "00" -Numeric             # #34 할부 개월 수(일시불)
         Set-Field -Buffer $body -Pos 282 -Len 14 -Value "01012345678"             # #35 연락 전화 번호
-        Set-Field -Buffer $body -Pos 296 -Len 13 -Value "8001011234567"           # #36 납부자 주민등록번호
+        Set-Field -Buffer $body -Pos 296 -Len 13 -Value "1234567890"              # #36 수취 세무서 사업자등록번호(#42 앞 10자리)
         Set-Field -Buffer $body -Pos 309 -Len 10 -Value "홍길동"                    # #37 납부자 성명(AHNS)
         Set-Field -Buffer $body -Pos 332 -Len 1  -Value "O"                       # #39 납부 이용 시스템(고정 "O")
         Set-Field -Buffer $body -Pos 334 -Len 1  -Value "Q"                       # #41 납부 형태 구분(베리어프리 조회납부)
-        Set-Field -Buffer $body -Pos 335 -Len 20 -Value "1234567890BF0001"        # #42 키오스크 고유번호
+        Set-Field -Buffer $body -Pos 335 -Len 20 -Value "123456789001"            # #42 키오스크 고유번호(세무서 사업자번호 10 + 일련번호 2)
         Set-Field -Buffer $body -Pos 610 -Len 1  -Value "0"                       # #49 납부카드 구분(개인카드)
         # #43~#46, #48, #50, #51, #53은 원캡이 카드 리딩·PIN 입력으로 채운다 — 공백으로 둔다
     }

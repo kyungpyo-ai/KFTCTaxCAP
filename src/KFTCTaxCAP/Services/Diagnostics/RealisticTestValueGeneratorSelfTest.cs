@@ -367,12 +367,12 @@ internal static class RealisticTestValueGeneratorSelfTest
         t.Check(3, q800.Read(11) == "00" && q800.Read(12) == "0000000", () => $"{ctx} 800000 #11/#12가 0 채움이 아님(PRD §15)");
         t.Check(3, q902.Read(5) == "000" && q501.Read(5) == "000" && q800.Read(5) == "000", () => $"{ctx} 요청 #5 규칙 위반(902614는 kiosk 값, 501008/800000은 0 채움 PRD §15)");
         t.Check(3, Regex.IsMatch(r501.Read(17), @"^9001011\d{6}$"), () => $"{ctx} 501008 #17({r501.Read(17)}) 형식 위반");
-        t.Check(3, Regex.IsMatch(q902.Read(14), @"^9001011\d{6}$") && q902.Read(36) == q902.Read(14), () => $"{ctx} 902614 #14/#36 위반");
-        t.Check(3, r902.Read(38) == q902.Read(36), () => $"{ctx} 902614 응답 #38 ≠ 요청 #36");
+        t.Check(3, Regex.IsMatch(q902.Read(14), @"^9001011\d{6}$") && q902.Read(36) == RealisticTestValueGenerator.TestTaxOfficeBusinessNumber, () => $"{ctx} 902614 #14/#36 위반");
+        t.Check(3, r902.Read(38) == q902.Read(14), () => $"{ctx} 902614 응답 #38 ≠ 요청 #14");
         t.Check(3, Regex.IsMatch(q902.Read(35), @"^010\d{8}$"), () => $"{ctx} 902614 #35({q902.Read(35)}) 형식 위반");
         t.Check(3, Regex.IsMatch(r501.Read(22), @"^\d{6}$") && Regex.IsMatch(q902.Read(19), @"^\d{6}$"), () => $"{ctx} 계좌번호 형식 위반");
         t.Check(3, q902.Read(16) == "001" && r501.Read(15) == "001" && q902.Read(33) == "66" && q902.Read(34) == "00"
-                && q902.Read(39) == "O" && q902.Read(41) == "Q" && q902.Read(49) == "0" && q902.Read(30) == "1" && q902.Read(42).Length == 0,
+                && q902.Read(39) == "O" && q902.Read(41) == "Q" && q902.Read(49) == "0" && q902.Read(30) == "B" && q902.Read(42).Length == 0,
             () => $"{ctx} 902614 고정값(#16/#33/#34/#39/#41/#49/#30/#42) 위반");
     }
 
@@ -492,8 +492,8 @@ internal static class RealisticTestValueGeneratorSelfTest
 
             ok &= LogCheck($"{c} 스텁 응답 공통부(0210/C/000) 3전문", new[] { r501, r800, r902 }
                 .All(r => r.Read(3) == "0210" && r.Read(6) == "C" && r.Read(7) == "000"));
-            ok &= LogCheck($"{c} 연쇄 정합 — 902614 #27 = 501008 #30+#31+#32, #28 = 800000 #24, #29 = #27+#28, #33 = 800000 #17",
-                Num(q902, 27) == Num(r501, 30) + Num(r501, 31) + Num(r501, 32)
+            ok &= LogCheck($"{c} 연쇄 정합 — 902614 #27 = 501008 #25(#44='B' 납기 내), #28 = 800000 #24, #29 = #27+#28, #33 = 800000 #17",
+                r501.Read(44) == "B" && Num(q902, 27) == Num(r501, 25)
                 && Num(q902, 28) == Num(r800, 24) && Num(q902, 29) == Num(q902, 27) + Num(q902, 28)
                 && q902.Read(33) == r800.Read(17));
             IReadOnlyList<string> installments = TelegramFieldChainConverter.SplitInstallmentList(r800.Read(22));
@@ -502,8 +502,8 @@ internal static class RealisticTestValueGeneratorSelfTest
                 && !installments.Contains("01")
                 && (r800.Read(19) == "Y" ? installments.Count == 1 : installments.Count == 13),
                 $"#22=\"{r800.Read(22)}\", #34=\"{q902.Read(34)}\"");
-            ok &= LogCheck($"{c} 연쇄 후 의미 유지 — #37 김테스트(10바이트 절삭 무손실), #20 테스트세무서 징수관(20바이트 절삭 무손실), #38=#36",
-                q902.Read(37) == "김테스트" && q902.Read(20) == "테스트세무서 징수관" && r902.Read(38) == q902.Read(36));
+            ok &= LogCheck($"{c} 연쇄 후 의미 유지 — #37 김테스트(10바이트 절삭 무손실), #20 테스트세무서 징수관(20바이트 절삭 무손실), #38=#14",
+                q902.Read(37) == "김테스트" && q902.Read(20) == "테스트세무서 징수관" && r902.Read(38) == q902.Read(14));
 
             // 4) 영수증 — Phase 34 조립기 + 조립기
             Func<int, string?> read501 = n => r501.Read(n);

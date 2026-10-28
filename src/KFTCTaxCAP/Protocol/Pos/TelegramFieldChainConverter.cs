@@ -60,6 +60,9 @@ public static class TelegramFieldChainConverter
                 return items.Count > 0 ? items[0] : string.Empty;
             }
 
+            case FieldChainConversion.SelectByDueFlag:
+                return SelectByDueFlag(sourceValues);
+
             case FieldChainConversion.Fixed:
                 // 현재 TelegramFieldChainMap에 이 변환을 쓰는 항목은 없다(SPEC이 고정값을 다시 요구할 때를 위해 남김).
                 return fixedValue ?? string.Empty;
@@ -67,6 +70,27 @@ public static class TelegramFieldChainConverter
             default:
                 throw new ArgumentOutOfRangeException(nameof(conversion), conversion, "알 수 없는 변환 종류");
         }
+    }
+
+    /// <summary>SPEC 20261028판 p.11 납기 내후 구분 코드 — <c>'B'</c> 납기 내.</summary>
+    public const string DueFlagWithinPeriod = "B";
+
+    /// <summary>SPEC 20261028판 p.11 납기 내후 구분 코드 — <c>'A'</c> 납기 후.</summary>
+    public const string DueFlagAfterPeriod = "A";
+
+    /// <summary>
+    /// <see cref="FieldChainConversion.SelectByDueFlag"/> — <paramref name="sourceValues"/> = [구분, 납기내 값, 납기후 값].
+    /// 구분이 'B'/'A'가 아니면(공백·미정의 코드) 어느 쪽 금액인지 알 수 없으므로 빈 문자열을 돌려준다 — 임의로
+    /// 한쪽을 골라 보내면 금액이 틀린 승인 요청이 나간다(빈 칸이면 화면에서 바로 드러난다).
+    /// </summary>
+    private static string SelectByDueFlag(IReadOnlyList<string> sourceValues)
+    {
+        string flag = (sourceValues[0] ?? string.Empty).Trim();
+        if (flag == DueFlagWithinPeriod)
+            return sourceValues[1];
+        if (flag == DueFlagAfterPeriod)
+            return sourceValues[2];
+        return string.Empty;
     }
 
     /// <summary>
