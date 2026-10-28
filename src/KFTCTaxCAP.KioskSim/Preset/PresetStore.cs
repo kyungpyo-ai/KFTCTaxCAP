@@ -175,8 +175,8 @@ namespace KFTCTaxCAP.KioskSim.Preset
                         case 3: return "0200";
                         case 4: return "501008";
                         case 6: return "G";
-                        case 11: return "01";
-                        case 12: return "1234567";
+                        case 11: return "01";      // 국세청 분류코드(SPEC p.7)
+                        case 12: return "2600000"; // 국세청 지로번호(SPEC p.7)
                         case 14: return "1234567890123456789";
                         default: return string.Empty;
                     }
@@ -202,13 +202,14 @@ namespace KFTCTaxCAP.KioskSim.Preset
                         case 3: return "0200";
                         case 4: return "902614";
                         case 6: return "G";
-                        // #11/#12, #14~#16, #18~#31, #33/#34, #36/#37은 연쇄 필드(501008/800000 응답에서
+                        // #11/#12, #14~#16, #18~#31, #33/#34, #37은 연쇄 필드(501008/800000 응답에서
                         // 옴, Protocol/TelegramChainMap.cs) — 기본값 없음(빈 칸으로 시작).
                         case 32: return DateTime.Now.ToString("yyyyMMdd");
                         case 35: return "01012345678"; // 연락 전화 번호 — 실제로는 납부자가 입력하는 값(테스트 값)
+                        case 36: return "1234567890";  // 수취 세무서 사업자등록번호(테스트 값) — #42 앞 10자리와 같게(SPEC p.18~19)
                         case 39: return "O";
                         case 41: return "Q";
-                        case 42: return "1234567890BF0001";
+                        case 42: return "123456789001"; // 키오스크 고유번호(테스트 값) — 세무서 사업자번호 10 + 일련번호 2(SPEC p.19)
                         case 49: return "0";
                         default: return string.Empty;
                     }
