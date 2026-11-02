@@ -1,7 +1,7 @@
 # 실행계획서: 프로그램 버전 업데이트 (7차 범위)
 
 > `PRD.md`(무엇을) → `ROADMAP.md`(순서) → **이 문서(Task 단위 지시·완료 조건)**. 각 Phase의 절은 그 Phase
-> **착수 직전**에 작성한다. 현재 작성된 절: **Phase 46(작성 2026-11-02)**.
+> **착수 직전**에 작성한다. 현재 작성된 절: **Phase 46(작성·완료 2026-11-02)**.
 
 ## 공통 작업 규칙 (모든 Phase)
 
@@ -163,8 +163,8 @@ Services에 둘지)가 흔들리지 않는다. 독립 검증은 V1(메인)과 CP
 - `updateList` 정렬은 서버를 믿지 않는다 — 모델에 "버전 내림차순으로 정렬한 목록"을 주는 메서드를 둔다(화면은 Phase 48).
 
 **완료 조건**
-- [ ] `dotnet build` 경고 증가 0
-- [ ] 오프라인 자체 검사 `--rtms-test self`(P46-4에서 하네스로 묶기 전까지는 에이전트가 리플렉션·임시 진입점으로 실행해 보고) 통과 —
+- [x] `dotnet build` 경고 증가 0
+- [x] 오프라인 자체 검사 `--rtms-test self`(P46-4에서 하네스로 묶기 전까지는 에이전트가 리플렉션·임시 진입점으로 실행해 보고) 통과 —
       검사 목록:
   - 버전: `1.0.1↔0101`, `1.2.3↔0123`, `12.0.3↔1203`, `0.0.0↔0000`, 거부 `1.10.0`·`1.0`·`a.b.c`·`100.0.0`·`012`·`01234`·`01a4`
   - multipart: 샘플 (1) 구조를 그대로 재현한 본문(경계 32자, 파트 6개, 텍스트 파트 Content-Length = UTF-8 바이트 수, 파일 파트는
@@ -173,7 +173,17 @@ Services에 둘지)가 흔들리지 않는다. 독립 검증은 V1(메인)과 CP
     끝 경계 없음(잘린 응답 → Malformed)
   - 판별: 샘플 ② JSON → Success + 목록 3개, 토큰 오류 JSON(가상 코드) → Rejected, `text/plain` "요청하신 작업을…" → Malformed(메시지에 원문 앞부분),
     HTML 500 → Malformed, 빈 본문 404 → Malformed, JSON인데 `respCode` 없음 → Malformed, `latestProgVerCode="1.04"` → Malformed
-- [ ] `grep -rE "System\.Windows|System\.Net\.Http|Microsoft\.Win32|KFTCTaxCAP\.Services" src/KFTCTaxCAP/Protocol/Rtms` 0건
+- [x] `grep -rE "System\.Windows|System\.Net\.Http|Microsoft\.Win32|KFTCTaxCAP\.Services" src/KFTCTaxCAP/Protocol/Rtms` 0건
+
+**검증 기록(2026-11-02, V1)** — 에이전트 A(Opus) 구현: `Protocol/Rtms/` 6개 파일, `RtmsProtocolSelfTest`(103건), `--rtms-test self` 분기,
+csproj 참조 `System.Web.Extensions` + `System.Web`(WPF 마크업 컴파일러 MC1000 회피 — 둘 다 프레임워크 기본 포함). 에이전트는 파트 길이를
+일부러 +2 틀려 검사가 실패(12건)하는 것까지 확인. 메인이 diff 전체를 직접 읽음(경계 검색 = `\r\n--{boundary}` 전체 비교 + 뒤 글자 확인,
+본문 끝 = 구분자 시작 위치, 파일 파트 `ArraySegment` 원본 참조, 판별 순서 §3.1.1, HTTP 상태 미사용) + 스크래치 출력 빌드(오류 0) + 32비트
+리플렉션으로 `RunAll` 직접 재실행 14:55:50 **103건 통과** + 금지 참조 grep 0건. 결함 없음.
+- 에이전트 판단 사항 확인: `ServerAnswered`에서 Malformed 제외 = PRD §4.2("`respCode`가 없는 응답"은 재전송 대상)와 일치 — 유지.
+  `updateList` 없음 → 빈 목록, `expireDatetime` 선택, 숫자 `respCode` → 문자열, `Content-Type` 없음 → Malformed(§3.1.1-3), preamble·가짜
+  경계 처리(RFC 2046) — 모두 PRD와 충돌 없음, 유지.
+- 남은 것: exe 인자 실행 경로(`--rtms-test self`)는 실행 중인 다른 `KFTCTaxCAP.exe`가 `bin\Debug`를 잡고 있어 컴파일만 확인 → P46-4에서 확인.
 
 ### Opus 확인 포인트 (P46-1, V1)
 - 파일 파트 길이가 정확한지 — 끝 `\r\n`을 빼는 위치를 코드에서 직접 따라가 본다(±2 오류).
@@ -203,11 +213,23 @@ Services에 둘지)가 흔들리지 않는다. 독립 검증은 V1(메인)과 CP
 - 테스트에서 주소를 바꿀 수 있게 `RtmsClient`는 기준 주소를 생성자로 받는다(운영 코드는 `RtmsEndpoint`가 정한 값을 넘김).
 
 **완료 조건**
-- [ ] `dotnet build` 경고 증가 0
-- [ ] `RtmsEndpoint`: `R`/`OT`/`IT`/이상값, 레지스트리 덮어쓰기 있음·없음, 배포 상수에서 레지스트리를 안 읽는 것을 코드로 확인(배포 빌드 한 번 `-p:KftcDistribution=true`로 컴파일 성공)
-- [ ] `UpdateIdentity`: `"  1234567890ABCDEF  "` → `1234567890A`, `"12345"` → `12345`, `""`/공백/`null` → `null`
-- [ ] 클라이언트는 P46-4 하네스로 검증 — 이 Task에서는 가짜 서버 없이 **연결 거부 주소**(쓰지 않는 포트)로 NetworkError, 예외 없음을 확인
-- [ ] `grep -rE "System\.Windows" src/KFTCTaxCAP/Services/Update` 0건
+- [x] `dotnet build` 경고 증가 0
+- [x] `RtmsEndpoint`: `R`/`OT`/`IT`/이상값, 레지스트리 덮어쓰기 있음·없음, 배포 상수에서 레지스트리를 안 읽는 것을 코드로 확인(배포 빌드 한 번 `-p:KftcDistribution=true`로 컴파일 성공)
+- [x] `UpdateIdentity`: `"  1234567890ABCDEF  "` → `1234567890A`, `"12345"` → `12345`, `""`/공백/`null` → `null`
+- [x] 클라이언트는 P46-4 하네스로 검증 — 이 Task에서는 가짜 서버 없이 **연결 거부 주소**(쓰지 않는 포트)로 NetworkError, 예외 없음을 확인
+- [x] `grep -rE "System\.Windows" src/KFTCTaxCAP/Services/Update` 0건
+
+**검증 기록(2026-11-02, V1)** — 에이전트 A(Opus) 이어서 구현: `Services/Update/` 4개 파일(`RtmsEndpoint`·`UpdateIdentity`·`RtmsClient`·
+`DownloadVerifier`), `RtmsServiceSelfTest`(52건 — 루프백 원시 TCP 응답기로 연결 거부·HTTP 500 JSON·text·무응답·느린 본문·헤더 후 멈춤·
+조금씩 계속 오는 다운로드·중간 끊김·크기 상한·외부 취소), `LogCategory.Update`, csproj `System.Net.Http` 참조(암시적 참조에 없음, CS1069).
+메인이 diff 전체를 직접 읽음(`|= Tls12`, 정적 `HttpClient`, `EnsureSuccessStatusCode` 없음, 무진행 타이머를 바이트마다 `CancelAfter`로
+다시 걸기, 취소 시 응답 닫기 등록, 외부 취소/시간 초과 구분을 토큰 상태로 판정, `KFTC_DISTRIBUTION`에서 레지스트리 코드 `#if` 제외) +
+32비트 리플렉션으로 두 `RunAll` 직접 재실행 15:09 **103 + 52건 통과**(17초) + 오늘 로그에 `Bearer` 0건·토큰 원문(`eyJ…` 12자 이상) 0건.
+결함 없음.
+- 에이전트 판단 → 메인 확인(유지): 외부 취소 = `OperationCanceledException`(PRD §7에 "스스로 그만둠"은 오류가 아님), 100MB 초과 = Malformed
+  (다시 받아도 같으므로 "다시 시도" 대상 아님), Content-Length보다 적게 받고 끊김 = NetworkError(④ 재전송 대상), ①②④ 방어 상한 4MB,
+  `Expect: 100-continue` 끔, 요청 로그에 JSON 본문(④ `pos_uniqure_no` 포함 — 카드·비밀 정보 아님, 서버팀 대조용으로 유지).
+- 참고: `ShopSettings.IsValidKioskId`는 숫자 12자리 검증(계획서 전제의 AN20은 레지스트리 길이) — "앞 11자리" 규칙 결과는 같다.
 
 ### Opus 확인 포인트 (P46-2, V1)
 - `SecurityProtocol`을 `|=`로 바꾸는지, `HttpClient`를 요청마다 만들지 않는지.
@@ -231,6 +253,31 @@ Services에 둘지)가 흔들리지 않는다. 독립 검증은 V1(메인)과 CP
 9. 배포본에서 개발용 주소 덮어쓰기가 빠지는지.
 
 ---
+
+## CP1 결과 (2026-11-02, `checkpoint-reviewer` 독립 검증 → 에이전트 A 수정 → 메인 재확인)
+
+판정: **조건부 → 수정 후 통과**. 리뷰어가 일반·배포 빌드, 두 SelfTest(103 + 52), 루프백 탐침(실제 전송 바이트, chunked, 경계값)을 직접 실행했다.
+9개 항목 중 8번(토큰 원문 로그 금지)이 실측으로 깨졌다 — 메인 V1은 정상 경로 로그만 봐서 놓쳤다(맥락 분리 검증이 잡은 사례).
+
+| # | 지적 | 조치 |
+|---|---|---|
+| **M-1** | ① 응답이 형식 오류면 본문 미리보기·JSON 해석 오류 메시지에 토큰 원문이 남음(실측 재현) | `Protocol/Rtms/RtmsLogText`(가리기·정리) 신설, `RtmsOutcome`을 **만드는 시점**에 `RespCode`·`RespMessage`·`Detail`·`BodyPreview`·`ContentType` 정리. JWT 모양(`eyJ…`)과 `…token` 키 값(따옴표·공백·깨진 JSON 변형)을 앞 10자 + `…`. JSON 해석 실패는 직렬화기 메시지를 싣지 않고 예외 형식명만(따옴표 없는 일반 토큰은 키 문맥이 없어 가릴 수 없으므로). `MaskToken`은 `RtmsLogText` 한 곳 |
+| L-1 | `|= Tls12` 결과가 "TLS 1.2만"인데 주석은 "다른 프로토콜을 끄지 않는다" | 동작 유지(PRD §3.1), 주석 정정, PRD §8에 "프로세스 전역 · 결과 TLS 1.2만" 기록 |
+| L-2 | 서버 문자열이 길이 제한 없이 로그에 들어감 | 서버 유래 문자열 전부 `Sanitize`(제어 문자 → 공백, 200자/상세 400자, `…`) |
+| L-3 | 파트 누락 로그에 "(텍스트 아님)"이 찍힘 | `BodyPreviewNote` — "(파트 요약으로 대체 …)" 등 이유 구분 |
+| L-4 | "예외는 OperationCanceledException 하나뿐" 주석 | `ArgumentException`(인자 검증) 포함으로 정정 |
+| L-5 | 메모리 부족이 Malformed로 가는데 문구가 불분명 | 동작 유지, 상세에 "메모리 부족(OutOfMemoryException)" 명시 |
+
+**메인 재확인(15:26)**: `RtmsLogText`·`RtmsOutcome` diff 읽음, 리뷰어 탐침(`probe.ps1`·`edge.ps1`) 재실행 → 새 로그 줄에 탐침 서명·페이로드 0건, 해당 줄이
+`본문앞부분="{"token":"eyJhbGciOi…",…}"`로 가려짐. 두 SelfTest **117 + 53건 통과**, 일반 빌드 경고 0.
+
+**PRD 정리(리뷰어 확인 요청 사항)**: §4.2 재전송 조건을 "`respCode` 없는 응답(본문 없는 5xx 포함)"으로 정리 — HTTP 5xx라도 `respCode`가 있으면
+멈춤(§3.1 "`respCode`로만"). §10 S11(③에도 `Accept: application/json` → 406 가능성, 실서버 확인) 추가.
+
+**Phase 47·48 인계(리뷰어·에이전트 지적)**: ① `RtmsClient`는 빈 토큰·형식 오류 버전 코드에 `ArgumentException`을 던진다 — ④ 백그라운드
+재전송은 레지스트리에서 읽은 목표 버전을 호출 전에 검증할 것. ② `DownloadParts.FileName`은 서버 값(`fileDisposition` 또는 파트 `filename`) —
+저장 시 경로 문자를 거를 것(Zip Slip과 같은 맥락). ③ `RtmsOutcome.RespMessage`는 한 줄·200자로 정리된 값 — 화면에서 서버 메시지를 여러 줄로
+보여야 하면 Phase 48에서 규칙을 다시 정할 것.
 
 ## P46-3. `src/KFTCTaxCAP.RtmsMock/` — 가짜 서버 (에이전트 B, **앱 통신 코드 열람 금지**)
 
@@ -256,11 +303,23 @@ Services에 둘지)가 흔들리지 않는다. 독립 검증은 V1(메인)과 CP
 - 설치 파일·배포물에 넣지 않는다.
 
 **완료 조건**
-- [ ] `dotnet build`(솔루션 전체) 성공
-- [ ] `scripts/rtms_api_test.ps1`의 `HOST`를 `http://127.0.0.1:18080`으로 바꿔 실행(사본으로, 원본 스크립트는 고치지 않음) → ①~④ 응답 원문이
+- [x] `dotnet build`(솔루션 전체) 성공
+- [x] `scripts/rtms_api_test.ps1`의 `HOST`를 `http://127.0.0.1:18080`으로 바꿔 실행(사본으로, 원본 스크립트는 고치지 않음) → ①~④ 응답 원문이
       PRD §3·샘플 (1) 구조와 같다. `3_download_body.bin`을 열어 파트 구성·`Content-Length`를 사람이 확인할 수 있게 보고
-- [ ] 시나리오 전부를 제어 주소로 바꿔 가며 응답을 받아 본 결과 표(시나리오 → HTTP 상태·Content-Type·본문 앞부분)
-- [ ] ③ 정상 응답에서 파일 파트를 잘라 낸 바이트의 SHA-256 = 선택 파일 SHA-256 = `fileProgHash`(도구 밖 `Get-FileHash`로 대조)
+- [x] 시나리오 전부를 제어 주소로 바꿔 가며 응답을 받아 본 결과 표(시나리오 → HTTP 상태·Content-Type·본문 앞부분)
+- [x] ③ 정상 응답에서 파일 파트를 잘라 낸 바이트의 SHA-256 = 선택 파일 SHA-256 = `fileProgHash`(도구 밖 `Get-FileHash`로 대조)
+
+**검증 기록(2026-11-02, V1)** — 에이전트 B(Opus, S2 — 앱 통신 코드 열람 금지) 구현: `src/KFTCTaxCAP.RtmsMock/` 11개 파일(net48 WinForms AnyCPU,
+`TcpListener` 원시 HTTP, 연결마다 전용 스레드), 솔루션 등록. 시나리오 14종, 제어 주소 `ping`·`scenario`(`name`·`n`·`delay`·`api`)·`requests`·`reset`·
+`info`·`file`·`expire-tokens`. normal에서도 토큰 검사(아니면 HTTP 401 + JSON `respCode` "401" — 가상값)와 필수값 누락 시 text 오류. 기본 zip은 메모리
+생성 40,523B, SHA-256 `c3b72ecf…8a91`(고정, 안에 `
+--`·샘플 경계 조각을 일부러 넣음).
+메인 확인: 프로젝트 참조·앱 네임스페이스·앱 상수 이름 grep 0건(독립성) + 가짜 서버를 직접 띄워 스크립트 사본으로 ①~④ 모두 `000` + ③ 본문을 **메인이 따로
+작성한 파이썬으로** 잘라 6파트 선언 길이 = 실제 길이, 파일 SHA-256 = `fileProgHash` = `/__mock/info` 값 + `download-320`(경계 33자, 377B, 샘플 구조)·
+잘못된 토큰(401 JSON) 직접 호출 확인. 결함 없음.
+- 에이전트가 정한 것(유지): 샘플대로 `filename` = `fileDisposition`, 끝 경계 뒤 `
+`, 응답 `Content-Type`의 `; boundary=` 공백, 범위 밖 확장(필수값
+  누락 text 오류, ① 단말값 다르면 `900`, 404/405 Spring 모양 JSON, `api=`) — 모두 실서버 실측 전 가정이며 Phase 50에서 대조.
 
 ### Opus 확인 포인트 (P46-3, V1)
 - 앱 통신 코드를 참조한 흔적이 없는지(프로젝트 참조·링크 컴파일·같은 상수 이름 복사).
@@ -300,9 +359,16 @@ Services에 둘지)가 흔들리지 않는다. 독립 검증은 V1(메인)과 CP
 - 각 시나리오 결과에 "기대 / 실제 / 근거 PRD 절"을 한 줄씩 남긴다.
 
 **완료 조건**
-- [ ] `--rtms-test self` 전부 통과
-- [ ] 가짜 서버 실행(`--port 18080 --file <테스트 zip> --start`) 후 `--rtms-test mock` 13개 전부 통과
-- [ ] 인자 오류 → 사용법 로그 후 정상 종료
+- [x] `--rtms-test self` 전부 통과
+- [x] 가짜 서버 실행(`--port 18080 --file <테스트 zip> --start`) 후 `--rtms-test mock` 13개 전부 통과
+- [ ] 인자 오류 → 사용법 로그 후 정상 종료 — 컴파일만 확인(exe 인자 경로는 관리자 권한으로 미실행)
+
+**검증 기록(2026-11-02, V1)** — 에이전트 C(Opus, S1) 구현: `Services/Diagnostics/RtmsMockTestScenarios.cs`(검사 101건), `--rtms-test mock [포트]`.
+첫 실행에서 #11 reset이 실패 — 앱은 한 번 보냈는데(앱 로그 요청 1줄) 서버에 GET 2건 도착. 메인이 직접 재현하고 `HttpClient` 기본·`ConnectionClose`·
+`HttpWebRequest` `KeepAlive=false`·기본 4가지 모두 2건임을 실험 → .NET Framework의 GET 자동 재전송(응답 없이 끊긴 경우). **사용자 결정: 허용, PRD §3.1.1
+예외로 기록**. #11을 ①~④ API별로 확장(GET 1~2건 허용 + 앱 요청 로그 1줄, POST 정확히 1건). 메인이 가짜 서버를 띄워 `mock` 전체 직접 재실행 15:57
+**13개 시나리오·101건 통과**(#9 Timeout 15.0초, #10 무진행 Timeout 30.5초).
+- Phase 48 인계: 형식 오류(Malformed) 결과에도 `RespCode`가 `000`으로 담길 수 있다(000인데 필드 누락) — 성공 판정은 반드시 `Kind`/`IsSuccess`로.
 
 ### Opus 확인 포인트 (P46-4, V1)
 - 기대값이 PRD 문구와 맞는지(구현을 보고 "지금 나오는 값"을 기대값으로 적지 않았는지).
@@ -323,6 +389,21 @@ Services에 둘지)가 흔들리지 않는다. 독립 검증은 V1(메인)과 CP
 
 ---
 
+## CP2 결과 (2026-11-02, `checkpoint-reviewer` 독립 검증)
+
+판정: **통과**(H·M 0건). 리뷰어가 솔루션·배포 빌드, 가짜 서버 직접 기동 + 세 하네스(117·53·101) 재실행, 가짜 서버 응답을 파이썬으로 따로 바이트 분석,
+형식이 틀린 ① 응답 7종 주입으로 CP1 M-1 재검증을 했다. 경미 7건과 조치:
+
+| # | 지적 | 조치 |
+|---|---|---|
+| L-1 | `KFTCTaxCAP.sln` `NestedProjects`에 RtmsMock 줄 중복 | 메인이 한 줄 삭제 |
+| L-2 | `Bearer <JWT 아닌 토큰>`은 가려지지 않음(실측) | 에이전트 A — `RtmsLogText`에 `Bearer` 패턴(JWT → `…token` → `Bearer` 순, 두 번 적용해도 같음) |
+| L-3 | Content-Type "원문" 주석 — 실제는 .NET 정규화 값 | 에이전트 A — 주석 정정(net48은 원 문자열을 돌려주는 공개 API 없음, 판정 영향 없음) |
+| L-4 | PRD "모든 경우 본문 앞부분" ↔ 구현은 Malformed만 | **사용자 결정: 거절 응답도 남긴다** — 에이전트 A, `Rejected`에도 가린 미리보기(JSON) / 파트 요약 표기(multipart). 성공 JSON(① 토큰 포함)은 남기지 않음 |
+| L-5 | 하네스 #2 "② 이후 호출 없음"은 항상 성립 | 에이전트 C — "클라이언트 재시도 없음(서버 요청 1건)"으로 정정, 흐름 수준 검증은 Phase 47·48로 |
+| L-6 | 가짜 서버 창 요청 목록이 리셋 후 `Seq` 재사용으로 덮어써짐 | 에이전트 B — 요청 객체 참조로 찾기 |
+| L-7 | 정지 직후 시작 시 이전 accept 루프가 잡히지 않은 예외로 종료 가능 | 에이전트 B — 루프가 자기 리스너만 확인 + 예외 처리(정지·시작 약 40회 반복 확인) |
+
 ## P46-5. 마무리 (메인 직접, V3)
 
 1. 완료 기준 직접 실행: 일반·배포 빌드, `--rtms-test self`, 가짜 서버 + `--rtms-test mock`, 의존 방향 grep.
@@ -331,3 +412,32 @@ Services에 둘지)가 흔들리지 않는다. 독립 검증은 V1(메인)과 CP
 3. "다음 Phase 인계" 절 작성: Phase 47이 쓸 공개 API(`RtmsClient`, `DownloadParts`, `DownloadVerifier`, `RtmsOutcome.ServerAnswered`,
    `UpdateIdentity`, 가짜 서버 `confirm-fail-then-ok`), 남은 미확정, 알려진 한계(TLS 미확인 등).
 4. 사용자에게 결과 보고 → 확인 후 커밋 → **S4: 세션 초기화 권고**.
+
+**실행 결과(2026-11-02, V3 — 메인 직접)**
+- 배포 빌드(`-p:KftcDistribution=true`, 스크래치 출력) 경고 0·오류 0, exe에 `RTMS_BASE_URL`(UTF-16) 0건 / 일반 빌드(솔루션, `--no-incremental`) 경고 0·오류 0, exe에 2건.
+- 의존 방향 grep: `Protocol/Rtms` → WPF·HTTP·레지스트리·Services·ViewModels 0건, `Services/Update` → WPF·ViewModels·Views 0건, 앱 코드의 `RtmsMock` 언급은 주석뿐.
+- 32비트 리플렉션 + 가짜 서버(`--port 18080 --start`): `RtmsProtocolSelfTest` **122건**, `RtmsServiceSelfTest` **53건**, `RtmsMockTestScenarios` **13개 시나리오·101건** 전부 통과(16:13~16:14).
+- 문서: PRD §3.1.1(프레임워크 GET 재전송 예외), §4.2(재전송 조건 문구), §8(시간 제한·JSON·로그 가리기·가짜 서버 확정), §10 S11 / 운영 PRD §1.3-b `UPDATE` / ROADMAP Phase 46 ✅.
+- 미확인: exe 인자 경로(`KFTCTaxCAP.exe --rtms-test self|mock`)와 인자 오류 사용법 로그 — 관리자 권한 매니페스트라 실행하지 않음(리플렉션으로 같은 `RunAll` 실행). TLS·Win7·실서버 응답 모양은 Phase 50.
+
+## Phase 46 → 47 인계
+
+**Phase 47이 쓸 공개 API** (`internal`, 네임스페이스 `KFTCTaxCAP.Services.Update` / `KFTCTaxCAP.Protocol.Rtms`)
+- `RtmsEndpoint.Resolve(vanMode)` → 기준 주소(개발 빌드는 `HKCU\Software\KFTC_VAN\KFTCTaxCAP\UPDATE\RTMS_BASE_URL` 덮어쓰기, 배포본은 무시).
+- `new RtmsClient(baseUrl)` — `IssueTokenAsync`, `GetVersionAsync(token, currentCode)`, `DownloadAsync(token, targetCode, IProgress<(long, long?)>)`,
+  `ConfirmAsync(token, ConfirmRequest)`. 네트워크·시간 초과는 결과로, 호출자 취소는 `OperationCanceledException`, 인자 오류는 `ArgumentException`.
+- `RtmsOutcome.Kind`/`IsSuccess`/`ServerAnswered`(Success·Rejected — ④ 재전송은 `!ServerAnswered`일 때만, PRD §4.2), `RtmsResult<T>.Value`.
+- `DownloadParts.File`(응답 버퍼 `ArraySegment`, 복사 없음) + `DownloadVerifier.Verify` → `DownloadVerification.IsValid`.
+- `UpdateIdentity.CreateConfirmRequest(kioskId, installedCode)`(빈 키오스크 번호면 null), `RtmsVersion.TryFromAppVersion(AppVersionInfo.AppVersion)` → `.ToCode()`.
+- 가짜 서버: `src\KFTCTaxCAP.RtmsMock\bin\Debug\net48\KFTCTaxCAP.RtmsMock.exe --port 18080 [--file 업데이트zip] --start`, 시나리오 `confirm-fail-then-ok`(④ 처음 n번 끊김 —
+  Phase 46 자동 검사에서는 아직 안 씀), 제어 `/__mock/scenario|requests|reset|info|file|expire-tokens`.
+
+**주의 (CP1·CP2·하네스에서 나온 것)**
+1. 성공 판정은 반드시 `Kind`/`IsSuccess`로 — Malformed(000인데 필드 누락)에도 `RespCode`가 `000`으로 담길 수 있다.
+2. ④ 백그라운드 재전송은 레지스트리에서 읽은 목표 버전을 호출 전에 검증한다(형식 오류면 `ArgumentException`).
+3. `DownloadParts.FileName`은 서버 값 — 저장할 때 경로 문자를 거른다(Zip Slip과 같은 맥락, PRD §8).
+4. `RtmsOutcome.RespMessage`는 한 줄·200자로 정리된 값 — 화면에서 여러 줄이 필요하면 Phase 48에서 다시 정한다.
+5. "000이 아니면 다음 단계로 가지 않음"(흐름 수준)은 Phase 46에서 검증되지 않았다 — 흐름 코드가 생기는 Phase 47·48 하네스에서 검증한다.
+6. 응답 없이 끊기면 .NET이 GET(①②)을 한 번 더 보낸다 — PRD §3.1.1 예외(사용자 확정). POST(③④)는 한 번.
+7. 로그의 Content-Type은 .NET이 정규화한 값이다(서버 원문과 공백 차이).
+

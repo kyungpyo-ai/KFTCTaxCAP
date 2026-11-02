@@ -413,6 +413,41 @@ public partial class App : Application
             StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
             System.Threading.Tasks.Task.Run(PosClientTestScenarios.RunAll);
         }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--rtms-test")
+        {
+            // 개발/회귀 검증용(docs/app_update/development_plan.md P46-1 완료 조건, 최종 산출물 아님): RTMS 프로토콜
+            // 계층(Protocol/Rtms/ — 버전 변환·multipart 파서·응답 판별·JSON)을 네트워크 없이 검증한다. 모드는 두 번째
+            // 인자 — self(오프라인) / mock [포트](P46-4, 가짜 서버 KFTCTaxCAP.RtmsMock 대상 시나리오 13개 — 가짜 서버를
+            // 먼저 실행해 둬야 한다, 실행 방법은 RtmsMockTestScenarios 주석). UI는 홈 화면을 그대로 띄운다.
+            StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
+
+            string rtmsTestMode = args.Length > 1 ? args[1].ToLowerInvariant() : string.Empty;
+            if (rtmsTestMode == "self")
+            {
+                // P46-1(Protocol/Rtms) + P46-2(Services/Update — 주소·식별값·검증·클라이언트 오류 처리)를 함께 돌린다.
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    bool protocolOk = RtmsProtocolSelfTest.RunAll();
+                    bool serviceOk = RtmsServiceSelfTest.RunAll();
+                    FileLogger.Info(
+                        "[rtms-test self] [전체] 완료 — " +
+                        $"P46-1={(protocolOk ? "통과" : "실패")}, P46-2={(serviceOk ? "통과" : "실패")}, " +
+                        $"종합={(protocolOk && serviceOk ? "통과" : "실패")}");
+                });
+            }
+            else if (rtmsTestMode == "mock"
+                     && (args.Length < 3 || (int.TryParse(args[2], System.Globalization.NumberStyles.None,
+                             System.Globalization.CultureInfo.InvariantCulture, out int parsedPort) && parsedPort is > 0 and <= 65535)))
+            {
+                int mockPort = args.Length >= 3 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 18080;
+                System.Threading.Tasks.Task.Run(() => RtmsMockTestScenarios.RunAll(mockPort));
+            }
+            else
+            {
+                // 인자 누락·잘못된 모드·잘못된 포트 — 예외 없이 사용법만 로그로 남기고 정상 진행.
+                FileLogger.Info("[rtms-test] 사용법: --rtms-test self | --rtms-test mock [포트(1~65535, 기본 18080)]");
+            }
+        }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--repeat-transactions-test")
         {
             // 개발/회귀 검증용(docs/payment_relay/development_plan.md P21-4 완료 조건, 최종 산출물

@@ -36,6 +36,12 @@ public enum LogCategory
     /// PRD.md §1.3-b, 2026-09-30 사용자 확정, 운영 PRD §1.3-b에 이미 반영됨). Phase 33 P33-3부터 씀.
     /// </summary>
     Printer,
+
+    /// <summary>
+    /// 프로그램 버전 업데이트 — RTMS 서버 API ①~④ 요청·응답, 다운로드 검증(docs/app_update/PRD.md §7, Phase 46 P46-2).
+    /// 텍스트 <c>UPDATE</c>(6자)라 카테고리 폭 8은 그대로다. 운영 PRD §1.3-b 표 반영은 P46-5.
+    /// </summary>
+    Update,
 }
 
 /// <summary>
@@ -55,6 +61,7 @@ public static class LogCategoryText
         LogCategory.Settings => "SETTINGS",
         LogCategory.Ui => "UI",
         LogCategory.Printer => "PRINTER",
+        LogCategory.Update => "UPDATE",
         _ => throw new System.ArgumentOutOfRangeException(nameof(category), category, "매핑되지 않은 LogCategory"),
     };
 }

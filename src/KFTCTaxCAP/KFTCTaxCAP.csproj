@@ -72,6 +72,22 @@
 
   <ItemGroup>
     <!--
+      Phase 46 P46-1(docs/app_update/development_plan.md 착수 전 확정 D1): RTMS 응답 JSON 처리용 JavaScriptSerializer.
+      .NET Framework 4.8 기본 포함 어셈블리라 패키지·배포 dll이 늘지 않고 Win7에서도 동작한다.
+      System.Web은 코드에서 쓰지 않지만, dotnet SDK의 WPF 마크업 컴파일러(MetadataLoadContext)가 System.Web.Extensions의
+      의존 어셈블리를 찾지 못해 MC1000으로 실패하므로 함께 참조한다(역시 .NET Framework 기본 포함).
+    -->
+    <Reference Include="System.Web.Extensions" />
+    <Reference Include="System.Web" />
+    <!--
+      Phase 46 P46-2: RTMS 서버 통신(Services/Update/RtmsClient)의 HttpClient. SDK 형식 net48 프로젝트의 암시적 참조에
+      들어 있지 않아(빌드로 확인 — CS1069) 명시한다. .NET Framework 4.8 기본 포함 어셈블리라 배포 dll은 늘지 않는다.
+    -->
+    <Reference Include="System.Net.Http" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <!--
       Phase 40 P40-7(docs/payment_relay/development_plan.md): KioskSim 연쇄 표 파일 하나를 링크 컴파일한다. 본 앱 표
       (TelegramFieldChainMap)와 KioskSim 표를 자가진단(TelegramChainMapParitySelfTest)이 항목 단위로 대조하기 위해서다.
       KioskSim은 본 앱을 참조하지 않고 단독 빌드되며(독립 전사 원칙, PRD §14.5) 이 링크는 한 방향(본 앱 → KioskSim

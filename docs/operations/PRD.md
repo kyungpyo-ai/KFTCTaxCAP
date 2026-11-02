@@ -228,7 +228,7 @@ exe가 두 프로세스로 중복 기동되는 현상이 확인됐다 — 하나
 |---|---|---|
 | 시각 | `yyyy-MM-dd HH:mm:ss.fff` | 로컬 시각. 현재 형식 유지 |
 | 레벨 | `INFO` / `WARN` / `ERROR` / **`ALERT`** | **Phase 27에서 `ALERT` 추가로 4단**(2026-09-10). 심각도 순서는 `INFO` < `WARN` < `ERROR` < `ALERT`(§1.5). **폭 5 고정 패딩**(`INFO `/`WARN `/`ERROR`/`ALERT` — 뒤 둘은 패딩 없이 정확히 5자) |
-| 카테고리 | `APP` `POS` `READER` `VAN` `PAYMENT` `KEYDOWN` `UI` `SETTINGS` `PRINTER` | 아래 표. **폭 8 고정 패딩**(`SETTINGS` 기준, 2026-09-01 — `PRINTER`(7자) 추가 후에도 폭 불변) |
+| 카테고리 | `APP` `POS` `READER` `VAN` `PAYMENT` `KEYDOWN` `UI` `SETTINGS` `PRINTER` `UPDATE` | 아래 표. **폭 8 고정 패딩**(`SETTINGS` 기준, 2026-09-01 — `PRINTER`(7자)·`UPDATE`(6자) 추가 후에도 폭 불변) |
 | 코드 | 3자리 결과 코드 또는 `-` | **기존 `PosResultCodeMapper` 체계를 그대로 쓴다**. **폭 3 고정 패딩**(2026-09-01) |
 | 거래ID | 전문관리번호 또는 `-` | 아래 (c). **최소폭 12 고정 패딩**(SPEC `#9` `AN(12)` 기준, fallback 등으로 12자 초과 시 자르지 않음, 2026-09-01) |
 
@@ -245,6 +245,7 @@ exe가 두 프로세스로 중복 기동되는 현상이 확인됐다 — 하나
 | `SETTINGS` | 설정 화면 저장/반영 (§2) |
 | `UI` | 화면 열기/닫기, 키보드 후킹 |
 | `PRINTER` | 영수증 프린터 포트 열기/닫기, 상태 조회, 출력 결과(**2026-09-30 추가**, `docs/receipt_print/PRD.md` §5 — 코드 반영은 Phase 33) |
+| `UPDATE` | 프로그램 버전 업데이트 — RTMS 서버 API ①~④ 요청·응답, 다운로드 검증(**2026-11-02 추가**, `docs/app_update/PRD.md` §7 — 코드 반영은 Phase 46) |
 
 **코드** — **새 체계를 만들지 않는다.** `E01`(취소) `E02`(Timeout) `E03`(설정화면) `E04`(리더기 미설정)
 `E05`(무결성) `E06`(키오스크 고유번호 불일치, §2.3.1 신설) `E99`(내부오류) / `R0x`(리더기 업무

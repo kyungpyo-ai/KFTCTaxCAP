@@ -63,6 +63,9 @@ KioskSim은 범위 밖. 원본 캡처는 `docs/alert_dialog/screenshots/`(캡처
 구간 화면은 별도 로딩창 exe(`KFTCTaxCAP.Updater`). 성공·실패는 본문 `respCode`로만 판정하고 `000`이 아니면 재시도 없이 종료(완료 보고만
 응답 없음일 때 백그라운드 재전송). 서버 ②③④가 배포되기 전까지는 **로컬 가짜 서버(`KFTCTaxCAP.RtmsMock`)**로 개발한다. 서버
 테스트용 스크립트 `scripts/rtms_api_test.{ps1,bat,sh}`. 문서는 `PRD.md` → `ROADMAP.md` → `development_plan.md`.
+이 범위부터 **구현 위임도 전부 Opus**(2026-11-02 사용자 확정 — Sonnet·Haiku 미사용)이고, 독립성은 실행계획서 공통 규칙의 검증 구간(V1~V3)과
+세션 초기화 구간(S1~S4 — 가짜 서버는 앱 통신 코드를 못 보는 새 에이전트, Phase 경계에서 메인 세션 초기화)으로 확보한다. Phase 46(통신 계층
+`Protocol/Rtms/`·`Services/Update/` + 가짜 서버 `src/KFTCTaxCAP.RtmsMock/` + 하네스 `--rtms-test self|mock`) 완료(2026-11-02).
 
 **Phase 번호는 일곱 ROADMAP에 걸쳐 이어진다** — 1차 0~6(`docs/home_reader_setup/ROADMAP.md`), 2차 7~21·26·29~30·32·40·44·45(`docs/payment_relay/ROADMAP.md` — Phase 44는 902614 `#51` 비밀번호 SEED 암호화, 마스터키 `vendor/KftcMasterKey/MASTKEY2.key`. Phase 45는 응답코드 해설 — 결제창 배지·해설띠, 로그 코드 설명 줄, KioskSim 라벨, PRD §17), 3차 22~25·27~28·31(`docs/operations/ROADMAP.md`), 4차 33~37(`docs/receipt_print/ROADMAP.md`), 5차 38~39(`docs/alert_dialog/ROADMAP.md`), 6차 41~43(`docs/payment_alert_ui/ROADMAP.md`), 7차 46~50(`docs/app_update/ROADMAP.md`). 같은 앱을 계속 확장하는 것이므로 번호를 새로 시작하지 않는다. Phase 31(가맹점 설정 화면의 전표 설정 섹션 추가, 홈 화면 카드 4개→3개 축소)은 2026-09-29 완료됐다.
 
