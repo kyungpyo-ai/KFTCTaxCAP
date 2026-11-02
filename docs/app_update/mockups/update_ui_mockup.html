@@ -1,0 +1,495 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>업데이트 화면 시안</title>
+<!--
+  7차 범위(프로그램 버전 업데이트) 화면 시안 — docs/app_update/PRD.md §5.5.
+  WPF 구현 전 방향을 고르기 위한 HTML 시안이다. 색·글꼴·치수는 앱 Themes/*.xaml 토큰을 그대로 옮겼다.
+  글꼴은 저장소의 Pretendard(src/KFTCTaxCAP/Assets/Fonts)를 상대 경로로 읽는다 — 이 파일을 다른 곳으로 옮기면 맑은 고딕으로 보인다.
+-->
+<style>
+@font-face { font-family: "Pretendard"; src: url("../../../src/KFTCTaxCAP/Assets/Fonts/Pretendard-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: "Pretendard"; src: url("../../../src/KFTCTaxCAP/Assets/Fonts/Pretendard-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: "Pretendard"; src: url("../../../src/KFTCTaxCAP/Assets/Fonts/Pretendard-Bold.ttf"); font-weight: 700; }
+
+:root {
+  /* Themes/Colors.xaml */
+  --blue500: #0064DD; --blue500-hover: #0052B8;
+  --title: #191F28; --card-title: #333D4B; --body: #4E5968; --sub: #8B95A1;
+  --card-bg: #FFFFFF; --card-border: #E8ECF2; --home-bg: #F8FAFC; --dialog-bg: #F9FAFC;
+  --divider: #DCE2EA; --icon-bg: #EBF4FF;
+  --ok: #31AC64; --ok-bg: #E6F8EE; --err: #F04452; --err-bg: #FFEBEE; --warn: #C77700; --warn-bg: #FFF8E6;
+  --secondary-bg: #F2F4F6; --secondary-hover: #E6E8EC;
+  --alert-border: #E5E8EB; --notice-border: #DCE0E4; --shadow: 26, 32, 44;
+  --skeleton: #EEF1F5; --skeleton-hi: #F7F9FB;
+  --font: "Pretendard", "Malgun Gothic", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; font-family: var(--font); background: #E9EDF2; color: var(--title); }
+header.page { padding: 28px 40px 8px; }
+header.page h1 { margin: 0 0 6px; font-size: 22px; }
+header.page p { margin: 0; color: var(--body); font-size: 14px; line-height: 1.6; }
+section.board { padding: 20px 40px 8px; }
+section.board > h2 { font-size: 16px; margin: 18px 0 4px; color: var(--card-title); }
+section.board > p.note { margin: 0 0 14px; font-size: 13px; color: var(--body); line-height: 1.6; max-width: 1100px; }
+.row { display: flex; flex-wrap: wrap; gap: 36px; align-items: flex-start; }
+.cap { font-size: 12px; color: var(--sub); margin: 0 0 8px; font-weight: 500; letter-spacing: .02em; }
+
+/* ============ Windows 11 창 틀(가맹점 설정 창과 같은 표준 창) ============ */
+.win { width: 600px; background: var(--dialog-bg); border: 1px solid #C9CED6; border-radius: 8px;
+       box-shadow: 0 8px 28px rgba(0,0,0,.18); overflow: hidden; }
+.win-title { height: 32px; background: #fff; display: flex; align-items: center; justify-content: space-between;
+             padding-left: 12px; font-size: 12px; color: #1b1b1b; border-bottom: 1px solid #EEF0F3; }
+.win-title .ico { width: 16px; height: 16px; border-radius: 3px; background: var(--blue500); display: inline-block; margin-right: 8px; vertical-align: -3px; }
+.win-title .btns { display: flex; }
+.win-title .btns span { width: 46px; height: 32px; display: grid; place-items: center; color: #444; font-size: 12px; }
+.win-body { padding: 20px 28px 22px; }
+
+/* 머리 — ShopSetupWindow 헤더와 같은 틀 */
+.head { display: flex; align-items: center; gap: 14px; }
+.head .box { width: 46px; height: 46px; border-radius: 12px; background: var(--blue500); display: grid; place-items: center; flex: none; }
+.head h3 { margin: 0; font-size: 19px; font-weight: 700; color: var(--title); }
+.head .subtitle { margin-top: 4px; font-size: 13.33px; color: var(--sub); }
+.divider { height: 1px; background: var(--divider); margin: 14px 0; }
+
+/* 버전 요약 칩 */
+.vchip { display: flex; align-items: center; gap: 14px; background: #fff; border: 1px solid var(--card-border);
+         border-radius: 14px; padding: 14px 18px; }
+.vchip .v { display: flex; flex-direction: column; gap: 2px; }
+.vchip .v small { font-size: 12px; color: var(--sub); }
+.vchip .v b { font-size: 20px; font-weight: 700; color: var(--card-title); letter-spacing: -.01em; }
+.vchip .v.new b { color: var(--blue500); }
+.vchip .arrow { color: #B0B8C1; font-size: 20px; margin-top: 14px; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 999px; vertical-align: 3px; margin-left: 6px; }
+.badge.ok { color: var(--ok); background: var(--ok-bg); }
+.badge.blue { color: var(--blue500); background: var(--icon-bg); }
+.vchip .spacer { flex: 1; }
+.vchip .count { font-size: 12.5px; color: var(--body); background: var(--secondary-bg); padding: 6px 10px; border-radius: 8px; margin-top: 14px; }
+
+/* 섹션 제목 — 파란 막대 4×14 */
+.sec { display: flex; align-items: center; gap: 8px; margin: 18px 0 10px; }
+.sec i { width: 4px; height: 14px; border-radius: 2px; background: var(--blue500); }
+.sec span { font-size: 15.33px; font-weight: 700; color: var(--card-title); }
+.sec em { font-style: normal; font-size: 12.5px; color: var(--sub); margin-left: auto; }
+
+/* 세로 타임라인 */
+.tl { position: relative; padding-left: 26px; }
+.tl::before { content: ""; position: absolute; left: 8px; top: 18px; bottom: 18px; width: 2px; background: #E3E8EF; border-radius: 1px; }
+.item { position: relative; background: #fff; border: 1px solid var(--card-border); border-radius: 12px; padding: 12px 14px;
+        margin-bottom: 8px; cursor: pointer; transition: border-color .15s, box-shadow .15s; }
+.item:hover { border-color: #C9D9F7; }
+.item.sel { border-color: var(--blue500); box-shadow: 0 0 0 3px rgba(0,100,221,.10); }
+.item::before { content: ""; position: absolute; left: -24px; top: 16px; width: 12px; height: 12px; border-radius: 50%;
+                background: #fff; border: 2px solid #C5CED9; }
+.item.sel::before { border-color: var(--blue500); background: var(--blue500); box-shadow: 0 0 0 3px #fff inset; }
+.item .top { display: flex; align-items: baseline; gap: 8px; }
+.item .ver { font-weight: 700; font-size: 14px; color: var(--card-title); }
+.item .sum { font-size: 13.5px; color: var(--card-title); font-weight: 500; }
+.item ul { margin: 6px 0 0; padding-left: 16px; color: var(--body); font-size: 12.5px; line-height: 1.65; }
+.item ul.clamp li:nth-child(n+3) { display: none; }
+.item .more { font-size: 12px; color: var(--blue500); margin-top: 2px; display: inline-block; }
+.older { font-size: 12.5px; color: var(--sub); padding: 2px 0 0 2px; }
+
+/* 버전 입력 */
+.field { display: flex; gap: 8px; align-items: center; }
+.field input { width: 180px; height: 40px; border: 1px solid #D1D9E6; border-radius: 8px; padding: 0 12px;
+               font: 500 15.33px var(--font); color: var(--card-title); outline: none; background: #fff; }
+.field input:focus { border-color: var(--blue500); box-shadow: 0 0 0 3px rgba(0,100,221,.12); }
+.field input.bad { border-color: var(--err); box-shadow: 0 0 0 3px rgba(240,68,82,.10); }
+.field .link { font-size: 13px; color: var(--blue500); cursor: pointer; }
+.field .hint { font-size: 12.5px; color: var(--sub); }
+.msg { font-size: 12.5px; margin-top: 7px; min-height: 18px; }
+.msg.err { color: var(--err); } .msg.warn { color: var(--warn); } .msg.info { color: var(--sub); }
+
+/* 아래 버튼 줄 */
+.foot { display: flex; justify-content: flex-end; gap: 8px; margin-top: 18px; }
+.btn { height: 40px; min-width: 96px; padding: 0 18px; border-radius: 8px; border: 0; font: 700 14px var(--font); cursor: pointer; }
+.btn.primary { background: var(--blue500); color: #fff; } .btn.primary:hover { background: var(--blue500-hover); }
+.btn.primary:disabled { background: #B9D3F5; cursor: default; }
+.btn.sec2 { background: var(--secondary-bg); color: var(--card-title); } .btn.sec2:hover { background: var(--secondary-hover); }
+
+/* 스켈레톤 */
+.sk { background: linear-gradient(90deg, var(--skeleton) 0%, var(--skeleton-hi) 50%, var(--skeleton) 100%);
+      background-size: 200% 100%; animation: shimmer 1.4s linear infinite; border-radius: 6px; }
+@keyframes shimmer { from { background-position: 200% 0; } to { background-position: -200% 0; } }
+
+/* 상태 블록(최신·오류) */
+.state { background: #fff; border: 1px solid var(--card-border); border-radius: 14px; padding: 26px 20px; text-align: center; }
+.state .circle { width: 52px; height: 52px; border-radius: 50%; display: grid; place-items: center; margin: 0 auto 12px; }
+.state h4 { margin: 0 0 6px; font-size: 16px; color: var(--card-title); }
+.state p { margin: 0; font-size: 13px; color: var(--body); line-height: 1.6; }
+.state code { font-family: Consolas, monospace; font-size: 12px; background: var(--secondary-bg); padding: 1px 5px; border-radius: 4px; color: var(--body); }
+
+/* ============ 로딩창 — 5·6차 카드 창 ============ */
+.stage { background: linear-gradient(135deg,#DDE3EA,#F3F5F8); padding: 40px; border-radius: 10px; }
+.stage.dark { background: linear-gradient(135deg,#3B4452,#59636F); }
+.lcard { width: 460px; background: #fff; border: 1px solid var(--notice-border); border-radius: 16px;
+         box-shadow: 0 10px 40px rgba(var(--shadow), .22); padding: 30px 32px 28px; }
+.lcard .logo { display: flex; align-items: center; gap: 10px; margin-bottom: 18px; }
+.lcard .logo .box { width: 36px; height: 36px; border-radius: 10px; background: var(--blue500); display: grid; place-items: center; }
+.lcard .logo span { font-size: 13px; color: var(--sub); font-weight: 500; }
+.lcard h3 { margin: 0; font-size: 20px; font-weight: 700; color: var(--title); }
+.lcard .lsub { margin: 6px 0 0; font-size: 13.5px; color: var(--body); }
+.lcard .lsub b { color: var(--blue500); }
+
+.steps { display: flex; align-items: flex-start; margin: 26px 0 22px; }
+.step { flex: 1; display: flex; flex-direction: column; align-items: center; position: relative; }
+.step:not(:last-child)::after { content: ""; position: absolute; top: 13px; left: calc(50% + 17px); right: calc(-50% + 17px);
+                                height: 2px; background: #E3E8EF; border-radius: 1px; }
+.step.done:not(:last-child)::after { background: var(--blue500); }
+.dot { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; font-size: 12px; font-weight: 700;
+       background: #fff; border: 2px solid #D5DCE6; color: #B0B8C1; position: relative; z-index: 1; }
+.step.done .dot { background: var(--blue500); border-color: var(--blue500); color: #fff; }
+.step.now .dot { border-color: var(--blue500); color: var(--blue500); }
+.step.now .dot::before { content: ""; position: absolute; inset: -7px; border-radius: 50%; border: 2px solid var(--blue500);
+                         opacity: 0; animation: pulse 1s ease-in-out infinite; }
+@keyframes pulse { 0%,45% { opacity: 0; transform: scale(.85); } 70% { opacity: .45; transform: scale(1); } 100% { opacity: 0; transform: scale(1.12); } }
+.step label { margin-top: 8px; font-size: 12.5px; color: var(--sub); font-weight: 500; }
+.step.done label { color: var(--card-title); } .step.now label { color: var(--blue500); font-weight: 700; }
+
+.bar { height: 8px; background: #EDF1F6; border-radius: 999px; overflow: hidden; position: relative; }
+.bar > i { position: absolute; left: 0; top: 0; bottom: 0; background: var(--blue500); border-radius: 999px; transition: width .3s; }
+.bar.flow > i { width: 35%; animation: flow 1.2s ease-in-out infinite; }
+@keyframes flow { from { left: -35%; } to { left: 100%; } }
+.barinfo { display: flex; justify-content: space-between; margin-top: 9px; font-size: 12.5px; color: var(--body); }
+.barinfo b { color: var(--card-title); }
+.lfoot { margin-top: 18px; padding-top: 14px; border-top: 1px solid #EEF1F5; font-size: 12px; color: var(--sub); display: flex; gap: 6px; align-items: center; }
+
+/* B안 — 원형 진행 링 */
+.ring-wrap { display: flex; align-items: center; gap: 22px; margin: 24px 0 6px; }
+.ring { width: 96px; height: 96px; flex: none; position: relative; }
+.ring svg { transform: rotate(-90deg); }
+.ring .pct { position: absolute; inset: 0; display: grid; place-items: center; font-size: 20px; font-weight: 700; color: var(--card-title); }
+.ring .pct small { display: block; font-size: 11px; color: var(--sub); font-weight: 500; text-align: center; }
+.slist { list-style: none; margin: 0; padding: 0; font-size: 13.5px; }
+.slist li { display: flex; align-items: center; gap: 8px; padding: 4px 0; color: var(--sub); }
+.slist li.done { color: var(--card-title); } .slist li.now { color: var(--blue500); font-weight: 700; }
+.slist .mk { width: 16px; height: 16px; border-radius: 50%; border: 2px solid #D5DCE6; display: grid; place-items: center; flex: none; }
+.slist li.done .mk { background: var(--ok); border-color: var(--ok); }
+.slist li.now .mk { border-color: var(--blue500); border-top-color: transparent; animation: spin .9s linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+
+/* 토스트 */
+.home { width: 600px; height: 190px; background: var(--home-bg); border: 1px solid #D6DCE4; border-radius: 10px; position: relative; overflow: hidden; }
+.home .ghost { position: absolute; left: 24px; right: 24px; top: 22px; display: flex; gap: 12px; }
+.home .ghost div { flex: 1; height: 100px; background: #fff; border: 1px solid var(--card-border); border-radius: 16px; }
+.toast { position: absolute; left: 50%; bottom: 18px; transform: translateX(-50%); display: flex; align-items: center; gap: 10px;
+         background: #191F28; color: #fff; font-size: 13.5px; padding: 11px 18px 11px 14px; border-radius: 12px;
+         box-shadow: 0 8px 24px rgba(0,0,0,.22); white-space: nowrap; animation: toastIn .25s ease-out; }
+.toast .ck { width: 20px; height: 20px; border-radius: 50%; background: var(--ok); display: grid; place-items: center; }
+@keyframes toastIn { from { opacity: 0; transform: translate(-50%, 12px); } to { opacity: 1; transform: translate(-50%, 0); } }
+
+.pick { display: inline-block; font-size: 12px; font-weight: 700; color: #fff; background: var(--blue500); border-radius: 6px; padding: 2px 8px; margin-right: 6px; }
+.pick.b { background: #6B7684; }
+footer { padding: 24px 40px 48px; font-size: 12.5px; color: var(--sub); }
+</style>
+</head>
+<body>
+
+<header class="page">
+  <h1>프로그램 버전 업데이트 — 화면 시안</h1>
+  <p>PRD §5.5 기준. 색·글꼴·버튼은 기존 앱 토큰 그대로이고, 업데이트 창은 가맹점 설정 창과 같은 틀, 로딩창은 결제 알림창(6차)과 같은 카드 창입니다.<br>
+     ① 업데이트 창은 직접 눌러 볼 수 있습니다(내역 카드 클릭 → 입력칸 채움, 입력값 검증). 로딩창은 <b>A안 / B안</b> 중 방향을 골라 주세요.</p>
+</header>
+
+<!-- ======================================================= -->
+<section class="board">
+  <h2>① 업데이트 창 — 새 버전 있음 (기본 상태)</h2>
+  <p class="note">현재 → 최신 버전 요약 칩, 업데이트 내역은 최근 3개를 세로 타임라인으로(맨 위가 최신). 카드를 누르면 그 버전이 입력칸에 채워지고 파란 테두리로 강조됩니다.
+    입력칸 기본값은 최신 버전이라 그대로 "업데이트"만 누르면 됩니다. <b>입력칸에 1.0.0(하향)이나 1.0(형식 오류), 1.0.1(현재)을 입력해 보세요.</b></p>
+  <div class="row">
+    <div>
+      <p class="cap">업데이트 창 · 600px · 가맹점 설정 창과 같은 틀</p>
+      <div class="win">
+        <div class="win-title"><div><span class="ico"></span>최신 버전 업데이트</div><div class="btns"><span>—</span><span>✕</span></div></div>
+        <div class="win-body">
+          <div class="head">
+            <div class="box"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div>
+            <div><h3>최신 버전 업데이트</h3><div class="subtitle">서버에 등록된 새 버전으로 프로그램을 업데이트합니다</div></div>
+          </div>
+          <div class="divider"></div>
+
+          <div class="vchip">
+            <div class="v"><small>현재 버전</small><b>Ver 1.0.1</b></div>
+            <div class="arrow">→</div>
+            <div class="v new"><small>최신 버전</small><b>Ver 1.0.4<span class="badge blue">NEW</span></b></div>
+            <div class="spacer"></div>
+            <div class="count">새 버전 3개</div>
+          </div>
+
+          <div class="sec"><i></i><span>업데이트 내역</span><em>최근 3개 버전</em></div>
+          <div class="tl" id="tl">
+            <div class="item sel" data-v="1.0.4">
+              <div class="top"><span class="ver">Ver 1.0.4</span><span class="badge ok">최신</span></div>
+              <div class="sum">KFTCTaxCAP 104 버전 개요 TEST 4</div>
+              <ul class="clamp"><li>KFTCTaxCAP 104 버전 설명 Test1</li><li>KFTCTaxCAP 104 버전 설명 Test2</li><li>KFTCTaxCAP 104 버전 설명 Test3</li><li>KFTCTaxCAP 104 버전 설명 Test4</li></ul>
+              <span class="more">더보기 (2)</span>
+            </div>
+            <div class="item" data-v="1.0.3">
+              <div class="top"><span class="ver">Ver 1.0.3</span></div>
+              <div class="sum">KFTCTaxCAP 103 버전 개요 TEST 3</div>
+              <ul class="clamp"><li>KFTCTaxCAP 103 버전 설명 Test1</li><li>KFTCTaxCAP 103 버전 설명 Test2</li><li>KFTCTaxCAP 103 버전 설명 Test3</li></ul>
+              <span class="more">더보기 (1)</span>
+            </div>
+            <div class="item" data-v="1.0.2">
+              <div class="top"><span class="ver">Ver 1.0.2</span></div>
+              <div class="sum">KFTCTaxCAP 102 버전 개요 TEST 2</div>
+              <ul class="clamp"><li>KFTCTaxCAP 102 버전 설명 Test1</li><li>KFTCTaxCAP 102 버전 설명 Test2</li><li>KFTCTaxCAP 102 버전 설명 Test3</li></ul>
+              <span class="more">더보기 (1)</span>
+            </div>
+          </div>
+
+          <div class="sec"><i></i><span>업데이트할 버전</span></div>
+          <div class="field">
+            <input id="ver" value="1.0.4" spellcheck="false" autocomplete="off">
+            <span class="link" id="toLatest">최신 버전으로</span>
+            <span class="hint">예) 1.0.4</span>
+          </div>
+          <div class="msg info" id="msg">최신 버전(1.0.4)으로 업데이트합니다.</div>
+
+          <div class="foot">
+            <button class="btn sec2">닫기</button>
+            <button class="btn primary" id="go">업데이트</button>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section class="board">
+  <h2>② 업데이트 창 — 다른 상태</h2>
+  <p class="note">불러오는 중에는 스피너 대신 내용이 들어올 자리를 미리 보여 주는 스켈레톤(은은하게 반짝임). 이미 최신이면 녹색 체크, 서버 오류는 응답 원문을 작게 보여 주고 "다시 시도".</p>
+  <div class="row">
+    <div>
+      <p class="cap">불러오는 중</p>
+      <div class="win">
+        <div class="win-title"><div><span class="ico"></span>최신 버전 업데이트</div><div class="btns"><span>—</span><span>✕</span></div></div>
+        <div class="win-body">
+          <div class="head">
+            <div class="box"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div>
+            <div><h3>최신 버전 업데이트</h3><div class="subtitle">서버에서 버전 정보를 확인하고 있습니다…</div></div>
+          </div>
+          <div class="divider"></div>
+          <div class="vchip">
+            <div class="v"><small>현재 버전</small><b>Ver 1.0.1</b></div>
+            <div class="arrow">→</div>
+            <div class="v"><small>최신 버전</small><div class="sk" style="width:110px;height:24px;margin-top:2px"></div></div>
+          </div>
+          <div class="sec"><i></i><span>업데이트 내역</span></div>
+          <div class="tl">
+            <div class="item" style="cursor:default"><div class="sk" style="width:90px;height:14px"></div><div class="sk" style="width:260px;height:13px;margin-top:9px"></div><div class="sk" style="width:200px;height:11px;margin-top:9px"></div></div>
+            <div class="item" style="cursor:default"><div class="sk" style="width:90px;height:14px"></div><div class="sk" style="width:230px;height:13px;margin-top:9px"></div><div class="sk" style="width:170px;height:11px;margin-top:9px"></div></div>
+          </div>
+          <div class="foot"><button class="btn sec2">닫기</button><button class="btn primary" disabled>업데이트</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <p class="cap">이미 최신 버전</p>
+      <div class="win">
+        <div class="win-title"><div><span class="ico"></span>최신 버전 업데이트</div><div class="btns"><span>—</span><span>✕</span></div></div>
+        <div class="win-body">
+          <div class="head">
+            <div class="box"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div>
+            <div><h3>최신 버전 업데이트</h3><div class="subtitle">서버에 등록된 새 버전으로 프로그램을 업데이트합니다</div></div>
+          </div>
+          <div class="divider"></div>
+          <div class="state">
+            <div class="circle" style="background:var(--ok-bg)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#31AC64" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></div>
+            <h4>최신 버전을 사용 중입니다</h4>
+            <p>Ver 1.0.4 · 업데이트할 새 버전이 없습니다.</p>
+          </div>
+          <div class="sec"><i></i><span>업데이트할 버전</span><em>이전 버전으로 되돌릴 때만 입력</em></div>
+          <div class="field"><input value="" placeholder="예) 1.0.3"><span class="hint">비워 두면 업데이트하지 않습니다</span></div>
+          <div class="foot"><button class="btn sec2">닫기</button><button class="btn primary" disabled>업데이트</button></div>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <p class="cap">오류 (응답 원문 표시 + 다시 시도)</p>
+      <div class="win">
+        <div class="win-title"><div><span class="ico"></span>최신 버전 업데이트</div><div class="btns"><span>—</span><span>✕</span></div></div>
+        <div class="win-body">
+          <div class="head">
+            <div class="box"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div>
+            <div><h3>최신 버전 업데이트</h3><div class="subtitle">서버에 등록된 새 버전으로 프로그램을 업데이트합니다</div></div>
+          </div>
+          <div class="divider"></div>
+          <div class="state">
+            <div class="circle" style="background:var(--err-bg)"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#F04452" stroke-width="2.6" stroke-linecap="round"><path d="M12 7v6"/><path d="M12 17h.01"/></svg></div>
+            <h4>버전 정보를 가져오지 못했습니다</h4>
+            <p>서버 응답: <code>320</code> 프로그램 버전 정보 없음<br>잠시 후 다시 시도해 주세요.</p>
+          </div>
+          <div class="foot"><button class="btn sec2">닫기</button><button class="btn primary">다시 시도</button></div>
+        </div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section class="board">
+  <h2>③ 로딩창 — 방향을 골라 주세요</h2>
+  <p class="note">업데이트 중 화면입니다(수동·자동 공통). 결제 알림창과 같은 흰 카드·테두리·그림자 창이고, 설치 단계부터는 로딩창 exe가 같은 모양으로 이어받습니다.
+    현재 단계 표시는 결제 알림창의 원판 맥박과 같은 1.0초 박자입니다. 취소 버튼은 없습니다(PRD §9 #6 제안).</p>
+
+  <p class="cap"><span class="pick">A안 · 확정</span>4단계 표시기 + 가로 진행 막대 — 단계가 한눈에 보임(2026-11-02 사용자 확정)</p>
+  <p class="note">자동 업데이트 기동 시: 버전 확인이 1초를 넘기면 아래 "버전 확인" 단계로 먼저 뜬다(PRD §6.4). 새 버전이 없거나 실패하면 닫고 홈 화면으로 넘어간다.</p>
+  <div class="row">
+    <div class="stage">
+      <div class="lcard">
+        <div class="logo"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div><span>KFTCTaxCAP</span></div>
+        <h3>새 버전이 있는지 확인하고 있습니다</h3>
+        <p class="lsub">현재 Ver 1.0.1 · 확인이 끝나면 바로 시작됩니다</p>
+        <div class="steps">
+          <div class="step now"><div class="dot">1</div><label>버전 확인</label></div>
+          <div class="step"><div class="dot">2</div><label>내려받기</label></div>
+          <div class="step"><div class="dot">3</div><label>설치</label></div>
+          <div class="step"><div class="dot">4</div><label>다시 시작</label></div>
+        </div>
+        <div class="bar flow"><i></i></div>
+        <div class="barinfo"><span>업데이트 서버에 확인하는 중</span><span></span></div>
+        <div class="lfoot">ⓘ 잠시만 기다려 주세요.</div>
+      </div>
+    </div>
+  </div>
+  <div class="row">
+    <div class="stage">
+      <div class="lcard">
+        <div class="logo"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div><span>KFTCTaxCAP</span></div>
+        <h3>프로그램을 업데이트하고 있습니다</h3>
+        <p class="lsub">Ver 1.0.1 → <b>Ver 1.0.4</b> · 잠시 후 자동으로 다시 시작됩니다</p>
+        <div class="steps">
+          <div class="step done"><div class="dot">✓</div><label>버전 확인</label></div>
+          <div class="step now"><div class="dot">2</div><label>내려받기</label></div>
+          <div class="step"><div class="dot">3</div><label>설치</label></div>
+          <div class="step"><div class="dot">4</div><label>다시 시작</label></div>
+        </div>
+        <div class="bar"><i id="dl" style="width:42%"></i></div>
+        <div class="barinfo"><span>업데이트 파일을 내려받는 중</span><span><b id="dlpct">42%</b> · <span id="dlmb">8.1</span> / 19.2 MB</span></div>
+        <div class="lfoot">ⓘ 업데이트하는 동안에는 결제를 받을 수 없습니다.</div>
+      </div>
+    </div>
+    <div class="stage">
+      <div class="lcard">
+        <div class="logo"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div><span>KFTCTaxCAP</span></div>
+        <h3>프로그램을 업데이트하고 있습니다</h3>
+        <p class="lsub">Ver 1.0.1 → <b>Ver 1.0.4</b> · 잠시 후 자동으로 다시 시작됩니다</p>
+        <div class="steps">
+          <div class="step done"><div class="dot">✓</div><label>버전 확인</label></div>
+          <div class="step done"><div class="dot">✓</div><label>내려받기</label></div>
+          <div class="step now"><div class="dot">3</div><label>설치</label></div>
+          <div class="step"><div class="dot">4</div><label>다시 시작</label></div>
+        </div>
+        <div class="bar flow"><i></i></div>
+        <div class="barinfo"><span>새 버전을 설치하는 중 (로딩창 exe가 이어받는 구간)</span><span></span></div>
+        <div class="lfoot">ⓘ 컴퓨터를 끄거나 프로그램을 실행하지 마세요.</div>
+      </div>
+    </div>
+  </div>
+
+  <p class="cap" style="margin-top:26px"><span class="pick b">B안 · 미채택</span>원형 진행 링 + 단계 목록 — 비교용으로 남겨 둠</p>
+  <div class="row">
+    <div class="stage">
+      <div class="lcard">
+        <div class="logo"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div><span>KFTCTaxCAP</span></div>
+        <h3>프로그램을 업데이트하고 있습니다</h3>
+        <p class="lsub">Ver 1.0.1 → <b>Ver 1.0.4</b> · 잠시 후 자동으로 다시 시작됩니다</p>
+        <div class="ring-wrap">
+          <div class="ring">
+            <svg width="96" height="96"><circle cx="48" cy="48" r="40" stroke="#EDF1F6" stroke-width="8" fill="none"/>
+              <circle id="ringc" cx="48" cy="48" r="40" stroke="#0064DD" stroke-width="8" fill="none" stroke-linecap="round" stroke-dasharray="251.3" stroke-dashoffset="145.8"/></svg>
+            <div class="pct"><div><span id="ringpct">42%</span><small>내려받기</small></div></div>
+          </div>
+          <ul class="slist">
+            <li class="done"><span class="mk"></span>버전 확인</li>
+            <li class="now"><span class="mk"></span>업데이트 파일 내려받기</li>
+            <li><span class="mk"></span>새 버전 설치</li>
+            <li><span class="mk"></span>다시 시작</li>
+          </ul>
+        </div>
+        <div class="lfoot">ⓘ 업데이트하는 동안에는 결제를 받을 수 없습니다.</div>
+      </div>
+    </div>
+    <div class="stage dark">
+      <div class="lcard">
+        <div class="logo"><div class="box"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div><span>KFTCTaxCAP</span></div>
+        <h3>프로그램을 업데이트하고 있습니다</h3>
+        <p class="lsub">Ver 1.0.1 → <b>Ver 1.0.4</b> · 잠시 후 자동으로 다시 시작됩니다</p>
+        <div class="ring-wrap">
+          <div class="ring">
+            <svg width="96" height="96" style="animation:spin 1.2s linear infinite"><circle cx="48" cy="48" r="40" stroke="#EDF1F6" stroke-width="8" fill="none"/>
+              <circle cx="48" cy="48" r="40" stroke="#0064DD" stroke-width="8" fill="none" stroke-linecap="round" stroke-dasharray="70 182"/></svg>
+            <div class="pct"><div><span style="font-size:15px">설치 중</span></div></div>
+          </div>
+          <ul class="slist">
+            <li class="done"><span class="mk"></span>버전 확인</li>
+            <li class="done"><span class="mk"></span>업데이트 파일 내려받기</li>
+            <li class="now"><span class="mk"></span>새 버전 설치</li>
+            <li><span class="mk"></span>다시 시작</li>
+          </ul>
+        </div>
+        <div class="lfoot">ⓘ 어두운 바탕 위(키오스크 화면)에서도 윤곽이 보이는지 확인용</div>
+      </div>
+    </div>
+  </div>
+</section>
+
+<!-- ======================================================= -->
+<section class="board">
+  <h2>④ 완료 토스트 — 수동 업데이트 후 새 버전 첫 화면</h2>
+  <p class="note">홈 화면 아래쪽에 3초 동안 떴다가 사라집니다. 트레이 기동·자동 업데이트에서는 띄우지 않습니다.</p>
+  <div class="home">
+    <div class="ghost"><div></div><div></div><div></div></div>
+    <div class="toast"><span class="ck"><svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="3.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12.5l4.5 4.5L19 7.5"/></svg></span>Ver 1.0.4로 업데이트했습니다</div>
+  </div>
+</section>
+
+<footer>docs/app_update/mockups/update_ui_mockup.html · 시안이므로 확정 값은 WPF 실화면 확인 후 PRD §5.6에 기록합니다.</footer>
+
+<script>
+(function () {
+  var CURRENT = [1, 0, 1], LATEST = [1, 0, 4];
+  var input = document.getElementById('ver'), msg = document.getElementById('msg'), go = document.getElementById('go');
+  var items = document.querySelectorAll('#tl .item');
+  function cmp(a, b) { for (var i = 0; i < 3; i++) { if (a[i] !== b[i]) return a[i] - b[i]; } return 0; }
+  function show(cls, text, ok) { msg.className = 'msg ' + cls; msg.textContent = text; input.classList.toggle('bad', cls === 'err'); go.disabled = !ok; }
+  function validate() {
+    var v = input.value.trim();
+    items.forEach(function (it) { it.classList.toggle('sel', it.dataset.v === v); });
+    var m = /^(\d{1,2})\.(\d)\.(\d)$/.exec(v);
+    if (!m) { show('err', '버전 형식이 올바르지 않습니다. 예) 1.0.4 (부·수정 번호는 0~9)', false); return; }
+    var p = [+m[1], +m[2], +m[3]];
+    if (cmp(p, LATEST) > 0) { show('err', '최신 버전(1.0.4)보다 높은 버전은 입력할 수 없습니다.', false); return; }
+    if (cmp(p, CURRENT) === 0) { show('err', '현재 사용 중인 버전입니다.', false); return; }
+    if (cmp(p, CURRENT) < 0) { show('warn', '⚠ 현재(1.0.1)보다 이전 버전입니다. 업데이트를 누르면 한 번 더 확인합니다.', true); return; }
+    if (cmp(p, LATEST) === 0) { show('info', '최신 버전(1.0.4)으로 업데이트합니다.', true); return; }
+    show('info', 'Ver ' + v + '(으)로 업데이트합니다. 최신 버전은 1.0.4입니다.', true);
+  }
+  input.addEventListener('input', validate);
+  document.getElementById('toLatest').addEventListener('click', function () { input.value = '1.0.4'; validate(); });
+  items.forEach(function (it) {
+    it.addEventListener('click', function () { input.value = it.dataset.v; validate(); });
+    var more = it.querySelector('.more'), ul = it.querySelector('ul');
+    if (more) more.addEventListener('click', function (e) { e.stopPropagation(); ul.classList.toggle('clamp'); more.textContent = ul.classList.contains('clamp') ? more.dataset.t : '접기'; });
+    if (more) more.dataset.t = more.textContent;
+  });
+
+  // 내려받기 진행 데모(A안 막대 · B안 링)
+  var pct = 42, dl = document.getElementById('dl'), dlpct = document.getElementById('dlpct'), dlmb = document.getElementById('dlmb');
+  var ring = document.getElementById('ringc'), ringpct = document.getElementById('ringpct'), C = 251.3;
+  setInterval(function () {
+    pct = pct >= 100 ? 8 : pct + 2;
+    dl.style.width = pct + '%'; dlpct.textContent = pct + '%'; dlmb.textContent = (19.2 * pct / 100).toFixed(1);
+    ring.setAttribute('stroke-dashoffset', (C * (1 - pct / 100)).toFixed(1)); ringpct.textContent = pct + '%';
+  }, 220);
+})();
+</script>
+</body>
+</html>
