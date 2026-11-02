@@ -54,7 +54,17 @@ KioskSim은 범위 밖. 원본 캡처는 `docs/alert_dialog/screenshots/`(캡처
 자산은 바꾸지 않는다. 문서는 `PRD.md` → `ROADMAP.md`이고, 실행계획서 없이 사용자와 실화면 확인으로 확정해 그 결과를
 **PRD §7 표**에 기록했다(§2 제안·§3 유지 항목보다 우선). Phase 41~43 완료(2026-10-12, 실기 E2E 포함) — 6차 범위 종료. Win7 실기는 미확인.
 
-**Phase 번호는 여섯 ROADMAP에 걸쳐 이어진다** — 1차 0~6(`docs/home_reader_setup/ROADMAP.md`), 2차 7~21·26·29~30·32·40·44·45(`docs/payment_relay/ROADMAP.md` — Phase 44는 902614 `#51` 비밀번호 SEED 암호화, 마스터키 `vendor/KftcMasterKey/MASTKEY2.key`. Phase 45는 응답코드 해설 — 결제창 배지·해설띠, 로그 코드 설명 줄, KioskSim 라벨, PRD §17), 3차 22~25·27~28·31(`docs/operations/ROADMAP.md`), 4차 33~37(`docs/receipt_print/ROADMAP.md`), 5차 38~39(`docs/alert_dialog/ROADMAP.md`), 6차 41~43(`docs/payment_alert_ui/ROADMAP.md`). 같은 앱을 계속 확장하는 것이므로 번호를 새로 시작하지 않는다. Phase 31(가맹점 설정 화면의 전표 설정 섹션 추가, 홈 화면 카드 4개→3개 축소)은 2026-09-29 완료됐다.
+**7차 범위(프로그램 버전 업데이트, Phase 46~): `docs/app_update/PRD.md`가 요구사항 정본.** 홈 화면 "최신 버전 업데이트"
+버튼(수동)과 가맹점 설정 자동 업데이트(`AUTO_UPDATE`, 기동 시 결제 서버 시작 전)로 RTMS 서버 API 4종(토큰 발급 → 펌웨어 버전
+확인 → 펌웨어 업데이트(다운로드) → 업데이트 완료)을 써서 앱 자신을 업데이트한다. API 근거는 `docs/app_update/api/`의 `POS 로그 전송 API
+설계서_v0.22_26.09.29.xlsx`(서버팀 원본)와 정정안 `…_v0.23_수정안.xlsx`, 서버팀 응답 샘플 `tms api 통신 샘플*.txt`(CP949).
+화면은 기존 토큰·글꼴·버튼을 쓰되 트렌드에 맞게(PRD §5.5 — 업데이트 창은 가맹점 설정 창과 같은 틀, 로딩창은 5·6차 카드 창).
+적용 방식은 **서버 zip 안 Inno Setup 설치 파일 1개 → 무인 설치로 exe·dll 전체 교체 → 자동 재실행 → 새 버전이 완료 보고**, 설치
+구간 화면은 별도 로딩창 exe(`KFTCTaxCAP.Updater`). 성공·실패는 본문 `respCode`로만 판정하고 `000`이 아니면 재시도 없이 종료(완료 보고만
+응답 없음일 때 백그라운드 재전송). 서버 ②③④가 배포되기 전까지는 **로컬 가짜 서버(`KFTCTaxCAP.RtmsMock`)**로 개발한다. 서버
+테스트용 스크립트 `scripts/rtms_api_test.{ps1,bat,sh}`. 문서는 `PRD.md` → `ROADMAP.md` → `development_plan.md`.
+
+**Phase 번호는 일곱 ROADMAP에 걸쳐 이어진다** — 1차 0~6(`docs/home_reader_setup/ROADMAP.md`), 2차 7~21·26·29~30·32·40·44·45(`docs/payment_relay/ROADMAP.md` — Phase 44는 902614 `#51` 비밀번호 SEED 암호화, 마스터키 `vendor/KftcMasterKey/MASTKEY2.key`. Phase 45는 응답코드 해설 — 결제창 배지·해설띠, 로그 코드 설명 줄, KioskSim 라벨, PRD §17), 3차 22~25·27~28·31(`docs/operations/ROADMAP.md`), 4차 33~37(`docs/receipt_print/ROADMAP.md`), 5차 38~39(`docs/alert_dialog/ROADMAP.md`), 6차 41~43(`docs/payment_alert_ui/ROADMAP.md`), 7차 46~50(`docs/app_update/ROADMAP.md`). 같은 앱을 계속 확장하는 것이므로 번호를 새로 시작하지 않는다. Phase 31(가맹점 설정 화면의 전표 설정 섹션 추가, 홈 화면 카드 4개→3개 축소)은 2026-09-29 완료됐다.
 
 ## 원본 MFC 소스 (참고용, 이 저장소 밖)
 

@@ -19,3 +19,6 @@ docs/payment_relay/images/_preview_crop/
 # 설치 파일 생성기(scripts/make_installer.ps1)가 받는 VC++ 런타임 — Microsoft 배포 바이너리라 커밋하지 않는다.
 installer/redist/
 installer/build/
+
+# RTMS API 테스트 스크립트 결과 폴더(scripts/rtms_api_test.*)
+rtms_test_*/
