@@ -132,7 +132,7 @@ namespace KFTCTaxCAP.KioskSim.Preset
                 var byNumber = new Dictionary<int, string>();
                 foreach (var fieldEntry in txEntry.Value)
                 {
-                    if (!TelegramChainMap.IsChainTarget(txEntry.Key, fieldEntry.Key))
+                    if (!TelegramChainMap.IsChainTarget(txEntry.Key, fieldEntry.Key) && !IsPerSendField(fieldEntry.Key))
                         byNumber[fieldEntry.Key] = fieldEntry.Value;
                 }
                 toSave[txEntry.Key] = byNumber;
@@ -237,9 +237,19 @@ namespace KFTCTaxCAP.KioskSim.Preset
             if (TelegramChainMap.IsChainTarget(txType, fieldNumber))
                 return string.Empty;
 
+            if (IsPerSendField(fieldNumber))
+                return GetCodeDefault(txType, fieldNumber);
+
             string? fromFile = loaded?.TryGet(txType, fieldNumber);
             return fromFile ?? GetCodeDefault(txType, fieldNumber);
         }
+
+        /// <summary>
+        /// 2026-11-02 — 전송할 때마다 화면이 다시 정하는 공통부 필드(#8 전송 일시, #9 요청기관 전문 관리 번호).
+        /// 프리셋에 저장하지 않고, 예전 프리셋 파일에 남아 있어도 읽지 않는다 — 고정된 #9가 다시 나가면 VAN
+        /// 서버가 중복 요청으로 보고 이전 응답을 돌려준다(MainForm.RefreshPerSendCommonFields 참고).
+        /// </summary>
+        public static bool IsPerSendField(int fieldNumber) => fieldNumber == 8 || fieldNumber == 9;
 
         /// <summary>
         /// 스키마의 kiosk 편집 가능 필드 전체에 대해 <see cref="Resolve"/>를 적용한 초기 맵을 만든다.

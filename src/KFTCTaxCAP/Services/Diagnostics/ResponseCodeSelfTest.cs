@@ -216,6 +216,9 @@ internal static class ResponseCodeSelfTest
 
         public bool Throw { get; set; }
 
+        /// <summary>실제로 나간 요청의 (#8, #9) — 2026-11-02 전송마다 #9 +1·#8 갱신 검증용.</summary>
+        public List<(string SendTime, string ManagementNumber)> SentCommonFields { get; } = new();
+
         public Task<byte[]> Send(byte[] body, TimeSpan timeout)
         {
             if (Throw)
@@ -224,6 +227,8 @@ internal static class ResponseCodeSelfTest
             PosRequestParseOutcome parsed = PosRequestTelegram.Parse(body);
             if (!parsed.IsSuccess || parsed.Telegram is null)
                 throw new InvalidOperationException($"대역이 요청을 파싱하지 못함: {parsed.ErrorCode}");
+
+            SentCommonFields.Add((parsed.Telegram.Telegram.Read(8), parsed.Telegram.Telegram.Read(9)));
 
             PosTelegram response = parsed.Telegram.Telegram.Clone();
             response.Write(3, "0210");
@@ -325,6 +330,8 @@ internal static class ResponseCodeSelfTest
             Send(approval);
             PosFieldRowViewModel? row7 = approval.ResponseRows.FirstOrDefault(r => r.Number == 7);
             Check("VM #7 행은 원문 값 그대로(해설 없음)", row7 != null && row7.Value.Trim() == "V51", row7?.Value);
+
+            RunPerSendCommonFields(transport, approval, cardInfo);
         }
         finally
         {
@@ -334,6 +341,52 @@ internal static class ResponseCodeSelfTest
                 try { if (File.Exists(p)) File.Delete(p); } catch (Exception) { /* 임시 파일 */ }
             }
         }
+    }
+
+    /// <summary>2026-11-02 — 전송 직전 #9 +1(직전에 보낸 값과 같을 때만, 탭마다 따로)·#8 현재 시각 갱신.</summary>
+    private static void RunPerSendCommonFields(
+        FakeTransport transport, PaymentTelegramTabViewModel approval, PaymentTelegramTabViewModel cardInfo)
+    {
+        transport.Code = "000";
+        transport.SentCommonFields.Clear();
+
+        static PosFieldRowViewModel Row(PaymentTelegramTabViewModel tab, int number) =>
+            tab.RequestRows.First(r => r.Number == number);
+
+        // 같은 탭 연속 전송 → +1
+        Send(approval);
+        Send(approval);
+        string first = transport.SentCommonFields[0].ManagementNumber;
+        string second = transport.SentCommonFields[1].ManagementNumber;
+        Check("#9 연속 전송 → 끝 8자리 +1", second == PaymentTelegramTabViewModel.IncrementManagementNumber(first)
+            && second != first && second.StartsWith("0EC0", StringComparison.Ordinal), $"{first} → {second}");
+        Check("#9 화면 칸 = 방금 보낸 값", Row(approval, 9).Value == second, Row(approval, 9).Value);
+
+        // #8 = 전송 시각(yyMMddHHmmss), 화면 칸 = 보낸 값
+        string sentTime = transport.SentCommonFields[1].SendTime;
+        bool timeOk = DateTime.TryParseExact(sentTime, "yyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture,
+            System.Globalization.DateTimeStyles.None, out DateTime parsedTime)
+            && Math.Abs((DateTime.Now - parsedTime).TotalSeconds) < 60;
+        Check("#8 전송 시각 = 현재 시각", timeOk && Row(approval, 8).Value == sentTime, sentTime);
+
+        // 다른 탭은 따로 센다 — 승인 탭 전송이 카드 정보 탭 번호를 건드리지 않는다
+        string cardInfoBefore = Row(cardInfo, 9).Value;
+        Send(approval);
+        Check("#9 탭마다 따로(다른 탭 칸 그대로)", Row(cardInfo, 9).Value == cardInfoBefore, Row(cardInfo, 9).Value);
+
+        // 사용자가 직접 고친 값은 그대로 나가고, 그다음 전송부터 +1
+        transport.SentCommonFields.Clear();
+        Row(approval, 9).Value = "0EC099999999";
+        Send(approval);
+        Send(approval);
+        Check("#9 직접 고친 값은 그대로 전송", transport.SentCommonFields[0].ManagementNumber == "0EC099999999",
+            transport.SentCommonFields[0].ManagementNumber);
+        Check("#9 99999999 다음은 00000000", transport.SentCommonFields[1].ManagementNumber == "0EC000000000",
+            transport.SentCommonFields[1].ManagementNumber);
+
+        // 형식 밖 값은 건드리지 않는다
+        Check("#9 끝 8자리가 숫자가 아니면 그대로",
+            PaymentTelegramTabViewModel.IncrementManagementNumber("0EC0ABCDEFGH") == "0EC0ABCDEFGH");
     }
 
     private static void Send(PaymentTelegramTabViewModel tab) =>

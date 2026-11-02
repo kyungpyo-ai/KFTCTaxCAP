@@ -719,6 +719,8 @@ namespace KFTCTaxCAP.KioskSim.Forms
             if (_currentSchema == null)
                 return;
 
+            RefreshPerSendCommonFields();
+
             TelegramBuffer buffer;
             try
             {
@@ -1128,6 +1130,73 @@ namespace KFTCTaxCAP.KioskSim.Forms
             {
                 _lblField51Warning.Text = string.Empty;
             }
+        }
+
+        /// <summary>전문(txType)별로 직전에 보낸 #9. 아직 보낸 적이 없으면 항목이 없다.</summary>
+        private readonly Dictionary<string, string> _lastSentManagementNumbers = new Dictionary<string, string>();
+
+        /// <summary>
+        /// 2026-11-02 사용자 확정 — 전송 직전에 공통부 #8/#9를 이번 전송용으로 맞춘다. VAN 서버는 #9가 같은
+        /// 요청을 중복으로 보고 이전 응답을 그대로 돌려준다(2026-10-28 501008 실서버 테스트에서 #14만 바꿔 다시
+        /// 보냈더니 1번째 건 응답이 왔다).
+        /// - #9: 이 전문이 직전에 보낸 값과 같으면 끝 일련번호 8자리를 +1(99999999 → 00000000). 사용자가 직접
+        ///   다른 값으로 고쳤으면 그대로 보낸다. 전문마다 따로 센다. 999999(직전 거래 상태 조회)는 원거래의 #9를
+        ///   그대로 다시 써야 하므로(PRD §3.4.4) 건드리지 않는다.
+        /// - #8: 매번 현재 시각으로 바꾼다(999999 포함 — 조회 전문 자체의 전송 시각, PRD §3.4.3).
+        /// +1은 보낸 뒤가 아니라 보내기 직전에 한다 — 응답을 보는 동안 그리드에 실제로 나간 번호가 남아 있어야
+        /// 응답·로그와 대조하기 쉽다. 본앱 결제창(PaymentTelegramTabViewModel)과 같은 규칙이다.
+        /// </summary>
+        private void RefreshPerSendCommonFields()
+        {
+            if (_currentSchema == null)
+                return;
+
+            string txType = _currentSchema.TxType;
+            if (txType != TelegramSchemas.StatusInquiryTransactionType)
+            {
+                string current = (GetGridFieldValue(9) ?? string.Empty).Trim();
+                if (current.Length > 0)
+                {
+                    if (_lastSentManagementNumbers.TryGetValue(txType, out string? lastSent) && current == lastSent)
+                    {
+                        current = IncrementManagementNumber(current);
+                        SetGridFieldValue(9, current);
+                    }
+                    _lastSentManagementNumbers[txType] = current;
+                }
+            }
+
+            SetGridFieldValue(8, DateTime.Now.ToString("yyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture));
+        }
+
+        /// <summary>끝 8자리가 숫자면 +1(자릿수 유지, 넘치면 0부터). 숫자가 아니면 그대로 돌려준다.</summary>
+        private static string IncrementManagementNumber(string value)
+        {
+            const int serialDigits = 8;
+            if (value.Length < serialDigits)
+                return value;
+
+            string prefix = value.Substring(0, value.Length - serialDigits);
+            string serial = value.Substring(value.Length - serialDigits);
+            foreach (char c in serial)
+            {
+                if (c < '0' || c > '9')
+                    return value;
+            }
+
+            long next = (long.Parse(serial, System.Globalization.CultureInfo.InvariantCulture) + 1) % 100_000_000L;
+            return prefix + next.ToString("D8", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>그리드에서 해당 필드 번호의 값 셀 값을 읽는다(행이 없으면 null).</summary>
+        private string? GetGridFieldValue(int fieldNumber)
+        {
+            foreach (DataGridViewRow row in _grid.Rows)
+            {
+                if (row.Tag is TelegramField field && field.Number == fieldNumber)
+                    return Convert.ToString(row.Cells[ColValue].Value);
+            }
+            return null;
         }
 
         /// <summary>

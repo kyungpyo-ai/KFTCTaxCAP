@@ -1,6 +1,7 @@
 using System;
 using System.Collections.Generic;
 using System.Collections.ObjectModel;
+using System.Globalization;
 using System.Linq;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -50,6 +51,20 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
 
     /// <summary>정상 응답 코드(SPEC p.6 — <see cref="NationalTaxReceiptAssembler"/>의 승인 판정과 같은 값).</summary>
     private const string SuccessResponseCode = "000";
+
+    /// <summary>공통부 <c>#8</c> 전송 일시(N12, YYMMDDhhmmss) — 전송할 때마다 현재 시각으로 바꾼다
+    /// (<see cref="RefreshPerSendCommonFields"/>).</summary>
+    private const int SendDateTimeFieldNumber = 8;
+
+    /// <summary>공통부 <c>#9</c> 요청기관 전문관리번호(AN12, <c>0EC0</c> + 일련번호 8자리) —
+    /// <see cref="RefreshPerSendCommonFields"/> 참고.</summary>
+    private const int ManagementNumberFieldNumber = 9;
+
+    /// <summary><c>#9</c> 끝의 일련번호 자릿수(SPEC: 구분코드 3 + Reserved 1 + 일련번호 8).</summary>
+    private const int ManagementSerialDigits = 8;
+
+    /// <summary>이 탭이 직전에 보낸 <c>#9</c>. 아직 보낸 적이 없으면 <see langword="null"/>.</summary>
+    private string? _lastSentManagementNumber;
 
     /// <summary>Phase 37 P37-1 — <see cref="RealisticTestValueGenerator"/>에 넘기는 난수원. 탭 인스턴스마다
     /// <c>new Random()</c>을 만들면 짧은 간격으로 생성된 세 탭이 같은 시드(시간 기반)를 받아 같은 값을 낼 수
@@ -542,6 +557,8 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
 
         try
         {
+            RefreshPerSendCommonFields();
+
             byte[] requestBody = _requestTelegram.ToBody();
             TimeSpan timeout = _responseTimeoutProvider();
 
@@ -618,6 +635,57 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
         {
             IsSending = false;
         }
+    }
+
+    /// <summary>
+    /// 2026-11-02 사용자 확정 — 전송 직전에 공통부 <c>#8</c>/<c>#9</c>를 이번 전송용으로 맞춘다.
+    /// VAN 서버는 <c>#9</c>가 같은 요청을 중복으로 보고 이전 응답을 그대로 돌려준다(2026-10-28 501008 실서버
+    /// 테스트에서 <c>#14</c>만 바꿔 다시 보냈더니 1번째 건 응답이 왔다). 그래서
+    /// <list type="bullet">
+    ///   <item><c>#9</c>가 이 탭이 직전에 보낸 값과 같으면 끝 일련번호 8자리를 +1 한다(99999999 → 00000000).
+    ///   사용자가 칸을 직접 다른 값으로 고쳤으면 그 값을 그대로 보낸다. 탭마다 따로 센다.</item>
+    ///   <item><c>#8</c>은 매번 현재 시각으로 바꾼다(서버가 <c>#8</c>까지 함께 보는지는 미확인).</item>
+    /// </list>
+    /// +1은 보낸 뒤가 아니라 보내기 직전에 한다 — 응답을 보는 동안 요청 칸에 실제로 나간 번호가 남아 있어야
+    /// 응답 <c>#9</c>·로그와 대조하기 쉽다. 값은 행(<see cref="PosFieldRowViewModel.Value"/>)을 통해 바꿔 화면과
+    /// <see cref="_requestTelegram"/>에 함께 반영한다.
+    /// </summary>
+    private void RefreshPerSendCommonFields()
+    {
+        string managementNumber = _requestTelegram.Read(ManagementNumberFieldNumber);
+        if (_lastSentManagementNumber is not null && managementNumber == _lastSentManagementNumber)
+            managementNumber = IncrementManagementNumber(managementNumber);
+
+        SetRequestFieldValue(ManagementNumberFieldNumber, managementNumber);
+        SetRequestFieldValue(SendDateTimeFieldNumber, DateTime.Now.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture));
+        _lastSentManagementNumber = managementNumber;
+    }
+
+    /// <summary>끝 8자리가 숫자면 +1(자릿수 유지, 넘치면 0부터). 숫자가 아니면(사용자가 형식 밖 값을 넣은 경우)
+    /// 그대로 돌려준다.</summary>
+    internal static string IncrementManagementNumber(string value)
+    {
+        if (value.Length < ManagementSerialDigits)
+            return value;
+
+        string prefix = value.Substring(0, value.Length - ManagementSerialDigits);
+        string serial = value.Substring(value.Length - ManagementSerialDigits);
+        if (!serial.All(c => c >= '0' && c <= '9'))
+            return value;
+
+        long next = (long.Parse(serial, CultureInfo.InvariantCulture) + 1) % 100_000_000L;
+        return prefix + next.ToString("D8", CultureInfo.InvariantCulture);
+    }
+
+    /// <summary>요청 행이 있으면 행 값으로(화면 반영 + <see cref="OnRequestRowValueChanged"/>가 전문에 기록),
+    /// 없으면 전문에 직접 쓴다.</summary>
+    private void SetRequestFieldValue(int fieldNumber, string value)
+    {
+        PosFieldRowViewModel? row = RequestRows.FirstOrDefault(r => r.Number == fieldNumber);
+        if (row is null)
+            _requestTelegram.Write(fieldNumber, value);
+        else
+            row.Value = value;
     }
 
     /// <summary>Phase 45(PRD §17.2) — 응답 <c>#7</c>(과 800000 <c>M01</c>의 <c>#27</c>)을 해설띠 값으로 만든다.</summary>
