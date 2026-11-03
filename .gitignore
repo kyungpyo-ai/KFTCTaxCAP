@@ -22,3 +22,6 @@ installer/build/
 
 # RTMS API 테스트 스크립트 결과 폴더(scripts/rtms_api_test.*)
 rtms_test_*/
+
+# make_installer.ps1 -Dev 산출물(개발용 설치 파일·업데이트 zip, 7차 Phase 47) — delivery\와 섞지 않는다.
+installer/dev_out/

@@ -88,6 +88,9 @@ namespace KFTCTaxCAP.RtmsMock
             _scenario.SelectedItem = "normal";
             _api.Items.AddRange(new object[] { ApiDefault, "all", "token", "version", "download", "confirm" });
             _api.SelectedIndex = 0;
+            // --versions: 기본 버전 표 중 지정한 버전만 남긴다(P47-7 E2E — 올린 업데이트 zip의 버전을 최신으로 만들기 위함).
+            if (options.Versions is { Count: > 0 })
+                _state.SetVersions(MockState.DefaultVersions().Where(v => options.Versions.Contains(v.VerCode)));
             LoadVersionGrid(_state.Versions);
 
             if (!string.IsNullOrEmpty(options.FilePath)) LoadFile(options.FilePath!);
@@ -183,6 +186,7 @@ namespace KFTCTaxCAP.RtmsMock
             _server.Log += msg => Ui(() => AppendLog(msg));
             _server.RunningChanged += () => Ui(UpdateRunningUi);
             _state.ScenarioChanged += () => Ui(ShowScenario);
+            _state.FileChanged += () => Ui(ShowFileInfo);
             _state.RequestStarted += r => Ui(() => AddRequest(r));
             _state.RequestCompleted += r => Ui(() => UpdateRequest(r));
             _state.RequestsCleared += () => Ui(() => { _requests.Items.Clear(); _requestItems.Clear(); });

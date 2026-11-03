@@ -9,7 +9,8 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 ///
 /// - 삭제 기준은 <b>파일명(<see cref="LogPaths.BuildFileName"/>이 만드는 <c>KFTCTaxCAP{yyMMdd}.log</c>,
 ///   2026-09-17 변경)에서 파싱한 날짜</b>다. <c>LastWriteTime</c>은
-///   복사·백업으로 바뀔 수 있어 쓰지 않는다(PRD.md §1.2).
+///   복사·백업으로 바뀔 수 있어 쓰지 않는다(PRD.md §1.2). Phase 47(2026-11-02 사용자 결정)부터 같은 폴더의
+///   업데이트 로딩창 exe 로그 <c>updater_{yyyyMMdd}.log</c>도 같은 90일 규칙으로 지운다(docs/app_update/PRD.md §4.3).
 /// - 파일명 패턴에 맞지 않는 파일(사용자가 넣어둔 파일 등)은 건드리지 않는다.
 /// - 실행 시점은 둘 — 앱 기동 시 1회(<see cref="RunAtStartup"/>, <c>App.xaml.cs</c> <c>OnStartup</c>)와
 ///   날짜가 바뀌어 새 로그 파일을 처음 쓸 때(<see cref="NotifyLogWritten"/>, <see cref="FileLogSink"/>가
@@ -73,36 +74,7 @@ public static class LogRetentionCleaner
                 return;
             }
 
-            DateTime cutoff = today.AddDays(-RetentionDays);
-            int deletedCount = 0;
-            int failedCount = 0;
-
-            foreach (string filePath in Directory.EnumerateFiles(directory, "*.log"))
-            {
-                string fileName = Path.GetFileName(filePath);
-                if (!LogPaths.TryParseDateFromFileName(fileName, out DateTime fileDate))
-                {
-                    continue;
-                }
-
-                if (fileDate.Date >= cutoff.Date)
-                {
-                    continue;
-                }
-
-                try
-                {
-                    File.Delete(filePath);
-                    deletedCount++;
-                }
-                catch
-                {
-                    // 잠긴 파일 등 실패는 조용히 무시하지 않는다(P27-8(d)) — 개별 파일마다 찍지 않고
-                    // 건수만 누적해 정리 1회당 한 줄로 남긴다. 다음 트리거(다음 날짜 전환 또는 다음
-                    // 기동) 때 다시 시도되는 것은 그대로다.
-                    failedCount++;
-                }
-            }
+            (int deletedCount, int failedCount) = CleanDirectory(directory, today);
 
             FileLogger.Info(LogCategory.App, $"로그 정리 — {RetentionDays}일 초과 {deletedCount}건 삭제");
 
@@ -127,5 +99,45 @@ public static class LogRetentionCleaner
         {
             // 정리 작업 자체의 실패(권한 문제 등)가 앱 동작에 영향을 주면 안 된다.
         }
+    }
+
+    /// <summary>
+    /// 폴더 하나를 정리한다(로그·알림 없이 건수만 돌려줌 — 자체 검사가 임시 폴더로 부른다). 대상은 앱 로그
+    /// (<c>KFTCTaxCAP{yyMMdd}.log</c>)와 로딩창 exe 로그(<c>updater_{yyyyMMdd}.log</c>, Phase 47 — PRD §4.3)이고, 그 밖 이름은 건드리지 않는다.
+    /// </summary>
+    internal static (int Deleted, int Failed) CleanDirectory(string directory, DateTime today)
+    {
+        DateTime cutoff = today.AddDays(-RetentionDays);
+        int deletedCount = 0;
+        int failedCount = 0;
+
+        foreach (string filePath in Directory.EnumerateFiles(directory, "*.log"))
+        {
+            string fileName = Path.GetFileName(filePath);
+            if (!LogPaths.TryParseRetentionDate(fileName, out DateTime fileDate))
+            {
+                continue;
+            }
+
+            if (fileDate.Date >= cutoff.Date)
+            {
+                continue;
+            }
+
+            try
+            {
+                File.Delete(filePath);
+                deletedCount++;
+            }
+            catch
+            {
+                // 잠긴 파일 등 실패는 조용히 무시하지 않는다(P27-8(d)) — 개별 파일마다 찍지 않고
+                // 건수만 누적해 정리 1회당 한 줄로 남긴다. 다음 트리거(다음 날짜 전환 또는 다음
+                // 기동) 때 다시 시도되는 것은 그대로다.
+                failedCount++;
+            }
+        }
+
+        return (deletedCount, failedCount);
     }
 }

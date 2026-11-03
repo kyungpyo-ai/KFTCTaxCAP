@@ -270,8 +270,49 @@ namespace KFTCTaxCAP.RtmsMock
         {
             var f = new UpdateFile(DefaultTestZip.Create(), DefaultTestZip.FileName, isDefault: true);
             lock (_lock) _file = f;
+            FileChanged?.Invoke();
             return f;
         }
+
+        /// <summary>제어 주소 <c>POST /__mock/file</c> — 하네스가 보낸 바이트를 그대로 ③ 파일로 쓴다.</summary>
+        public UpdateFile LoadBytes(byte[] bytes, string source)
+        {
+            var f = new UpdateFile(bytes, source, isDefault: false);
+            lock (_lock) _file = f;
+            FileChanged?.Invoke();
+            return f;
+        }
+
+        /// <summary>제어 주소로 파일을 처음 바꾸기 직전의 파일 — 업로드가 여러 번이어도 맨 처음 것 하나만 기억한다(<c>?restore=1</c>로 되돌림).
+        /// 하네스가 원래 파일을 내려받아 다시 올리지 않게 한다(요청 본문 상한보다 큰 파일도 되돌릴 수 있도록).</summary>
+        private UpdateFile? _beforeControlUpload;
+
+        /// <summary>제어 주소로 바꾸기 전에 부른다 — 아직 기억한 것이 없을 때만 지금 파일을 기억.</summary>
+        public void RememberBeforeControlUpload()
+        {
+            lock (_lock)
+            {
+                if (_beforeControlUpload == null) _beforeControlUpload = _file;
+            }
+        }
+
+        /// <summary>기억한 원래 파일로 되돌리고 기억을 지운다. 기억한 것이 없으면 지금 파일 그대로(되돌릴 것 없음 = false).</summary>
+        public UpdateFile RestoreBeforeControlUpload(out bool restored)
+        {
+            UpdateFile f;
+            lock (_lock)
+            {
+                restored = _beforeControlUpload != null;
+                if (_beforeControlUpload != null) _file = _beforeControlUpload;
+                _beforeControlUpload = null;
+                f = _file;
+            }
+            FileChanged?.Invoke();
+            return f;
+        }
+
+        /// <summary>③ 파일이 바뀜(제어 주소·기본 파일 복귀) — 창이 표시를 갱신한다.</summary>
+        public event Action? FileChanged;
 
         // ---------------- 토큰 ----------------
 

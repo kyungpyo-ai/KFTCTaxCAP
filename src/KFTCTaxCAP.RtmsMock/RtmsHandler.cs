@@ -425,8 +425,37 @@ namespace KFTCTaxCAP.RtmsMock
                     return;
 
                 case "/__mock/file":
-                    ex.Send(200, MockConstants.ContentTypeZip, _state.File.Bytes);
+                {
+                    // GET: 지금 ③ 파일 바이트. POST: 본문 바이트로 ③ 파일 바꾸기(하네스 --update-test mock), 본문이 비었거나
+                    // ?default=1이면 기본 테스트 zip, ?restore=1이면 제어 주소로 처음 바꾸기 전 파일로 되돌림(가짜 서버가 기억 —
+                    // 요청 본문 상한(16MB)보다 큰 --file도 되돌릴 수 있게). 응답은 지금 파일 정보 JSON.
+                    if (!string.Equals(req.Method, "POST", StringComparison.Ordinal))
+                    {
+                        ex.Send(200, MockConstants.ContentTypeZip, _state.File.Bytes);
+                        return;
+                    }
+                    var q = req.QueryParams();
+                    UpdateFile f;
+                    string what;
+                    if (q.TryGetValue("restore", out string? rv) && rv == "1")
+                    {
+                        f = _state.RestoreBeforeControlUpload(out bool restored);
+                        what = restored ? "업로드 전 원래 파일로 되돌림" : "되돌릴 것 없음(그대로)";
+                    }
+                    else
+                    {
+                        _state.RememberBeforeControlUpload();
+                        bool toDefault = req.Body.Length == 0 || (q.TryGetValue("default", out string? dv) && dv == "1");
+                        f = toDefault
+                            ? _state.UseDefaultFile()
+                            : _state.LoadBytes(req.Body, "(제어 주소 업로드 " + req.Body.Length + "바이트)");
+                        what = toDefault ? "기본 테스트 zip으로 바꿈" : "업로드로 바꿈";
+                    }
+                    _log("제어 주소: 업데이트 파일 " + what + " — " + f.Bytes.Length + "바이트, SHA-256 " + f.Sha256);
+                    ex.SendText(200, MockConstants.ContentTypeJson, new JsonObj().B("ok", true).B("fileIsDefault", f.IsDefault)
+                        .N("fileLength", f.Bytes.Length).S("fileSha256", f.Sha256).ToString());
                     return;
+                }
 
                 default:
                     CtlError(ex, "알 수 없는 제어 주소: " + req.Path, 404);

@@ -89,6 +89,19 @@ public partial class App : Application
     private EventWaitHandle? _showWindowEvent;
     private RegisteredWaitHandle? _showWindowWait;
 
+    /// <summary>
+    /// 개발용 업데이트 적용 인자(docs/app_update/development_plan.md 착수 전 확정 D8, P47-2) — <c>--update-apply latest|x.y.z [tray]</c>.
+    /// 화면 없이 엔진을 E2E로 돌리는 진입점이다. 진단 인자라 배포본은 무시하지만, 단일 인스턴스 가드는 거친다(로딩창 exe가 새 앱의
+    /// Mutex로 "떴다"를 판단하므로 이 프로세스도 정식 인스턴스처럼 Mutex를 잡아야 한다).
+    /// </summary>
+    private const string UpdateApplyArg = "--update-apply";
+
+    /// <summary>④ 완료 보고 백그라운드 재전송(P47-3). 인자 없는 기동·<c>--tray</c>·<c>--update-apply</c>에서만 만든다.</summary>
+    private Services.Update.UpdateConfirmReporter? _confirmReporter;
+
+    /// <summary><c>--update-apply</c> 엔진 실행 취소(앱 종료 시).</summary>
+    private CancellationTokenSource? _updateApplyCts;
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int dwProcessId);
 
@@ -119,6 +132,15 @@ public partial class App : Application
         // 등, 아래 분기 참고)가 있을 때는 가드를 건너뛴다 — 프로덕션 기동은 인자 없이 이뤄지므로,
         // 인자가 있으면 개발자가 의도적으로 여러 인스턴스/여러 하네스를 동시에 띄우는 상황으로
         // 간주한다.
+        // --update-apply(P47-2, D8)는 진단 인자지만 정식 인스턴스처럼 단일 인스턴스 가드를 거친다(필드 주석 참고).
+        bool isUpdateApply = args.Length > 0 && string.Equals(args[0], UpdateApplyArg, StringComparison.OrdinalIgnoreCase);
+        if (isUpdateApply && !TryAcquireSingleInstance())
+        {
+            FileLogger.Warn(LogCategory.Update, $"[{UpdateApplyArg}] 이미 실행 중인 KFTCTaxCAP이 있음 — 실행 중인 KFTCTaxCAP을 먼저 종료하세요");
+            Shutdown();
+            return;
+        }
+
         if (args.Length == 0 && !TryAcquireSingleInstance())
         {
             // 사용자가 직접 다시 실행한 경우 실행 중인 인스턴스의 홈 화면을 앞으로 띄운다(PRD_WPF.md 3.2).
@@ -129,7 +151,7 @@ public partial class App : Application
             return;
         }
 
-        if (args.Length == 0)
+        if (args.Length == 0 || isUpdateApply)
             ListenForShowWindowRequests();
 
         // Phase 22(docs/operations/development_plan.md P22-3/P22-4, PRD.md §1.3-a/§1.3-d): 로그 싱크
@@ -264,7 +286,20 @@ public partial class App : Application
         PosServer = new PosSocketServer(PaymentQueue);
         PosServer.Start();
 
-        if (args.Length > 0 && args[0].ToLowerInvariant() == "--gallery")
+        // Phase 47(docs/app_update/development_plan.md P47-3, PRD §4.2 8단계): 새 버전 첫 기동이면 ④ 완료 보고를 백그라운드로 보낸다.
+        // Start()는 바로 돌아오고 레지스트리 읽기부터 전부 백그라운드라 결제 서버 시작·화면 표시를 기다리게 하지 않는다. 진단 인자
+        // 기동(하네스)에서는 돌리지 않는다 — 실제 대기 값을 하네스가 지우면 안 되므로.
+        if (args.Length == 0 || isUpdateApply)
+        {
+            _confirmReporter = Services.Update.UpdateConfirmReporter.CreateDefault();
+            _confirmReporter.Start();
+        }
+
+        if (isUpdateApply)
+        {
+            StartUpdateApply(args);
+        }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--gallery")
         {
             StartupUri = new Uri("Views/StyleGalleryWindow.xaml", UriKind.Relative);
         }
@@ -446,6 +481,33 @@ public partial class App : Application
             {
                 // 인자 누락·잘못된 모드·잘못된 포트 — 예외 없이 사용법만 로그로 남기고 정상 진행.
                 FileLogger.Info("[rtms-test] 사용법: --rtms-test self | --rtms-test mock [포트(1~65535, 기본 18080)]");
+            }
+        }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--update-test")
+        {
+            // 개발/회귀 검증용(docs/app_update/development_plan.md P47-6 완료 조건, 최종 산출물 아님): 업데이트 적용 엔진·압축 해제·
+            // 완료 보고 대기·핸드오프·④ 재전송을 검증한다. self(오프라인) / mock [포트](가짜 서버 KFTCTaxCAP.RtmsMock 대상 시나리오 16개 —
+            // 가짜 서버를 먼저 실행해 둬야 한다, 실행 방법은 UpdateTestScenarios 주석). 실제 UPDATE 레지스트리 값·가맹점 설정·업데이트
+            // 폴더는 건드리지 않는다(테스트 하위 키·임시 폴더만). ④ 보고기(UpdateConfirmReporter.CreateDefault)는 이 경로에서 시작하지 않는다.
+            // UI는 홈 화면을 그대로 띄운다.
+            StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
+
+            string updateTestMode = args.Length > 1 ? args[1].ToLowerInvariant() : string.Empty;
+            if (updateTestMode == "self")
+            {
+                System.Threading.Tasks.Task.Run(UpdateTestScenarios.RunSelf);
+            }
+            else if (updateTestMode == "mock"
+                     && (args.Length < 3 || (int.TryParse(args[2], System.Globalization.NumberStyles.None,
+                             System.Globalization.CultureInfo.InvariantCulture, out int parsedUpdatePort) && parsedUpdatePort is > 0 and <= 65535)))
+            {
+                int updateMockPort = args.Length >= 3 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 18080;
+                System.Threading.Tasks.Task.Run(() => UpdateTestScenarios.RunMock(updateMockPort));
+            }
+            else
+            {
+                // 인자 누락·잘못된 모드·잘못된 포트 — 예외 없이 사용법만 로그로 남기고 정상 진행.
+                FileLogger.Info("[update-test] 사용법: --update-test self | --update-test mock [포트(1~65535, 기본 18080)]");
             }
         }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--repeat-transactions-test")
@@ -709,6 +771,82 @@ public partial class App : Application
     }
 
     /// <summary>
+    /// <c>--update-apply latest|x.y.z [tray]</c>(P47-2, D8) — 일반 기동처럼 홈 화면(<c>tray</c>면 트레이)을 띄운 뒤 백그라운드에서
+    /// <see cref="Services.Update.UpdateEngine.RunAsync"/>를 돌린다. <c>HandedOff</c>면 UI 스레드에서 <see cref="Application.Shutdown()"/>,
+    /// 실패면 ERROR 로그만 남기고 앱은 계속 동작한다(D5). 인자가 틀리면 사용법 로그 후 엔진 없이 일반 기동.
+    /// </summary>
+    private void StartUpdateApply(string[] args)
+    {
+        string targetArg = args.Length > 1 ? args[1] : string.Empty;
+        bool trayArg = args.Length > 2 && string.Equals(args[2], "tray", StringComparison.OrdinalIgnoreCase);
+        bool argsOk = args.Length <= 3 && (args.Length <= 2 || trayArg);
+
+        Services.Update.UpdateTarget? target = null;
+        if (argsOk && string.Equals(targetArg, "latest", StringComparison.OrdinalIgnoreCase))
+            target = Services.Update.UpdateTarget.Latest;
+        else if (argsOk && Protocol.Rtms.RtmsVersion.TryParseDisplay(targetArg, out Protocol.Rtms.RtmsVersion version))
+            target = Services.Update.UpdateTarget.Specific(version.ToCode());
+
+        // 화면: 일반 기동과 같게(tray면 트레이로).
+        if (trayArg)
+        {
+            var home = new HomeWindow();
+            MainWindow = home;
+            home.StartHiddenInTray();
+        }
+        else
+        {
+            StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
+        }
+
+        if (target is null)
+        {
+            FileLogger.Info(LogCategory.Update, $"[{UpdateApplyArg}] 사용법: {UpdateApplyArg} latest|x.y.z [tray] (받은 인자: {string.Join(" ", args)}) — 엔진 없이 일반 기동");
+            return;
+        }
+
+        Services.Update.UpdateEngine engine;
+        try
+        {
+            engine = Services.Update.UpdateEngine.CreateDefault();
+        }
+        catch (InvalidOperationException ex)
+        {
+            FileLogger.Error(LogCategory.Update, $"[{UpdateApplyArg}] 엔진을 만들 수 없음: {ex.Message}");
+            return;
+        }
+
+        FileLogger.Info(LogCategory.Update, $"[{UpdateApplyArg}] 엔진 실행 — 목표 {target}, 재실행 {(trayArg ? "tray" : "normal")}");
+        _updateApplyCts = new CancellationTokenSource();
+        CancellationToken token = _updateApplyCts.Token;
+        System.Threading.Tasks.Task.Run(async () =>
+        {
+            try
+            {
+                Services.Update.UpdateRunResult result = await engine.RunAsync(target, trayArg, null, token).ConfigureAwait(false);
+                if (result.IsHandedOff)
+                {
+                    FileLogger.Info(LogCategory.Update, $"[{UpdateApplyArg}] 로딩창 exe로 넘김 — 앱 종료");
+                    // 엔진은 WPF를 모른다 — 종료는 UI 스레드에서(OnExit 정리 경로를 그대로 탄다).
+                    _ = Dispatcher.BeginInvoke(new Action(() => Shutdown()));
+                }
+                else
+                {
+                    FileLogger.Error(LogCategory.Update, $"[{UpdateApplyArg}] 업데이트 안 함 — {result}. 현재 버전으로 계속 동작");
+                }
+            }
+            catch (OperationCanceledException)
+            {
+                FileLogger.Info(LogCategory.Update, $"[{UpdateApplyArg}] 앱 종료로 취소됨");
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Error(LogCategory.Update, $"[{UpdateApplyArg}] 예외 — 현재 버전으로 계속 동작: {ex}");
+            }
+        });
+    }
+
+    /// <summary>
     /// 전역 예외 기록(2026-10-15). UI 스레드·그 밖의 스레드·관찰되지 않은 Task 예외를 각각 ERROR/WARN으로 남긴다.
     /// <c>e.Handled</c>나 <c>SetObserved</c>를 건드리지 않으므로 앱이 계속 도는지 죽는지는 예전과 같다.
     /// FileLogSink는 동기 기록이라 프로세스가 곧 끝나도 이 줄은 파일에 남는다.
@@ -733,6 +871,9 @@ public partial class App : Application
         FileLogger.Info(LogCategory.App, "애플리케이션 종료 시작");
         _showWindowWait?.Unregister(null);
         _showWindowEvent?.Dispose();
+        // P47-3: ④ 재전송 대기·--update-apply 엔진을 멈춘다(기다리지 않음 — 백그라운드라 프로세스 종료를 막지 않는다).
+        _confirmReporter?.Stop();
+        _updateApplyCts?.Cancel();
         PosServer?.Stop();
         PaymentQueue?.Stop(TimeSpan.FromSeconds(5));
         ReaderConnections?.CloseAll();

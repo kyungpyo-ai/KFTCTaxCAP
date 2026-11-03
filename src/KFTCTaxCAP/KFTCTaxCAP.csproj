@@ -84,6 +84,8 @@
       들어 있지 않아(빌드로 확인 — CS1069) 명시한다. .NET Framework 4.8 기본 포함 어셈블리라 배포 dll은 늘지 않는다.
     -->
     <Reference Include="System.Net.Http" />
+    <!-- Phase 47 P47-1: 업데이트 zip 압축 해제(Services/Update/UpdatePackageExtractor). .NET Framework 4.8 기본 포함 — 배포 dll 늘지 않음. -->
+    <Reference Include="System.IO.Compression" />
   </ItemGroup>
 
   <ItemGroup>
@@ -143,6 +145,23 @@
       <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
       <Link>MASTKEY2.key</Link>
     </None>
+  </ItemGroup>
+
+  <!--
+    Phase 47 P47-4(docs/app_update/development_plan.md): 업데이트 로딩창 exe(KFTCTaxCAP.Updater.exe)를 앱 출력 폴더에
+    같이 놓는다 — 업데이트 엔진과 설치 파일([Files]의 build\* 복사)이 {app}에서 찾는다. 코드 참조가 아니라
+    빌드 순서 + 출력 복사만 한다(ReferenceOutputAssembly=false, exe 한 개만 Content로 복사).
+    UndefineProperties=OutputPath: make_installer.ps1의 -p:OutputPath=installer\build\가 로딩창 exe 빌드까지 번지면
+    두 프로젝트가 같은 폴더에 출력해 복사 원본·대상이 겹치므로, 로딩창 exe는 자기 bin에 빌드한 뒤 복사되게 한다.
+  -->
+  <ItemGroup>
+    <ProjectReference Include="..\KFTCTaxCAP.Updater\KFTCTaxCAP.Updater.csproj">
+      <ReferenceOutputAssembly>false</ReferenceOutputAssembly>
+      <Private>false</Private>
+      <OutputItemType>Content</OutputItemType>
+      <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+      <UndefineProperties>OutputPath</UndefineProperties>
+    </ProjectReference>
   </ItemGroup>
 
 </Project>

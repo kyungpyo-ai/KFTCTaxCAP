@@ -53,4 +53,53 @@ public static class LogPaths
             DateTimeStyles.None,
             out date);
     }
+
+    /// <summary>
+    /// 업데이트 로딩창 exe(<c>KFTCTaxCAP.Updater.exe</c>) 로그 파일명 접두어 — 같은 폴더에 <c>updater_yyyyMMdd.log</c>(날짜 8자리)로
+    /// 남는다(docs/app_update/PRD.md §4.3, development_plan.md 착수 전 확정 D7). 로딩창 exe는 이 앱 코드를 참조하지 않으므로 이름은
+    /// 계약으로만 맞춘다.
+    /// </summary>
+    private const string UpdaterFileNamePrefix = "updater_";
+    private const string UpdaterDateFormat = "yyyyMMdd";
+
+    /// <summary>
+    /// 로딩창 exe 로그 파일명(<c>updater_yyyyMMdd.log</c>, 숫자 8자리)에서 날짜를 파싱한다. 그 밖 이름(<c>updater_abc.log</c>, 없는 날짜,
+    /// 자릿수 다름)은 <see langword="false"/>.
+    /// </summary>
+    public static bool TryParseUpdaterLogDate(string fileName, out DateTime date)
+    {
+        date = default;
+
+        if (!fileName.StartsWith(UpdaterFileNamePrefix, StringComparison.Ordinal)
+            || !fileName.EndsWith(".log", StringComparison.Ordinal))
+        {
+            return false;
+        }
+
+        string datePart = fileName.Substring(
+            UpdaterFileNamePrefix.Length,
+            fileName.Length - UpdaterFileNamePrefix.Length - ".log".Length);
+        if (datePart.Length != UpdaterDateFormat.Length)
+            return false;
+        foreach (char c in datePart)
+        {
+            if (c < '0' || c > '9')
+                return false;
+        }
+
+        return DateTime.TryParseExact(
+            datePart,
+            UpdaterDateFormat,
+            CultureInfo.InvariantCulture,
+            DateTimeStyles.None,
+            out date);
+    }
+
+    /// <summary>
+    /// <see cref="LogRetentionCleaner"/> 전용 — 90일 정리 대상 파일의 날짜. 앱 로그(<see cref="TryParseDateFromFileName"/>)와 로딩창 exe 로그
+    /// (<see cref="TryParseUpdaterLogDate"/>, PRD §4.3 "같은 폴더라 90일 정리 대상" — 2026-11-02 사용자 결정)를 함께 본다. 앱 로그 판정·
+    /// <see cref="LogFileReader"/>(날짜 → 앱 로그 파일명)는 이 메서드를 쓰지 않으므로 updater 로그를 앱 로그로 읽지 않는다.
+    /// </summary>
+    public static bool TryParseRetentionDate(string fileName, out DateTime date) =>
+        TryParseDateFromFileName(fileName, out date) || TryParseUpdaterLogDate(fileName, out date);
 }

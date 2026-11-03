@@ -16,6 +16,23 @@
 #define BinDir "build"
 #define VcRedist "redist\vc_redist.x86.exe"
 
+; 7차 Phase 47 P47-5(docs/app_update/PRD.md §4.3·§4.4): 업데이트 로딩창 exe. 업데이트 엔진이 {app}에서 찾아 %TEMP%로 복사해
+; 실행하므로 빠지면 업데이트가 항상 취소된다. [Files]의 build\* 복사로 들어가며, 빌드 출력에 없으면 여기서 컴파일을 멈춘다.
+#if !FileExists(AddBackslash(SourcePath) + BinDir + "\KFTCTaxCAP.Updater.exe")
+  #error build\KFTCTaxCAP.Updater.exe가 없습니다 — scripts\make_installer.ps1로 빌드하세요
+#endif
+
+; 번들 VC++ 런타임 버전(파일 버전 = 레지스트리 Major.Minor.Bld와 같은 체계, 예: 14.44.35211.0). 이미 같거나 새 버전이
+; 설치돼 있으면 [Run]에서 건너뛴다(VcRedistNeedsInstall).
+#define VcRedistMajor 0
+#define VcRedistMinor 0
+#define VcRedistBld 0
+#define VcRedistRbld 0
+#expr GetVersionComponents(AddBackslash(SourcePath) + VcRedist, VcRedistMajor, VcRedistMinor, VcRedistBld, VcRedistRbld)
+#if VcRedistMajor == 0
+  #error redist\vc_redist.x86.exe의 파일 버전을 읽지 못했습니다
+#endif
+
 [Setup]
 ; 원캡과 다른 고유 AppId — 바꾸면 기존 설치본을 다른 프로그램으로 인식하므로 고정한다.
 AppId={{7DCD0643-2564-4FD3-BC41-185F5AF6D239}
@@ -51,7 +68,8 @@ RestartIfNeededByRun=no
 Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 
 [Files]
-; Release 출력 폴더 전체(exe·.exe.config·관리 DLL·ReaderSerial.dll·KFTC_GIRO.dll·e_sqlite3.dll·MASTKEY2.key).
+; Release 출력 폴더 전체(exe·.exe.config·관리 DLL·ReaderSerial.dll·KFTC_GIRO.dll·e_sqlite3.dll·MASTKEY2.key·
+; 업데이트 로딩창 KFTCTaxCAP.Updater.exe — 7차 Phase 47, 위 #if에서 존재 확인).
 ; pdb와 빌드 중 생긴 log 폴더는 넣지 않는다. 하위 폴더는 없다(recursesubdirs 미사용).
 Source: "{#BinDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion
 ; ReaderSerial.dll이 쓰는 VC++ 2015-2022 런타임(x86). 설치 후 지운다.
@@ -70,8 +88,9 @@ Name: "{commondesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir:
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Microsoft Antimalware\Exclusions\Paths"; ValueType: dword; ValueName: "{app}"; ValueData: "0"; Flags: uninsdeletevalue noerror; Check: IsWindows7
 
 [Run]
-; 1) VC++ 런타임 — 이미 같은/새 버전이 있으면 아무것도 하지 않고 끝난다(종료코드 1638).
-Filename: "{tmp}\vc_redist.x86.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Visual C++ 런타임 설치 중..."; Flags: waituntilterminated
+; 1) VC++ 런타임 — 레지스트리로 이미 같은/새 버전이 있는 것을 확인하면 실행하지 않는다(7차 Phase 47 — 업데이트 무인 설치 구간 단축).
+;    확인이 안 되면(값 없음 등) 예전처럼 실행한다 — 같은/새 버전이면 vc_redist가 아무것도 하지 않고 끝난다(종료코드 1638).
+Filename: "{tmp}\vc_redist.x86.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Visual C++ 런타임 설치 중..."; Flags: waituntilterminated; Check: VcRedistNeedsInstall
 ; 2) 작업 스케줄러 — 로그온 20초 후 관리자 권한으로 자동 실행(UAC 창 없이 상주 시작, 트레이 준비 전 실행 방지).
 ;    --tray: 창을 띄우지 않고 트레이 아이콘만 표시(PRD_WPF.md 3.2, 2026-10-16).
 Filename: "{sys}\schtasks.exe"; Parameters: "/create /tn ""{#AppName}"" /tr ""\""{app}\{#AppExeName}\"" --tray"" /sc onlogon /rl highest /delay 0000:20 /f"; Flags: runhidden waituntilterminated
@@ -108,6 +127,42 @@ var release: Cardinal;
 begin
   Result := RegQueryDWordValue(HKLM, 'SOFTWARE\Microsoft\NET Framework Setup\NDP\v4\Full', 'Release', release)
             and (release >= 528040);
+end;
+
+// VC++ 2015-2022 런타임(x86) 설치 필요 여부. 32비트 보기(HKLM32 — 64bit OS에서는 WOW6432Node)의 Runtimes\x86에서
+// Installed=1이고 Major.Minor.Bld가 번들 버전 이상이면 False(건너뜀). 숫자 단위로 비교한다(문자열 비교 아님).
+// 판정은 설치 로그(/LOG)에 남긴다 — 업데이트 무인 설치 때 확인용.
+function VcRedistNeedsInstall: Boolean;
+var
+  installed, major, minor, bld: Cardinal;
+  key: String;
+begin
+  Result := True;
+  key := 'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x86';
+  if not RegQueryDWordValue(HKLM32, key, 'Installed', installed) or (installed <> 1) then
+  begin
+    Log('VC++ 런타임(x86): 설치 기록 없음 — 설치합니다');
+    Exit;
+  end;
+  if not (RegQueryDWordValue(HKLM32, key, 'Major', major) and
+          RegQueryDWordValue(HKLM32, key, 'Minor', minor) and
+          RegQueryDWordValue(HKLM32, key, 'Bld', bld)) then
+  begin
+    Log('VC++ 런타임(x86): 버전 값을 읽지 못함 — 설치합니다');
+    Exit;
+  end;
+
+  if major <> {#VcRedistMajor} then
+    Result := major < {#VcRedistMajor}
+  else if minor <> {#VcRedistMinor} then
+    Result := minor < {#VcRedistMinor}
+  else
+    Result := bld < {#VcRedistBld};
+
+  if Result then
+    Log(Format('VC++ 런타임(x86): 설치됨 %d.%d.%d < 번들 {#VcRedistMajor}.{#VcRedistMinor}.{#VcRedistBld} — 설치합니다', [major, minor, bld]))
+  else
+    Log(Format('VC++ 런타임(x86): 설치됨 %d.%d.%d >= 번들 {#VcRedistMajor}.{#VcRedistMinor}.{#VcRedistBld} — 건너뜁니다', [major, minor, bld]));
 end;
 
 function InitializeSetup: Boolean;

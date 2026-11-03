@@ -1,0 +1,28 @@
+<!--
+  업데이트 로딩창 exe의 창(7차 Phase 47 P47-4, 계약 C3 1단계). 기능용 — 문구 "업데이트를 설치하고 있습니다" + 흐르는 막대,
+  Topmost, 화면 중앙, 닫기·취소 없음. 앱 로딩창과 같은 디자인(PRD §4.3·§5.5)은 Phase 49에서 입힌다.
+-->
+<Window x:Class="KFTCTaxCAP.Updater.UpdaterWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        Title="KFTCTaxCAP 업데이트"
+        Width="440" Height="180"
+        WindowStyle="None" ResizeMode="NoResize"
+        WindowStartupLocation="CenterScreen" Topmost="True"
+        Background="#FFFFFF" BorderBrush="#E8ECF2" BorderThickness="1"
+        FontFamily="Malgun Gothic">
+    <Grid Margin="32,28">
+        <Grid.RowDefinitions>
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="Auto" />
+            <RowDefinition Height="*" />
+            <RowDefinition Height="Auto" />
+        </Grid.RowDefinitions>
+        <TextBlock Grid.Row="0" Text="업데이트를 설치하고 있습니다"
+                   FontSize="18" FontWeight="Bold" Foreground="#191F28" />
+        <TextBlock Grid.Row="1" Margin="0,8,0,0" Text="잠시 후 프로그램이 자동으로 다시 시작됩니다"
+                   FontSize="13" Foreground="#8B95A1" />
+        <ProgressBar Grid.Row="3" Height="6" IsIndeterminate="True"
+                     Foreground="#0064DD" Background="#E8ECF2" BorderThickness="0" />
+    </Grid>
+</Window>

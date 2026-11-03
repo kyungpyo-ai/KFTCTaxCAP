@@ -1,7 +1,7 @@
 # 실행계획서: 프로그램 버전 업데이트 (7차 범위)
 
 > `PRD.md`(무엇을) → `ROADMAP.md`(순서) → **이 문서(Task 단위 지시·완료 조건)**. 각 Phase의 절은 그 Phase
-> **착수 직전**에 작성한다. 현재 작성된 절: **Phase 46(작성·완료 2026-11-02)**.
+> **착수 직전**에 작성한다. 현재 작성된 절: **Phase 46(작성·완료 2026-11-02)**, **Phase 47(작성 2026-11-02·완료 2026-11-03)**.
 
 ## 공통 작업 규칙 (모든 Phase)
 
@@ -441,3 +441,493 @@ csproj 참조 `System.Web.Extensions` + `System.Web`(WPF 마크업 컴파일러 
 6. 응답 없이 끊기면 .NET이 GET(①②)을 한 번 더 보낸다 — PRD §3.1.1 예외(사용자 확정). POST(③④)는 한 번.
 7. 로그의 Content-Type은 .NET이 정규화한 값이다(서버 원문과 공백 차이).
 
+
+---
+
+# Phase 47 — 업데이트 적용 엔진
+
+**이 Phase가 끝나면**: 화면 없이(개발용 인자·하네스·로그로) **설치된 개발용 이전 버전이 가짜 서버의 새 버전을 받아 스스로 설치하고,
+다시 떠서 ④ 완료 보고까지 보내는 전체 흐름**이 동작한다. 업데이트 창(Phase 48)·자동 업데이트 기동 확인과 로딩창 디자인(Phase 49)은 아직 없다.
+
+> **실수가 나기 쉬운 곳**: ① zip 안 경로가 `..\`·절대 경로로 대상 폴더를 벗어나는 것(Zip Slip — 정규화한 전체 경로가 대상 폴더 + `\`로
+> 시작하는지로 검사), ② 앱이 로딩창 exe의 "준비됨"을 확인하기 전에 종료해 **아무것도 안 떠 있는 상태**가 되는 것, ③ 완료 보고 대기를
+> 기록하기 전에 설치가 시작되는 순서 뒤바뀜(재기동한 새 앱이 ④를 보낼 근거가 없음) — 반대로 핸드오프 실패 때 대기를 지우지 않는 것,
+> ④ 로딩창 exe가 `{app}` 폴더에서 바로 실행돼 설치 파일이 자기 exe를 교체하지 못하는 것(반드시 `%TEMP%` 사본으로 실행),
+> ⑤ 재실행한 앱의 작업 폴더가 `{app}`이 아니어서 `KFTC_GIRO.dll`이 엉뚱한 곳에 `log\`를 만드는 것(설치 스크립트 주석 참고),
+> ⑥ ④ 재전송을 `respCode` ≠ `000`일 때도 계속하는 것(`ServerAnswered`면 멈춤, PRD §4.2), ⑦ 재전송 타이머가 결제 경로·UI 스레드를 막는 것,
+> ⑧ 설치 파일 종료 코드를 안 보고 "재실행됐으니 성공"으로 보는 것(판정은 새 앱의 **자기 버전 = 목표 버전**으로만, PRD §4.2 8단계).
+
+## 착수 전 확정 사항 (2026-11-02 사용자 확정)
+
+| # | 항목 | 확정 |
+|---|---|---|
+| D5 | 로딩창 exe를 띄우지 못할 때(PRD §9 #4) | **업데이트 취소** — 앱은 종료하지 않고 현재 버전 유지, 대기 삭제 + ERROR. 설치 파일 직접 실행 대체 경로 없음 |
+| D6 | 설치 스크립트 `AppMutex`(PRD §4.4) | **넣지 않음** — 기존 `PrepareToInstall` `taskkill` 유지(수동 설치 동작 불변) |
+| D7 | 로딩창 exe 로그 | **앱 로그 폴더 별도 파일** `C:\KFTC_PosAgent\KFTCTaxLog\updater_YYYYMMDD.log` + 새 앱이 설치 결과를 자기 로그 `UPDATE` 줄로 다시 남김 |
+| D8 | 화면 없는 E2E 진입점 | **개발용 인자 `--update-apply latest|x.y.z [tray]`** — 정상 기동(단일 인스턴스 포함) 뒤 엔진 실행. 배포본은 무시 |
+
+PRD 제안값을 그대로 쓰는 것(Phase 50·실기에서 바꿀 수 있음): 설치 대기 상한 **5분**(PRD §4.3), vc_redist 이미 설치돼 있으면 건너뛰기(§4.4),
+로딩창 exe에는 취소 없음(§9 #6 — 앱 쪽 로딩창 취소 범위는 Phase 49에서 다시 본다).
+
+## 착수 전 전제 (코드 실측, 2026-11-02)
+
+- **앱 종료** — `App.OnExit`이 `PosServer.Stop()` → `PaymentQueue.Stop(5초)` → `ReaderConnections.CloseAll()` → Mutex 해제 순으로 정리한다.
+  엔진은 새 종료 절차를 만들지 않고 `Application.Current.Shutdown()`(UI 스레드)으로 이 경로를 탄다.
+- **단일 인스턴스** — `Global\KFTCTaxCAP_SingleInstance`(실패 시 `Local\…`) Mutex를 인자 없는 기동에서만 잡는다(`App.xaml.cs` `TryAcquireSingleInstance`).
+  진단 인자는 가드를 건너뛰므로 `--update-apply`는 **가드를 직접 거쳐야** 한다(로딩창 exe가 새 앱의 Mutex로 "떴다"를 판단하기 때문).
+- **기동 모드** — 정식 기동 인자는 `--tray` 하나(배포본에서도 받음). 그 밖은 진단 인자(배포본 무시).
+- **설치 스크립트** — `installer/KFTCTaxCAP_Setup.iss`: `[Files]`가 `installer\build\*`(pdb 제외, 하위 폴더 없음)를 `ignoreversion`으로 복사,
+  vc_redist를 매번 `/install /quiet /norestart`로 실행, `PrepareToInstall`에서 `taskkill /f /im KFTCTaxCAP.exe` + 1.5초, `[Run]` "설치 후 실행"은
+  `skipifsilent`(무인 설치 땐 실행 안 함 — 재실행은 로딩창 exe가 맡음, PRD §4.2). `make_installer.ps1`은 `KFTCTaxCAP.csproj`만 Release·배포 플래그로
+  `installer\build\`에 빌드하고, `-Version`은 csproj 값과 다르면 멈추는 확인용이다.
+- **Phase 46 공개 API** — 이 문서 "Phase 46 → 47 인계" 절. `DownloadParts.File`은 응답 버퍼 `ArraySegment`(복사 없음).
+- **레지스트리** — `HKCU\Software\KFTC_VAN\KFTCTaxCAP\UPDATE\`는 지금 `RTMS_BASE_URL`(개발용)만 읽는다. 앱·로딩창 exe·설치 파일이 모두 관리자 권한
+  (같은 사용자 계정의 승격)이라 HKCU가 같다.
+- **net48 zip** — `System.IO.Compression` + `System.IO.Compression.FileSystem` 프레임워크 참조(패키지 아님, 배포 dll 늘지 않음). `ZipArchiveEntry.FullName`은
+  `/`·`\` 둘 다 올 수 있다.
+
+## 이 Phase에서 정하는 계약 (구현 묶음끼리 공유 — 바꾸려면 이 표를 먼저 고친다)
+
+**C1. 완료 보고 대기·설치 결과 — 레지스트리 `HKCU\Software\KFTC_VAN\KFTCTaxCAP\UPDATE\`** (모두 `REG_SZ`)
+
+| 값 | 쓰는 쪽 | 내용 | 지우는 쪽 |
+|---|---|---|---|
+| `PENDING_VER` | 앱(엔진, 핸드오프 직전) | 목표 버전 4자리 | 새 앱(④ 종료 시 — 성공·거절·버전 불일치), 앱(핸드오프 실패·취소 시 — **기록 전 값으로 원복**, 없었으면 삭제. CP1 L-4 반영) |
+| `PENDING_AT` | 앱(엔진) | 기록 시각 `yyyyMMddHHmmss` | `PENDING_VER`와 함께 |
+| `INSTALL_RESULT` | 로딩창 exe(설치 끝난 뒤, 앱 재실행 **전**) | `<목표 4자리>|<종료 코드 또는 TIMEOUT 또는 START_FAILED>|<yyyyMMddHHmmss>|<설치 로그 전체 경로 — 정하지 못했으면 `-`>` (CP1 L-1). **정확히 4칸만 정상, 5칸 이상은 형식 오류**(사용자 확정 2026-11-03, CP2 L-1) | 새 앱(기동 때 로그로 옮긴 뒤) |
+
+**C2. 로딩창 exe 실행 인자** (값에 공백이 있으면 큰따옴표)
+
+```
+KFTCTaxCAP.Updater.exe --setup "<설치 파일 전체 경로>" --app "<{app}\KFTCTaxCAP.exe 전체 경로>" --pid <앱 PID>
+                       --mode normal|tray --target <4자리> --ready <이벤트 이름>
+```
+
+- 실행 위치: 앱이 `{app}\KFTCTaxCAP.Updater.exe`를 `%TEMP%\KFTCTaxCAP_update\<yyyyMMddHHmmss>\`(매번 새 폴더 — 이전 사본이 잠겨 있어도 충돌 없음)에 복사해 실행.
+- 준비됨 신호: 이름 있는 이벤트 `Local\KFTCTaxCAP_UpdaterReady_<앱 PID>`(앱이 만들고 `--ready`로 이름 전달). 로딩창 exe는 **창을 화면에 띄운 뒤** Set.
+- 인자가 틀리면 로딩창 exe는 아무것도 설치하지 않고 로그만 남기고 종료(앱은 준비됨을 못 받아 D5대로 취소).
+
+**C3. 로딩창 exe 동작 순서** (PRD §4.2 5·7단계)
+
+1. 인자 검사 → 창 표시(기능용 — 문구 "업데이트를 설치하고 있습니다" + 흐르는 막대, Topmost, 화면 중앙, 닫기·취소 없음. 디자인은 Phase 49) → 준비됨 Set.
+2. 앱 PID 종료 대기 **최대 30초**. 넘으면 WARN 후 진행(설치 파일의 `taskkill`이 정리).
+3. 설치 파일 실행: `/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG="%TEMP%\KFTCTaxCAP_update\<폴더>\install_<4자리>.log"`, 종료 대기 **최대 5분**.
+   실행 자체 실패 → `START_FAILED`, 5분 초과 → `TIMEOUT`(설치 파일은 죽이지 않음).
+4. `INSTALL_RESULT` 기록(C1). **설치 실패(종료 코드 ≠ 0·`TIMEOUT`)면 설치 로그 내용을 `updater_YYYYMMDD.log`에 이어 붙인다**(시작·끝 표시 줄, 파일이 없으면 WARN — 사용자 확정 2026-11-03, CP1 M-1: `%TEMP%`는 정리되므로 원인 자료를 로그 폴더에 90일 남김). 성공이면 붙이지 않는다.
+5. **성공·실패와 관계없이** `--app` 경로를 작업 폴더 `{app}`으로 실행 — `--mode tray`면 인자 `--tray`, `normal`이면 인자 없음.
+6. 새 앱 Mutex(`Global\KFTCTaxCAP_SingleInstance`, 없으면 `Local\…`)가 생길 때까지 **최대 60초** 확인 → 창 닫고 종료. 넘으면 WARN 후 종료.
+- 모든 단계를 `updater_YYYYMMDD.log`(D7)에 남긴다. 줄 형식은 앱 로그와 비슷하게 `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [UPDATER] 메시지`, UTF-8, 추가 쓰기.
+- 예외가 나도 5단계(앱 재실행)는 반드시 시도한다(`finally`). 단 1단계 인자 검사에서 실패하면 재실행할 앱 경로를 믿을 수 없으므로 아무것도 실행하지 않는다.
+
+**C4. 업데이트 zip 형식**
+
+- 이름 `KFTCTaxCAP_Update_<4자리>.zip`, **루트에 `.exe` 정확히 1개**(`KFTCTaxCAP_Setup_<x.y.z>.exe`). 하위 폴더·다른 파일이 있어도 되지만 루트 `.exe`가 0개·2개 이상이면 오류.
+- 앱은 `%LOCALAPPDATA%\KFTCTaxCAP\update\<4자리>\`를 비우고(있으면 삭제) 전부 풀어 루트 `.exe`를 설치 파일로 쓴다.
+
+**C5. 엔진 진입점(Phase 48·49가 부를 곳)** — `Services/Update/UpdateEngine`(WPF 없음)
+
+- `Task<UpdateRunResult> RunAsync(UpdateTarget target, bool relaunchInTray, IProgress<UpdateProgress>? progress, CancellationToken ct)`
+  - `UpdateTarget` = 최신(`latest`) 또는 지정 4자리. 최신이면 ① → ② → `latestProgVerCode`, 지정이면 ① 뒤 ②를 건너뛴다.
+  - 순서: 키오스크 고유번호 확인 → ① → (②) → ③ → `DownloadVerifier` → 압축 해제(C4) → `PENDING_VER` 기록(C1) → 로딩창 exe 핸드오프(C2) → 준비됨 대기 **최대 10초**.
+  - 결과: `HandedOff`(호출자가 앱을 종료해야 함) / 실패 종류(고유번호 없음·Rejected·Malformed·NetworkError·Timeout·검증 실패·압축 해제 실패·핸드오프 실패·같은 버전·최신이 현재보다 높지 않음(`NoNewerVersion`)·대기 기록 실패(`PendingWriteFailed`)) + 메시지(CP1 L-4 반영).
+  - **엔진은 앱을 종료하지 않는다** — 호출자가 `HandedOff`를 받으면 UI 스레드에서 `Application.Current.Shutdown()`. 엔진이 WPF를 모르게 하기 위함.
+  - 진행률: 단계(버전 확인·다운로드·검증·준비·설치 시작) + 다운로드 바이트(Phase 49 로딩창이 그대로 씀).
+  - `respCode` ≠ `000`이면 그 자리에서 종료(재시도 없음, PRD §3.1.1). 토큰은 실행마다 새로 발급(§3.2).
+- 현재 버전과 같은 목표는 거부(§9 #10 제안 — Phase 48에서 화면 검증과 함께 확정, 엔진은 같은 버전이면 실패로 돌려줌).
+
+## 이 Phase에서 손대지 않는 것
+
+- 홈 화면 버튼·업데이트 창(Phase 48), 자동 업데이트 기동 확인·앱 로딩창·로딩창 exe 디자인·완료 토스트(Phase 49).
+- 결제 흐름, 기존 설정 화면, 설치 스크립트의 `PrepareToInstall`·작업 스케줄러·Defender 줄(D6).
+
+## 위험 · 미확정
+
+| # | 항목 | 대응 |
+|---|---|---|
+| 1 | 백신이 `%TEMP%` 사본 로딩창 exe를 막음 | D5대로 취소·현재 버전 유지. 개발 PC에서 Defender로 막히는지 E2E 때 관찰해 기록 |
+| 2 | 무인 설치 중 vc_redist가 재부팅 필요 상태를 남김 | `/norestart` 유지, 이미 설치돼 있으면 건너뛰기(§4.4). 종료 코드 `3010`(재부팅 필요)이 설치 파일 종료 코드에 영향 없는지 E2E 로그로 확인 |
+| 3 | 개발용 설치 파일과 배포본이 같은 AppId라 개발 PC의 설치본을 덮어씀 | 의도한 동작(E2E 목적). E2E 뒤 원래 설치본 복구 방법(배포 설치 파일 재설치)을 V3 보고에 적는다 |
+| 4 | 관리자 권한 — 설치·실행 UAC는 사용자만 승인 가능, GUI 자동화는 UIPI로 막힘 | E2E는 사용자가 UAC 승인, 메인은 로그·레지스트리·파일 버전으로 판정. `taskkill`로 사용자 세션 앱을 함부로 끄지 않는다 |
+| 5 | 설치 5분 초과 뒤 설치 파일이 계속 도는 중 앱 재실행 | PRD §4.3대로 기다림만 멈춤. `TIMEOUT`이 기록되고 새 앱은 버전 비교로 판정 — E2E에서는 재현하지 않음 |
+
+## 체크포인트
+
+| 구간 | Task | 성격 |
+|---|---|---|
+| S1 → V1 | P47-1 → P47-2 → P47-3 | **에이전트 D**(앱 쪽 엔진). Task마다 V1 |
+| S1 → V1 | P47-4 → P47-5 | **에이전트 E**(새로 — 로딩창 exe·설치 스크립트). 앱 엔진 코드가 아니라 **계약 C1~C4만** 보고 만든다(양쪽이 같은 오해를 하지 않게) |
+| **V2 = CP1** | P47-1 ~ P47-5 | 엔진·핸드오프·로딩창 exe·설치 스크립트가 계약 C1~C5·PRD §4와 같은지. E2E 전에 독립 검증 |
+| S1 → V1 | P47-6 | **에이전트 F**(새로 — 하네스, PRD 기대값 + 공개 API 요약만) |
+| **V2 = CP2** | P47-6 + 전체 | 하네스 기대값 출처, 시나리오가 ROADMAP 완료 기준(E2E 제외)을 덮는지, CP1 지적 반영 |
+| V3 | P47-7 | 메인 + 사용자(UAC) — E2E, 문서, 보고 → **S4** |
+
+에이전트 D(앱 엔진)와 에이전트 E(로딩창 exe·설치 스크립트)는 서로 다른 파일만 만지므로 **동시에** 진행한다.
+
+## Task별 담당 · 모델
+
+| Task | 담당 | 모델 | 맥락 | 넘겨줄 근거 |
+|---|---|---|---|---|
+| P47-1 패키지 저장·압축 해제·대기 기록 | `csharp-wpf-developer` = **에이전트 D** | Opus | S1 새로 | PRD §4·§8, 이 문서 공통 규칙 + Phase 47 계약 C1·C4·C5 + P47-1, "Phase 46 → 47 인계" |
+| P47-2 엔진·핸드오프·`--update-apply` | 에이전트 D (이어서) | Opus | 이어서 | PRD §3.2·§4.2·§4.3·§7, 계약 C2·C5, P47-2 |
+| P47-3 새 버전 기동 시 ④·재전송·정리 | 에이전트 D (이어서) | Opus | 이어서 | PRD §4.2·§7·§8, 계약 C1, P47-3 |
+| P47-4 로딩창 exe | `csharp-wpf-developer` = **에이전트 E** | Opus | S1 새로 · **`Services/Update/` 열람 금지** | PRD §4.2·§4.3, 계약 C1~C3, P47-4 |
+| P47-5 설치 스크립트·패키징 | 에이전트 E (이어서) | Opus | 이어서 | PRD §4.1·§4.4, 계약 C4, P47-5, 기존 `installer/`·`scripts/make_installer.ps1` |
+| CP1 | `checkpoint-reviewer` | Opus | S3 새로 | 중립 프롬프트: diff 범위, PRD §4·§7·§8, 이 문서 Phase 47 계약·CP1 항목 |
+| P47-6 하네스 | `csharp-wpf-developer` = **에이전트 F** | Opus | S1 새로 | PRD §4.2·§7, 이 문서 P47-6, 엔진·대기·재전송 **공개 API 요약**(메인 작성), 가짜 서버 제어 주소 |
+| CP2 | `checkpoint-reviewer` | Opus | S3 새로 | 중립 프롬프트: diff 범위, PRD §4·§7, 이 문서 CP2 항목 |
+| P47-7 E2E·마무리 | 메인 직접 + 사용자(UAC) | Opus | — | — |
+
+에이전트 E를 따로 두는 이유: 로딩창 exe와 앱 엔진은 **계약 C1~C3 하나로만 이어진다**. 같은 맥락이 양쪽을 만들면 인자 이름·이벤트 이름·레지스트리
+형식의 오해가 양쪽에 똑같이 들어가 E2E 전까지 드러나지 않는다(Phase 46 S2와 같은 이유).
+
+---
+
+## P47-1. 패키지 저장 · 압축 해제 · 완료 보고 대기 (에이전트 D)
+
+| 파일(제안) | 내용 |
+|---|---|
+| `Services/Update/UpdatePackageExtractor.cs` | 계약 C4. 입력 `ArraySegment<byte>`(검증 통과한 파일 파트) + 목표 4자리 → `%LOCALAPPDATA%\KFTCTaxCAP\update\<4자리>\`를 지우고 다시 만든 뒤 `ZipArchive`(`new MemoryStream(buffer, offset, count, writable:false)` — 복사 없음)로 푼다. 항목마다 `Path.GetFullPath(Path.Combine(대상, FullName))`이 `대상 + \`로 시작하는지 검사(Zip Slip) — 하나라도 벗어나면 **전체 실패**(이미 푼 것 삭제). 디렉터리 항목(이름이 `/`로 끝남) 처리. 결과: 설치 파일 경로 또는 실패 사유(zip 손상·Zip Slip·루트 `.exe` 0개/2개 이상·디스크 오류). 기준 폴더는 생성자 인자(테스트용) |
+| `Services/Update/UpdatePendingStore.cs` | 계약 C1의 `PENDING_VER`·`PENDING_AT`·`INSTALL_RESULT` 읽기·쓰기·삭제. 키 경로는 생성자 인자(기본 `Software\KFTC_VAN\KFTCTaxCAP\UPDATE`, 테스트는 별도 하위 키). 읽을 때 `PENDING_VER`가 숫자 4자리가 아니면 "형식 오류"로 돌려준다(인계 주의 2 — `RtmsClient`에 넘기기 전 검증). `INSTALL_RESULT`는 `|` 4칸 파싱, 형식이 틀리면 원문 그대로 로그용으로 |
+| `KFTCTaxCAP.csproj` | `<Reference Include="System.IO.Compression" />`(필요하면 `System.IO.Compression.FileSystem`) |
+
+**규칙**
+- `Services/Update/`는 WPF를 참조하지 않는다. 레지스트리는 `Microsoft.Win32`(Services 계층 허용 — 기존 `ShopSettingsService`와 같음).
+- `DownloadParts.FileName`(서버 값)은 경로에 쓰지 않는다 — 폴더 이름은 목표 4자리만(인계 주의 3).
+- 로그: 압축 해제 시작·항목 수·설치 파일 이름·실패 사유(`LogCategory.Update`). 파일 내용은 남기지 않는다.
+
+**완료 조건**
+- [x] `dotnet build` 경고 증가 0
+- [x] 에이전트 자체 검사(리플렉션·임시 진입점, P47-6에서 하네스로 묶음): 정상 zip(루트 exe 1개 + 하위 폴더), `..\evil.txt`·`/abs`·`C:\x` 항목(Zip Slip → 전체 실패, 대상 폴더 밖에 파일 없음), 루트 exe 0개·2개, 손상 zip, 같은 버전 폴더가 이미 있을 때 덮어쓰기. 대기: 쓰기→읽기→삭제, `PENDING_VER`="1.04"/"" → 형식 오류, `INSTALL_RESULT` 정상·깨진 값
+- [x] 테스트용 레지스트리 하위 키는 검사 끝에 지운다(실제 `UPDATE\RTMS_BASE_URL`을 건드리지 않음)
+
+### Opus 확인 포인트 (P47-1, V1)
+- Zip Slip 검사가 `StartsWith(대상)`이 아니라 `대상 + 구분자`로 하는지(`update\0102evil` 같은 형제 폴더 우회), 대소문자 무시인지.
+- 실패 시 반쯤 푼 폴더가 남지 않는지.
+- 버퍼를 `ToArray()` 등으로 복사하지 않는지(x86 메모리).
+
+## P47-2. 업데이트 엔진 · 핸드오프 · `--update-apply` (에이전트 D, 이어서)
+
+| 파일(제안) | 내용 |
+|---|---|
+| `Services/Update/UpdateEngine.cs` | 계약 C5. 의존(기준 주소 = `RtmsEndpoint.Resolve(VanMode)`, 설정 읽기, 추출기, 대기 저장소, 핸드오프)을 생성자로 받아 테스트에서 핸드오프를 "실행하지 않고 인자만 기록"하는 것으로 바꿀 수 있게 한다(통신 코드를 바꿔 끼우는 것은 아님 — PRD §8은 통신 코드에 대한 규칙). 단계마다 INFO 한 줄(목표 버전 4자리 + `x.y.z`) |
+| `Services/Update/UpdaterHandoff.cs` | 계약 C2. `{앱 폴더}\KFTCTaxCAP.Updater.exe` 존재 확인 → `%TEMP%\KFTCTaxCAP_update\<시각>\`로 복사 → 이벤트 `Local\KFTCTaxCAP_UpdaterReady_<PID>` 생성 → `Process.Start`(`UseShellExecute=false`, 인자 C2) → 준비됨 최대 10초 대기. 실패(파일 없음·복사 실패·실행 실패·10초 초과·로딩창 exe가 먼저 종료) → `PENDING_VER` 삭제 + ERROR, 실패 결과(D5). 10초 초과 때 이미 뜬 로딩창 exe는 `Kill`(앱이 살아 있는데 설치가 시작되면 안 됨 — 설치는 PID 종료 뒤라 아직 시작 전) |
+| `App.xaml.cs` | `--update-apply latest|x.y.z [tray]` 분기(진단 인자 체인, 배포본 무시). **단일 인스턴스 가드를 잡는다** — 이미 실행 중이면 "실행 중인 KFTCTaxCAP을 먼저 종료하세요" 로그 후 종료. 그 밖은 일반 기동과 같게(홈 화면 또는 `tray`면 트레이) 띄운 뒤 백그라운드에서 `UpdateEngine.RunAsync` → `HandedOff`면 UI 스레드에서 `Shutdown()`, 실패면 ERROR 로그만(앱은 계속 동작). `x.y.z`는 `RtmsVersion`으로 4자리 변환, 틀리면 사용법 로그 |
+
+**규칙**
+- 순서 고정: 검증 통과 → 압축 해제 → `PENDING_VER` 기록 → 핸드오프 → (준비됨) → 호출자 종료. 검증·압축 해제 실패면 대기를 쓰지 않는다.
+- 엔진·핸드오프는 `System.Windows`를 참조하지 않는다.
+- 핸드오프 성공 뒤에는 엔진이 다른 일을 하지 않는다(대기 삭제 금지 — 새 앱이 지움).
+
+**완료 조건**
+- [x] `dotnet build` 경고 증가 0, `grep -rE "System\.Windows" src/KFTCTaxCAP/Services/Update` 0건
+- [x] 가짜 서버 정상 시나리오에서 엔진을 "핸드오프 인자만 기록" 모드로 돌려: ①②③ 성공, 압축 해제, `PENDING_VER` = 목표, 기록된 인자가 C2 형식(에이전트 자체 확인, P47-6에서 하네스로)
+- [x] 핸드오프 실패(로딩창 exe 없음) → `PENDING_VER` 삭제 + 실패 결과, 앱 종료 요청 없음
+
+### Opus 확인 포인트 (P47-2, V1)
+- 대기 기록이 핸드오프 **전**, 핸드오프 실패 시 삭제되는지(실수 ③).
+- 준비됨 대기 시간 초과 때 로딩창 exe를 정리하는지, 앱이 종료되지 않는지(실수 ②).
+- `--update-apply`가 단일 인스턴스 가드를 거치는지, 재실행 모드가 `tray` 인자에서 오는지.
+- `Shutdown()` 호출이 UI 스레드에서인지.
+
+## P47-3. 새 버전 기동 시 ④ · 백그라운드 재전송 · 정리 (에이전트 D, 이어서)
+
+| 파일(제안) | 내용 |
+|---|---|
+| `Services/Update/UpdateConfirmReporter.cs` | 기동 때 한 번 `Start()`. ① `INSTALL_RESULT`가 있으면 INFO/ERROR 한 줄로 옮기고 삭제(D7). ② `PENDING_VER` 읽기 — 없으면 끝. 형식 오류면 삭제 + ERROR. ③ **자기 버전 코드 ≠ 목표** → ④ 없이 삭제 + ERROR("설치 실패 또는 롤백 — 실행 버전 x, 목표 y", 설치 결과 함께). ④ 같으면 백그라운드(`Task.Run`, UI·결제 경로 비차단)에서 시도: 매번 `KioskId` 다시 읽기(비었으면 WARN 후 다음 간격) → ① 새 토큰 → ④ `UpdateIdentity.CreateConfirmRequest`. 결과: `IsSuccess` → 삭제 + INFO / `ServerAnswered`(거절) → 삭제 + ERROR / 그 밖 → WARN + 다음 간격. ①이 거절이면 ④와 같은 규칙(서버 응답 받음 → 멈춤). 간격: 즉시 → 1분 → 5분 → 30분 → 이후 1시간마다, 상한 없음(PRD §4.2). 간격 표는 생성자 인자(테스트용) |
+| 정리 | ④ 종료(성공·거절·버전 불일치) 뒤 `%LOCALAPPDATA%\KFTCTaxCAP\update\`와 `%TEMP%\KFTCTaxCAP_update\` 하위를 지운다(실패해도 WARN만 — 로딩창 exe 사본이 아직 잠겨 있을 수 있음). PRD §8 |
+| `App.xaml.cs` | 인자 없는 기동·`--tray`·`--update-apply`에서만 `Start()`(다른 진단 인자에서는 안 함). 결제 소켓 서버 시작을 기다리게 하지 않는다. 앱 종료 때 재전송 대기를 취소(`OnExit`) |
+
+**규칙**
+- **재전송은 `!ServerAnswered`일 때만**(PRD §4.2). `respCode`가 있으면 HTTP 상태와 무관하게 멈춘다.
+- 실패한 시도마다 WARN(시도 번호·다음 시도 시각), 멈출 때 INFO/ERROR 한 번.
+- 재전송 중 예외는 잡아서 WARN 후 다음 간격(백그라운드 예외로 앱이 죽지 않게).
+
+**완료 조건**
+- [x] `dotnet build` 경고 증가 0
+- [x] 에이전트 자체 확인(가짜 서버, 짧은 간격 표 예: 0·1·2초): `confirm-fail-then-ok`(n=2) → WARN 2번 후 성공, 대기 삭제 / `token-invalid`(④ 거절) → 한 번에 멈추고 삭제 + ERROR / 버전 불일치 → 요청 0건, 삭제 / `reset` 계속 → 대기 유지
+- [x] 앱 종료 시 재전송 대기가 남아 프로세스 종료를 막지 않음
+
+### Opus 확인 포인트 (P47-3, V1)
+- 멈춤 판정이 `ServerAnswered`/`IsSuccess`인지(`RespCode == "000"` 문자열 비교 아님 — 인계 주의 1).
+- 매 시도마다 토큰을 새로 받는지, 토큰이 필드에 남지 않는지.
+- 기동 경로에서 `await` 없이 백그라운드로 도는지(결제 서버 시작 지연 없음).
+
+---
+
+## P47-4. 로딩창 exe `src/KFTCTaxCAP.Updater/` (에이전트 E, **`Services/Update/` 열람 금지**)
+
+| 항목 | 내용 |
+|---|---|
+| 프로젝트 | `src/KFTCTaxCAP.Updater/KFTCTaxCAP.Updater.csproj` — net48, WPF(`UseWPF`), x86, **PackageReference·ProjectReference 없음**(단일 exe), `app.manifest` `asInvoker`(관리자 권한은 부모에게서 이어받음), 솔루션 등록. 아이콘은 앱 아이콘 파일을 링크로 써도 됨 |
+| 동작 | 계약 C1~C3 그대로. 창은 기능용(디자인은 Phase 49) |
+| 빌드 출력 | 앱 빌드 출력 폴더에 `KFTCTaxCAP.Updater.exe`가 같이 놓여야 한다(설치 파일·엔진이 `{app}`에서 찾음). 방법은 에이전트가 정하되(예: 앱 csproj의 `ProjectReference` + `ReferenceOutputAssembly=false` + 출력 복사) **Debug·Release·`make_installer.ps1` 빌드 모두**에서 같은 위치에 생기는지 확인 |
+
+**규칙**
+- 앱 코드(`src/KFTCTaxCAP/`)를 참조·링크하지 않는다. 이름·형식은 계약 C1~C3에서만 가져온다.
+- 로그 줄은 C3 형식, 파일 `C:\KFTC_PosAgent\KFTCTaxLog\updater_YYYYMMDD.log`(폴더 없으면 만든다), 쓰기 실패는 무시(설치 진행을 막지 않음).
+
+**완료 조건**
+- [x] `dotnet build`(솔루션) 경고 0
+- [x] 출력 폴더에 외부 dll 없음(`KFTCTaxCAP.Updater.exe`, `.exe.config`, `.pdb`만)
+- [x] 설치 없이 확인: 가짜 설치 파일(종료 코드 0·1을 돌려주는 작은 exe, 에이전트가 스크래치에 만듦) + 가짜 앱(일정 시간 뒤 끝나는 테스트 exe)으로 C3 순서 실행 → 준비됨 Set, PID 종료 대기, 종료 코드 기록, `INSTALL_RESULT` 형식, 재실행 인자(`--tray` 유무), 60초 Mutex 대기 시간 초과 WARN이 로그대로
+- [x] 인자 누락 → 설치·재실행 없이 로그 후 종료
+
+### Opus 확인 포인트 (P47-4, V1)
+- 재실행이 `finally`에서 항상 시도되는지, 작업 폴더가 `{app}`인지(실수 ⑤).
+- 준비됨 Set이 창 표시 **뒤**인지.
+- 설치 파일 인자에 `/LOG=` 경로가 따옴표로 감싸지는지(사용자 폴더에 공백).
+
+## P47-5. 설치 스크립트 · 업데이트 zip · 개발용 설치 파일 (에이전트 E, 이어서)
+
+| 파일 | 변경 |
+|---|---|
+| `installer/KFTCTaxCAP_Setup.iss` | ① vc_redist `[Run]` 줄에 `Check:` — 32비트 보기 `SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x86`의 `Installed`=1이고 `Major.Minor.Bld`가 번들 버전 이상이면 건너뜀(번들 버전은 ISPP로 vc_redist 파일 버전에서 읽거나 `make_installer.ps1`이 `/D`로 넘김). ② 로딩창 exe는 `{#BinDir}\*` 복사로 포함되는지 확인(필요하면 존재 검사만 추가). ③ `AppMutex` 넣지 않음, `PrepareToInstall`·`[Run]` 나머지 불변(D6) |
+| `scripts/make_installer.ps1` | ① 빌드 뒤 `KFTCTaxCAP.Updater.exe` 존재 확인 목록에 추가. ② **`-Dev`**: 배포 플래그(`KftcDistribution`) 없이 빌드, `-Version`으로 csproj와 다른 버전 허용(`-p:Version=`), 출력 `installer\dev_out\KFTCTaxCAP_Setup_<x.y.z>_dev.exe`(delivery를 더럽히지 않음, `.gitignore` 추가). ③ **`-UpdatePackage`**: 만든 설치 파일을 루트에 하나 담은 `KFTCTaxCAP_Update_<4자리>.zip`을 같은 출력 폴더에 만들고 크기·SHA-256(소문자)을 출력. `-Dev`와 함께 쓸 수 있음. 기존 인자 없는 실행 결과는 불변 |
+
+**완료 조건**
+- [x] 인자 없는 `make_installer.ps1` → 결과 이름·위치 불변, 설치 파일에 `KFTCTaxCAP.Updater.exe` 포함(ISCC 출력 또는 설치 로그로 확인)
+- [x] `-Dev -Version 1.0.2 -UpdatePackage` → `installer\dev_out\`에 설치 파일·zip, zip 루트 exe 1개, 출력한 SHA-256 = `Get-FileHash`
+- [x] 배포 빌드에서 진단 인자 무시가 유지되는지(배포 플래그 경로 불변), `-Dev` 빌드는 `RTMS_BASE_URL`을 읽는 빌드인지(exe에 문자열 존재 — Phase 46 V3와 같은 방법)
+- [x] vc_redist 건너뛰기 `Check:` 로직을 ISCC 컴파일 성공 + 코드 읽기로 확인(실제 동작은 P47-7 설치 로그)
+
+### Opus 확인 포인트 (P47-5, V1)
+- 기존 인자 없는 실행 동작이 바뀌지 않았는지(diff).
+- `-Dev` 산출물이 `delivery\`에 섞이지 않는지.
+- vc_redist 버전 비교가 문자열 비교가 아닌지.
+
+**V1 검증 기록(2026-11-02)**
+- **P47-1~3(에이전트 D)**: 메인이 diff를 직접 읽음.
+  - 순서: 검증 → 압축 해제 → 대기 기록(이전 값 기억) → 핸드오프, 실패·취소 때 대기 원복과 버전 폴더 삭제.
+  - Zip Slip: `대상 + \` 접두 비교, 대소문자 무시, 모든 항목 검증 뒤 쓰기.
+  - 버퍼: `MemoryStream(writable:false)`, 복사 없음.
+  - 핸드오프: 준비됨 대기 10초 초과·취소 때 로딩창 exe `Kill`.
+  - ④ 멈춤 판정: `IsSuccess`/`ServerAnswered`, 매 시도 새 토큰, `TryClearPendingIf`.
+  - `--update-apply`: 가드를 거침, `Shutdown`은 `Dispatcher.BeginInvoke`로.
+  - 재실행: 스크래치 재빌드(오류 0) + 가짜 서버(18093) + 32비트 리플렉션으로 **P47-1 47 · P47-2 30 · P47-3 17건 전부 통과**(17:0x).
+  - 결함 없음.
+  - 에이전트 판단(유지): `NoNewerVersion`·`PendingWriteFailed` 결과 추가, 핸드오프 실패 때 "삭제" 대신 **이전 대기 원복**(재전송 중이던 ④ 보존), 잘못된 대기 값에도 폴더 정리, 인자 오류면 엔진 없이 일반 기동.
+  - 임시 진입점 `Services/Diagnostics/UpdateEngineAgentSelfTest.cs`는 P47-6 하네스로 흡수하거나 삭제한다.
+- **P47-4~5(에이전트 E)**: 메인이 `UpdaterFlow`·`.iss` diff를 직접 읽음.
+  - 재실행 `finally`, 작업 폴더 = 앱 폴더, `/LOG=` 따옴표, vc_redist DWORD 숫자 비교, `AppMutex` 없음.
+  - 재실행: 검사 빌드(`UpdaterSelfTest`)로 T1~T6 전부 계약대로 — T1 정상(재실행 인자 없음·Mutex 확인), T2 tray·종료 코드 1, T3 앱 미종료 WARN → `TIMEOUT`, T4 `START_FAILED`, T5 인자 누락(종료 코드 2·설치·재실행 없음), T6 이벤트 없음. 검사 뒤 `UPDATE` 키 없음.
+  - `make_installer` 결과(delivery 원본 해시 복원·`-Dev` 산출물·`RTMS_BASE_URL` 문자열 2건)는 에이전트 보고로 받고, 메인은 스크립트 diff만 확인했다.
+  - 에이전트 판단(유지): 준비됨 Set 실패면 설치·재실행 없이 종료(종료 코드 3), 검사 전용 빌드 상수 `UpdaterSelfTest`(시간 제한 단축·Mutex 이름 변경 — 일반·배포 빌드엔 없음).
+  - **발견 — PRD와 다름**: `LogRetentionCleaner`는 `KFTCTaxCAPyyMMdd` 이름만 지우므로 `updater_*.log`는 90일 정리 대상이 아니다(PRD §4.3 문구와 다름) → **사용자 결정(2026-11-02): 정리기가 updater 로그도 90일 정리** — 에이전트 D가 `LogPaths.TryParseRetentionDate`(정리기 전용)·
+    `LogRetentionCleaner.CleanDirectory` 추가, 자체 검사 20/20, `LogFileReaderTestScenarios` 17건 회귀 통과. 메인 diff 확인 — 결함 없음.
+
+**중단 지점(2026-11-02, 사용자 요청 "잠시 멈춤") → 2026-11-03 재개**: CP1부터 다시 시작해 CP1 → P47-6 → CP2 → P47-7까지 완료(아래 기록).
+
+---
+
+## CP1 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+
+1. 솔루션 빌드 성공(일반 + `-p:KftcDistribution=true`), 로딩창 exe 출력 폴더 외부 dll 없음.
+2. 계층: `Services/Update/`가 WPF를 참조하지 않음. 로딩창 exe가 앱 코드를 참조·링크하지 않음.
+3. 계약 C1~C5와 구현이 양쪽(앱·로딩창 exe·설치 스크립트)에서 같은지 — 레지스트리 값 이름·형식, 실행 인자, 이벤트 이름, zip 규칙.
+4. 순서: 검증 → 압축 해제 → 대기 기록 → 핸드오프 → 준비됨 → 종료. 실패 지점마다 대기·파일이 올바르게 남거나 지워지는지, 앱이 "아무 창도 없이" 끝나는 경로가 없는지.
+5. Zip Slip 방지, 서버 파일명 미사용.
+6. ④: 버전 일치일 때만, `ServerAnswered` 기준 멈춤, 재전송 간격·상한 없음, 백그라운드·비차단, 매 시도 새 토큰.
+7. 로딩창 exe: 재실행 보장(`finally`), 작업 폴더, 기동 모드, 시간 제한(30초·5분·60초), 로그.
+8. 설치 스크립트: 기존 동작 불변(D6), vc_redist 건너뛰기, `-Dev`·`-UpdatePackage` 산출물.
+9. 로그: 토큰 원문 없음, 오늘 로그에 `UPDATE` 줄로 각 단계 기록.
+
+## CP1 결과 (2026-11-03, `checkpoint-reviewer` 독립 검증)
+
+판정: **조건부 통과**(H 0 · M 1 · L 6). 리뷰어가 일반·배포 빌드, 직접 만든 리플렉션 하네스(압축 해제 18건 — `C:x`·UNC·ADS 포함), **실제 로딩창 exe로 핸드오프**(인자 12개·이벤트 이름 일치, 준비됨 442ms),
+④ 6가지 시나리오, ISCC 컴파일, 배포/개발 exe 문자열 검사를 직접 실행했다.
+
+| # | 지적 | 조치 |
+|---|---|---|
+| **M-1** | 설치 실패 때 원인 자료(Inno 설치 로그)를 새 앱의 `%TEMP%` 정리가 곧바로 지움 | **사용자 결정(2026-11-03): 실패 때 로그 폴더로 보존** — 로딩창 exe가 종료 코드 ≠ 0·`TIMEOUT`이면 설치 로그 내용을 `updater_YYYYMMDD.log`에 이어 붙임(계약 C3 4단계, PRD §4.3). 에이전트 E |
+| L-1 | 설치 로그 경로를 못 정하면 `INSTALL_RESULT` 4번째 칸이 비어 앱이 형식 오류로 봄 | 계약 C1에 `-` 규칙 추가 — E(쓰기)·D(읽기) |
+| L-2 | 한 프로세스에서 엔진과 ④ 보고기가 겹치면 보고기 정리가 엔진의 새 폴더를 지우거나 원복이 끝난 대기를 되살릴 수 있음 | 상호 배제 — 에이전트 D |
+| L-3 | 준비됨 시간 초과·취소 때 로딩창 exe 강제 종료가 실패하는 드문 경우 | 기록만(Phase 49에서 다시 판단) |
+| L-4 | 계약 C1(실패 시 "삭제")·C5(결과 종류)가 구현(원복·`NoNewerVersion`·`PendingWriteFailed`)과 다름 | 메인이 계약표 갱신 |
+| L-5 | 압축 해제 뒤·대기 기록 전 취소 시 폴더 남음, 지원 안 하는 압축 방식이 `DiskError`로 분류 | 에이전트 D |
+| L-6 | 에이전트 E 자체 검사 폴더가 실제 `%TEMP%`에 남음, 임시 진입점 남음 | E가 폴더 삭제, 진입점은 P47-6에서 흡수 |
+
+**메인 재확인(2026-11-03)**
+- E: `UpdaterFlow` diff 읽음 — 설치 로그 붙이기는 `INSTALL_RESULT` 뒤, 예외 잡음(재실행 `finally` 불변), 공유 읽기·1MB 꼬리·BOM/UTF-8/CP949 판별, `-` 규칙. 에이전트 검사 T1~T10 통과(T8 CP949, T9 3MB 잘림, T10 파일 없음 WARN).
+- D: `UpdateCoordination`(프로세스 전역 잠금 + 엔진 실행 표시 + 종료된 대기 기록) diff 읽음 — 보고기 정리는 엔진 실행 중 건너뜀, 엔진 원복은 잠금 안에서 "현재 값 = 엔진이 쓴 값"이고 이전 값이 아직 종료 처리 전일 때만. 메인이 직접 재빌드·재실행 **P47-1 56 · P47-2 36 · P47-3 19건 전부 통과**, 실제 `UPDATE` 키 비어 있음.
+- 메인 판단(유지): 설치 로그 경로를 정하지 못하면(극히 드묾) 설치하지 않고 `START_FAILED` + 이전 버전 재실행 — 지금 동작이 보수적이라 그대로 둔다.
+
+## P47-6. 하네스 `--update-test` (에이전트 F)
+
+| 인자 | 동작 |
+|---|---|
+| `--update-test self` | 오프라인: 압축 해제(정상·Zip Slip 3종·루트 exe 0/2개·손상), 대기 저장소(테스트 하위 키), `INSTALL_RESULT` 파싱, 재전송 간격 표 계산, 핸드오프 인자 문자열(C2, 공백 경로 따옴표) |
+| `--update-test mock [포트]` | 가짜 서버 상대 시나리오(아래). 핸드오프는 "인자만 기록" 모드, 재전송 간격은 짧은 표 |
+
+| # | 시나리오 | 기대(근거) |
+|---|---|---|
+| 1 | normal, 최신 | ①②③ 성공 → 압축 해제 → 설치 파일 경로 = 루트 exe → `PENDING_VER` = 최신 → 핸드오프 인자 C2 (§4.2 1~4) |
+| 2 | normal, 지정 버전(하향 포함) | ② 호출 없음(요청 기록), ③ `prog_ver_code` = 지정값 |
+| 3 | hash-mismatch / size-mismatch | 검증 실패, 압축 해제 폴더·`PENDING_VER` 없음, 핸드오프 없음 (§7) |
+| 4 | download-320 | Rejected `320`, 이후 단계 없음 (§3.1.1) |
+| 5 | token-900 | ① 거절에서 종료, ②③ 요청 0건 (§3.1.1 — Phase 46 인계 주의 5 흐름 수준 검증) |
+| 6 | 루트 exe 2개인 zip(가짜 서버 `/__mock/file`) | 압축 해제 실패, `PENDING_VER` 없음 |
+| 7 | 핸드오프 실패(로딩창 exe 경로 없음) | `PENDING_VER` 삭제, 실패 결과 (D5) |
+| 8 | 같은 버전 목표 | 실패, 다운로드 요청 0건 (C5) |
+| 9 | ④ `confirm-fail-then-ok` n=2 | WARN 2번, 3번째 성공, 대기 삭제 (§4.2) |
+| 10 | ④ `token-invalid` | 1회 시도 후 멈춤, 대기 삭제 + ERROR (§4.2 멈추는 경우 ②) |
+| 11 | ④ 버전 불일치 | 요청 0건, 대기 삭제 + ERROR (§4.2 8단계) |
+| 12 | ④ `reset` 계속 | 대기 유지, 시도 간격이 표대로 |
+| 13 | 키오스크 고유번호 빈 값 | 엔진: 요청 0건 실패 / ④: WARN, 대기 유지 (§7) |
+| 14 | 토큰 원문 로그 | 1~13 뒤 오늘 로그·`updater_*.log`에 가짜 서버 토큰 원문 없음 |
+
+**규칙**: 기대값은 PRD에서 가져온다. 운영 코드 경로(`UpdateEngine`·`UpdateConfirmReporter`·`RtmsClient`)를 그대로 쓰고, 바꿔 끼우는 것은 핸드오프 실행·
+간격 표·기준 폴더·레지스트리 하위 키뿐이다. `KioskId`는 실제 설정을 바꾸지 않고 주입한다(엔진·재전송이 설정 읽기를 생성자로 받음).
+
+**완료 조건**
+- [x] `self`·`mock` 전부 통과(32비트 리플렉션 또는 exe 인자), 시나리오마다 "기대 / 실제 / PRD 절" 로그
+- [x] 실행 뒤 실제 `UPDATE` 키에 테스트 값이 남지 않음
+
+### Opus 확인 포인트 (P47-6, V1)
+- 기대값이 PRD 문구에서 왔는지(지금 나오는 값을 적지 않았는지).
+- #3·#6·#7에서 "남지 않아야 할 것"(폴더·대기)을 실제로 검사하는지.
+- 직접 다시 실행해 종합 줄 확인.
+
+**V1 검증 기록(2026-11-03)** — 에이전트 F(Opus, S1).
+- 만든 것: `Services/Diagnostics/UpdateTestScenarios.cs`, `App.xaml.cs` `--update-test self|mock [포트]` 분기.
+- 지운 것: 임시 진입점 `UpdateEngineAgentSelfTest.cs`.
+- **가짜 서버 변경**: `POST /__mock/file`(본문으로 ③ 파일 교체, 빈 본문·`?default=1`이면 기본 zip). GET 동작은 불변이고, 기본 zip에 루트 exe가 없어 #1·#6에 필요했다. 응답 형식(①~④)은 건드리지 않음 — CP2 확인 대상.
+- 메인 확인: #3~#5 코드를 읽어 기대값이 PRD 절(§3.1.1·§3.4·§7·§8)에서 왔고 "남지 않음"을 실제로 검사하는 것을 확인했다. 직접 재빌드한 뒤 가짜 서버(18098)로 재실행해 **self 70건, mock 15개 시나리오·101건 전부 통과**(10:17). 실행 뒤 실제 `UPDATE` 키는 값 0·하위 키 0이다.
+- 남은 미정: `INSTALL_RESULT`가 5칸 이상이면 4번째 칸에 나머지가 붙어 정상으로 읽힌다(Windows 경로에는 `|`가 없어 실제로는 생기지 않음, 영향은 로그 표기뿐) — 기록만.
+
+## CP2 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+
+1. 솔루션 빌드, 가짜 서버 기동 + `--update-test self|mock` + Phase 46 하네스(`--rtms-test self|mock`) 직접 재실행 — 회귀 없음.
+2. 하네스 기대값이 PRD에서 왔는지, ROADMAP Phase 47 완료 기준 중 E2E 외 항목을 덮는지.
+3. 하네스가 실제 설정·레지스트리를 남기지 않는지.
+4. 의존 방향 `Views → ViewModels → Services → Protocol` 위반 없음(이 Phase 추가분), 로딩창 exe 독립.
+5. CP1 지적 사항이 고쳐진 상태로 남아 있는지.
+
+## CP2 결과 (2026-11-03, `checkpoint-reviewer` 독립 검증)
+
+판정: **조건부 통과**(H 0, M 1, L 4).
+- 리뷰어가 직접 실행한 것: 솔루션·배포 빌드, `--update-test self`(70)·`mock`(101), Phase 46 하네스(122·53·101) 회귀, 실제 로딩창 exe 핸드오프(먼저 종료 경로), 로그 정리, 레지스트리 내보내기 해시 비교(실행 전·후 같음).
+- CP1 지적 반영 유지 확인. 가짜 서버 `POST /__mock/file`은 ①~④ 응답 모양을 바꾸지 않았다.
+
+| # | 지적 | 조치 |
+|---|---|---|
+| **M-1** | 하네스가 원래 ③ 파일을 되돌릴 때, 가짜 서버 본문 상한(16MB)보다 큰 실제 업데이트 zip(22.9MB)이면 실패해 가짜 서버가 394B 가짜 zip을 계속 내줌 — E2E와 같은 포트라 겪기 쉬움 | 에이전트 F — 가짜 서버가 업로드 전 파일을 기억하는 `POST /__mock/file?restore=1`, 하네스가 되돌린 뒤 길이·해시 검사. **P47-7은 하네스와 다른 가짜 서버 인스턴스로 진행** |
+| L-1 | `INSTALL_RESULT` 5칸 이상이 정상으로 읽힘(계약 기대 검사를 하네스가 뺐음) | **사용자 결정(2026-11-03): 형식 오류** — 계약 C1 갱신, D 파서 수정, F 검사 복원 |
+| L-2 | 실제 `UPDATE` 키가 없던 PC에서 빈 키가 남을 수 있음 | 에이전트 F |
+| L-3 | 하네스 빈틈: 압축 해제 뒤 취소·지원 안 하는 압축 방식·`PendingWriteFailed`·실제 로딩창 exe 실행 모드·updater 로그 정리 | 에이전트 F — self에 추가 |
+| L-4 | ROADMAP 작업 항목에 `AppMutex`가 남음 | 메인이 문구 정정 |
+
+**메인 재확인(2026-11-03)**
+- 솔루션 빌드는 오류 0이다.
+- 가짜 서버 두 대로 다시 돌렸다. 18101은 기본 zip, 18102는 22.9MB 실제 업데이트 zip이다.
+  - `--update-test self`: **94건 통과**.
+  - `mock`: 두 서버 모두 **17개 시나리오·113건 통과**.
+    - 추가된 시나리오: #15 압축 해제 뒤 취소, #16 쓰기 거부 ACL로 만든 `PendingWriteFailed`.
+    - self에 추가된 것: 지원하지 않는 압축 방식, 실제 로딩창 exe의 먼저 종료·준비됨 시간 초과, updater 로그 90일 정리.
+  - 18102는 실행 뒤 원래 22,878,365B로 돌아왔다(`?restore=1`).
+  - 실행 뒤 실제 `UPDATE` 키는 값 0·하위 키 0이다.
+- D의 파서 수정(정확히 4칸)은 S3 5칸 검사로 확인했다.
+- 에이전트 F가 `POST /__mock/file?restore=1`을 추가했다. 처음 바꾸기 직전 파일 하나만 기억한다.
+
+## P47-7. E2E · 마무리 (메인 + 사용자, V3)
+
+**준비(메인)**: `make_installer.ps1 -Dev -Version 1.0.1` → 개발용 1.0.1 설치 파일, `-Dev -Version 1.0.2 -UpdatePackage` → 1.0.2 업데이트 zip.
+가짜 서버 `--port 18080 --file <1.0.2 zip> --start`, 버전 표에 0102. 레지스트리 `UPDATE\RTMS_BASE_URL` = `http://127.0.0.1:18080`.
+설치 전 레지스트리 설정·DB 파일 해시·로그 파일 목록을 기록.
+
+**E2E 장소·방식(사용자 확정 2026-11-02)**: 이 개발 PC에 실제 설치한다. 업데이트 zip = 설치 파일 1개를 담은 zip(PRD §4.1 방식 유지 재확인).
+
+**진행 순서(E2 기준 — E3~E7은 1.0.1 재설치 후 가짜 서버 시나리오만 바꿔 반복)**
+0. 기존 설치본 — 2026-11-02 실측 `KFTCTaxCAP 1.0.1`(exe `1.0.1+306ec15-dirty`, 같은 AppId, 미실행, 작업 스케줄러 등록)이 있고 같은 자리에 덮어쓴다.
+   **백업·원상 복구 안 함**(사용자 2026-11-02 — 아직 테스트 단계). E2E 중 재부팅·로그오프 금지(개발용이 자동 실행됨).
+1. 메인: 가짜 서버 기동 + 1.0.2 zip 등록, `RTMS_BASE_URL` 기록, 설정·DB 상태 기록.
+2. 사용자: `KFTCTaxCAP_Setup_1.0.1_dev.exe` 실행 → UAC → 설치.
+3. 사용자: 트레이의 앱 종료 → 메인이 준 명령으로 `KFTCTaxCAP.exe --update-apply latest` 실행 → UAC(업데이트 버튼(Phase 48) 대신).
+4. 사용자: 손대지 않고 관찰 — 다운로드·검증 → 로딩창 exe(기능용 임시 창) → 앱 종료 → 무인 설치 → 앱 자동 재실행 → ④.
+5. 메인: 파일 버전·가짜 서버 요청 기록·레지스트리·로그·설정/DB 보존 판정.
+6. 끝나면 메인이 `RTMS_BASE_URL` 삭제. 설치본은 마지막 테스트 버전으로 둔다(원래 배포본 재설치 안 함).
+
+| # | 흐름 | 사용자 할 일 | 판정(메인) |
+|---|---|---|---|
+| E1 | 개발용 1.0.1 설치 | 설치 파일 실행·UAC | `{app}` exe 파일 버전 1.0.1 |
+| E2 | `KFTCTaxCAP.exe --update-apply latest` (일반) | 실행·UAC | 로딩창 exe 표시 → 앱 종료 → `{app}` exe·dll 버전 1.0.2(파일 수정 시각 전체) → 새 앱 자동 실행(홈 화면) → 가짜 서버 요청 기록에 ④(`progVerCode` 0102) → `PENDING_VER` 없음 → `update\`·`%TEMP%\KFTCTaxCAP_update\` 정리, `updater_*.log`·앱 로그 단계 줄 |
+| E3 | 1.0.1 재설치 후 `--update-apply latest tray` | 실행·UAC | E2와 같고 새 앱이 트레이로(인자 `--tray`) |
+| E4 | 가짜 서버 `hash-mismatch` | 실행·UAC | 설치 안 함, 앱 계속 실행, 대기 없음 |
+| E5 | 설치 실패(종료 코드 ≠ 0을 내는 가짜 설치 파일 zip) | 실행·UAC | 이전 버전 1.0.1로 재실행, `INSTALL_RESULT` 로그 줄, ④ 요청 없음, 대기 삭제 + ERROR |
+| E6 | ④ `confirm-fail-then-ok` | 실행·UAC | 재전송 WARN 후 복구, 대기 삭제 |
+| E7 | ④ `token-invalid` | 실행·UAC | 즉시 멈춤, 대기 삭제 + ERROR |
+| E8 | 업데이트 뒤 보존 | — | 레지스트리 설정·DB 해시·로그 파일이 E1 전과 같음(로그는 추가만) |
+
+**마무리**: ROADMAP Phase 47 체크·상태, 이 문서 검증 기록, PRD 수정분(§4.3·§4.4·§9 #4 — 2026-11-02 반영), "Phase 47 → 48 인계"(엔진 진입점·진행률·실패 종류 →
+업데이트 창 문구 매핑, 남은 미확정, 알려진 한계). E2E 뒤 개발 PC 원래 설치본 복구 방법 안내 → 사용자 보고 → 확인 후 커밋 → **S4**.
+
+**실행 결과(2026-11-03, V3 — 메인 직접, 사용자는 화면 관찰·UAC 승인)**
+
+준비:
+- `make_installer.ps1 -Dev -Version 1.0.1` → `KFTCTaxCAP_Setup_1.0.1_dev.exe`.
+- `-Dev -Version 1.0.2 -UpdatePackage` → `KFTCTaxCAP_Update_0102.zip`(22,894,890B, SHA-256 `134554c7…`).
+- 가짜 서버 `--port 18080 --file <zip> --versions 0102 --start`. `--versions`는 메인이 이번에 추가한 시작 인자로, 기본 표에서 지정 버전만 남긴다. 기본 표 그대로면 최신이 0104가 되어 받은 1.0.2와 목표가 어긋나기 때문이다.
+- `UPDATE\RTMS_BASE_URL` 기록, 설정 레지스트리 내보내기·DB 해시·로그 목록 기록.
+- 설치는 `/SILENT`(진행률 창만, `skipifsilent`라 설치 후 실행 없음)로 했다. 실행은 `Start-Process -Verb RunAs`, 사용자가 UAC를 승인했다.
+
+| # | 결과 | 근거 |
+|---|---|---|
+| E1 | ✅ | 종료 코드 0. exe 1.0.1(`2d5105e-dirty`), `KFTCTaxCAP.Updater.exe` 설치됨. 설치 로그에 "VC++ 런타임(x86): 설치됨 14.44.35211 >= 번들 — 건너뜁니다" |
+| E2 | ✅ 14초 | 엔진: ①②(최신 0102)③ 22.9MB, 검증 통과, 압축 해제(항목 1), `PENDING_VER=0102`, 핸드오프 준비됨 431ms, 앱 종료(2.1초 정리). 로딩창 exe: 앱 종료 확인 2.3초, 무인 설치 종료 코드 0(4.8초), `INSTALL_RESULT`, 인자 없이 `{app}` 작업 폴더로 재실행, Mutex 250ms. 새 앱 1.0.2: 설치 결과 로그, 버전 일치, 새 토큰 ①④, `000`, 대기 삭제, `update\`·`%TEMP%` 정리. ④ 본문 `pos_uniqure_no=10481456901`(11자리), `prog_ver_code=0102`, `term_no`/`reg_no`/`model_code`/`prog_type_code` 고정값. exe·Updater 제품 버전 1.0.2(그 밖 dll은 내용이 같고 Inno가 원본 수정 시각을 유지함) |
+| E3 | ✅ 12초 | 1.0.1 재설치(실행 중이던 1.0.2는 설치 파일 `taskkill`이 정리). `--update-apply latest tray` → 로딩창 exe가 `--tray`로 재실행, 새 앱 "자동 실행(--tray) — 트레이로 시작", ④ 성공 |
+| E4 | ✅ | `hash-mismatch` → `VerificationFailed`(SHA-256 불일치), 설치 안 함, 1.0.1 계속 실행, 대기·`update` 폴더 없음 |
+| E5 | ✅ | 가짜 설치 파일 zip을 `POST /__mock/file`로 올림(메인 작성 `FailSetup.cs` — `/LOG`에 한글 로그를 쓰고 종료 코드 1). 로딩창 exe: 종료 코드 1 ERROR, `INSTALL_RESULT=0102\|1\|…`, **설치 로그 내용이 updater 로그에 시작·끝 표시와 함께 붙음(CP1 M-1)**, 1.0.1 재실행. 새 앱(1.0.1): 설치 실패 ERROR(updater 로그 안내 포함), 버전 불일치 ERROR, ④ 요청 0건, 대기 삭제, 정리 |
+| E6 | ✅ 61초 | `confirm-fail-then-ok n=1`. 1번째 ④ 응답 없이 끊김(NetworkError) → WARN, **정확히 1분 뒤** 새 토큰 ①④ → `000`, 대기 삭제. 서버 요청 기록: ①②③ / ①④ / ①④ |
+| E7 | ✅ | ③이 도착한 직후 시나리오를 `token-invalid`로 전환(가짜 서버의 `token-invalid`는 `api=`를 무시하고 ②③④ 고정이라서). ④ 401(`respCode` 있음) 1회 → "서버 거절로 멈춤", 대기 삭제, 재전송 없음. 덤: 전환 전 첫 시도에서는 ② 401 → 그 자리에서 종료(③ 요청·설치 없음, 1.0.1 계속) |
+| E8 | ✅ | `HKCU\Software\KFTC_VAN\KFTCTaxCAP` 내보내기가 E1 전과 **완전히 같음**. `integrity_check.db` SHA-256 같음. 로그 파일 44개 중 사라지거나 줄어든 것 0(추가만) |
+
+정리와 마지막 확인:
+- `RTMS_BASE_URL` 삭제(`UPDATE` 값 0), 가짜 서버 종료.
+- 설치본은 마지막 테스트 버전(개발용 1.0.2, 실행 중)으로 둔다(사용자 2026-11-02).
+- 솔루션 빌드 경고 0·오류 0, 배포 빌드(Release, `KftcDistribution=true`) 경고 0·오류 0.
+- 의존 방향 grep: `Protocol/Rtms` → WPF·HTTP·레지스트리·Services 0건, `Services/Update` → WPF·ViewModels·Views 0건, 로딩창 exe → 앱 네임스페이스 0건.
+- 가짜 서버 `--versions` 추가 뒤 하네스 회귀: `--update-test self` 94건, `mock` 17개 시나리오·113건 통과, 실행 뒤 `UPDATE` 값 0·하위 키 0.
+
+미확인:
+- 관리자 권한 exe 인자로 `--update-test`·`--rtms-test` 실행(리플렉션으로만 확인).
+- 백신이 `%TEMP%` 사본을 막는 경우(이 PC의 Defender는 막지 않음).
+- 설치 5분 초과 `TIMEOUT` 실기.
+- Win7·실서버·TLS(Phase 50).
+
+## Phase 47 → 48 인계
+
+**Phase 48이 쓸 공개 API** (`internal`, `KFTCTaxCAP.Services.Update`)
+
+엔진:
+- `UpdateEngine.CreateDefault()`
+- `RunAsync(UpdateTarget.Latest | UpdateTarget.Specific("0102"), relaunchInTray, IProgress<UpdateProgress>?, ct)`
+- `HandedOff`를 받으면 **호출자가 UI 스레드에서 `Application.Current.Shutdown()`**한다. 엔진은 앱을 끄지 않는다. 예시는 `App.StartUpdateApply`.
+- 진행률 단계: `CheckingVersion`·`Downloading`(받은·전체 바이트)·`Verifying`·`Preparing`·`StartingInstall`.
+
+실패 종류 → 업데이트 창 문구(PRD §7), Phase 48에서 확정:
+
+| `UpdateRunResultKind` | 문구(PRD §7 기준) |
+|---|---|
+| `NoKioskId` | 오류창 + 중단 |
+| `NetworkError`·`Timeout` | 오류 + 다시 시도 |
+| `Rejected` | `respMessage` 그대로(`Outcome.RespMessage` — 한 줄·200자로 정리된 값) |
+| `Malformed` | "서버 응답을 해석할 수 없습니다" |
+| `VerificationFailed` | "내려받은 파일이 올바르지 않습니다" |
+| `ExtractFailed`·`PendingWriteFailed`·`HandoffFailed` | PRD §7에 문구 없음 → Phase 48에서 정한다 |
+| `SameVersion`·`NoNewerVersion` | 화면 검증 단계에서 막을 상황(§9 #10) |
+
+②만 따로 부르는 화면용 API는 없다. 업데이트 창은 `RtmsClient`로 ①②를 직접 부르고, 업데이트 버튼에서 엔진을 `Specific(입력 버전)`으로 실행한다. 엔진이 ①을 다시 발급하므로 PRD §3.2의 "업데이트 버튼 때 새로"와 맞는다.
+
+그 밖의 API:
+- 보고기: `UpdateConfirmReporter`. `App.OnStartup`이 인자 없는 기동·`--tray`·`--update-apply`에서 `Start()`, `OnExit`에서 `Stop()`. 엔진과 같은 프로세스에서 겹쳐도 `UpdateCoordination`이 정리·원복을 막는다.
+- 진단 인자: `--update-apply latest|x.y.z [tray]`(E2E 진입점 — 단일 인스턴스 가드를 거침), `--update-test self|mock [포트]`.
+- 패키징: `make_installer.ps1 -Dev [-Version x.y.z] [-UpdatePackage]` → `installer\dev_out\`.
+- 가짜 서버: `--versions 0102[,…]`, `POST /__mock/file`(업로드·`?default=1`·`?restore=1`).
+
+**주의**
+1. 화면에서 서버 메시지를 여러 줄로 보여야 하면 `RespMessage`(정리된 값) 규칙을 다시 정한다(Phase 46 인계 4).
+2. 결제 진행 중 차단(PRD §5)은 엔진에 없다. 창을 열 때와 업데이트 버튼을 누를 때 화면 쪽에서 막는다.
+3. 수동 업데이트의 재실행 모드: 사용자가 화면을 보고 있으므로 `relaunchInTray=false`를 제안한다. Phase 48에서 확정.
+4. 로딩창 exe 창은 기능용 임시 디자인이다(Phase 49 — 앱 로딩창과 같은 디자인, 끊김 없는 전환).
+5. CP1 L-3(로딩창 exe 강제 종료 실패라는 드문 경우)은 기록만 해 두었다. Phase 49에서 다시 판단한다.
+6. 가짜 서버 `token-invalid`는 `api=`를 무시한다(②③④ 고정). ④만 거절하려면 E7처럼 ③ 뒤에 시나리오를 전환한다.
+7. PRD §11 F1(.NET 4.8 자동 설치)은 추후 고려 사항이다.
