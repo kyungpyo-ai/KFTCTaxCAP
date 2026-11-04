@@ -93,6 +93,8 @@ namespace KFTCTaxCAP.RtmsMock
             Tuple.Create("token-text-error", Token, false, "① HTTP 200 text/plain 내부 오류 문장(respCode 없음)"),
             Tuple.Create("token-invalid", AfterToken, false, "②③④ 토큰 오류 JSON(HTTP 401, respCode 가상값 401)"),
             Tuple.Create("version-malformed", Version, false, "② latestProgVerCode = \"1.04\" 모양(점 표기)"),
+            Tuple.Create("version-list-empty", Version, false, "② respCode 000 + 최신은 그대로, updateList = [] (PRD §3.3 내역 일관성)"),
+            Tuple.Create("version-list-missing-latest", Version, false, "② respCode 000 + updateList에서 최신 버전 항목만 뺌 (PRD §3.3 내역 일관성)"),
             Tuple.Create("download-320", Download, false, "③ multipart 320 프로그램 버전 정보 없음"),
             Tuple.Create("size-mismatch", Download, false, "③ fileLength = 실제 크기 + 1"),
             Tuple.Create("hash-mismatch", Download, false, "③ fileProgHash 마지막 글자 변경"),
@@ -253,6 +255,49 @@ namespace KFTCTaxCAP.RtmsMock
                 .GroupBy(e => e.VerCode).Select(g => g.First())
                 .OrderBy(e => e.VerCode, StringComparer.Ordinal).ToList();
             lock (_lock) _versions = list;
+        }
+
+        /// <summary>제어 주소로 버전 표를 처음 바꾸기 직전의 표(<c>?restore=1</c>로 되돌림 — 파일과 같은 방식).</summary>
+        private List<VersionEntry>? _beforeControlVersions;
+
+        /// <summary>제어 주소로 버전 표가 바뀜 — 창이 표를 다시 그린다(창에서 편집할 때는 부르지 않는다).</summary>
+        public event Action? VersionsChanged;
+
+        /// <summary>
+        /// 제어 주소 <c>/__mock/versions?set=0100,0102,…</c>(Phase 48 하네스 <c>--update-ui-test</c> — 하향 0100·"현재만" 표). 기본 표에 있는
+        /// 버전은 기본 문구, 없는 버전은 같은 모양의 생성 문구를 쓴다.
+        /// </summary>
+        public List<VersionEntry> SetVersionsFromControl(IEnumerable<string> codes)
+        {
+            var defaults = DefaultVersions().ToDictionary(v => v.VerCode, StringComparer.Ordinal);
+            var entries = codes.Select(c => defaults.TryGetValue(c, out VersionEntry? d) ? d : Generated(c)).ToList();
+            lock (_lock)
+            {
+                if (_beforeControlVersions == null) _beforeControlVersions = _versions.ToList();
+            }
+            SetVersions(entries);
+            VersionsChanged?.Invoke();
+            return Versions;
+        }
+
+        /// <summary>기억한 원래 표로 되돌리고 기억을 지운다. 기억한 것이 없으면 그대로(restored = false).</summary>
+        public List<VersionEntry> RestoreVersionsBeforeControl(out bool restored)
+        {
+            lock (_lock)
+            {
+                restored = _beforeControlVersions != null;
+                if (_beforeControlVersions != null) _versions = _beforeControlVersions;
+                _beforeControlVersions = null;
+            }
+            VersionsChanged?.Invoke();
+            return Versions;
+        }
+
+        private static VersionEntry Generated(string code)
+        {
+            string n = int.Parse(code, CultureInfo.InvariantCulture).ToString(CultureInfo.InvariantCulture);
+            return new VersionEntry(code, "KFTCTaxCAP " + n + " 버전 개요 TEST (제어 주소 추가)",
+                "- KFTCTaxCAP " + n + " 버전 설명 Test1\r\n- KFTCTaxCAP " + n + " 버전 설명 Test2");
         }
 
         // ---------------- 파일 ----------------

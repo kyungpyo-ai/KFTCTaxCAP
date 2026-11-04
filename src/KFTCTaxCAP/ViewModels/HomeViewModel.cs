@@ -36,12 +36,15 @@ public sealed partial class HomeViewModel : ObservableObject
     /// 실제 창 생성/오픈은 View가 담당한다.</summary>
     public event EventHandler? PaymentScreenRequested;
 
-    /// <summary>아직 동작이 없는 헤더 버튼(로그 전송·최신 버전 업데이트)의 "준비 중" 안내(2026-10-15, 외부 업체
-    /// 테스트 배포 전 — 눌러도 반응이 없어 고장처럼 보였다). 다른 ViewModel과 같은 <see cref="AlertMessage"/> 패턴.</summary>
+    /// <summary>"최신 버전 업데이트" 헤더 버튼(Phase 48, docs/app_update/PRD.md §5.1) — 실제 업데이트 창 생성/오픈과
+    /// 결제 진행 중 안내는 View가 담당한다. 이전의 "준비 중" 안내는 PRD §5.1대로 제거했다.</summary>
+    public event EventHandler? UpdateWindowRequested;
+
+    /// <summary>아직 동작이 없는 헤더 버튼(로그 전송)의 "준비 중" 안내(2026-10-15, 외부 업체 테스트 배포 전 — 눌러도
+    /// 반응이 없어 고장처럼 보였다). 다른 ViewModel과 같은 <see cref="AlertMessage"/> 패턴.</summary>
     public event EventHandler<AlertMessage>? AlertRequested;
 
     internal const string LogSendNotReadyMessage = "준비 중인 기능입니다.\n로그 전송은 다음 버전에서 제공됩니다.";
-    internal const string UpdateNotReadyMessage = "준비 중인 기능입니다.\n업데이트는 다음 버전에서 제공됩니다.";
 
     [RelayCommand]
     private void OpenReaderSetup() => ReaderSetupRequested?.Invoke(this, EventArgs.Empty);
@@ -56,5 +59,5 @@ public sealed partial class HomeViewModel : ObservableObject
     private void SendLog() => AlertRequested?.Invoke(this, new AlertMessage(AlertKind.Info, LogSendNotReadyMessage));
 
     [RelayCommand]
-    private void UpdateVersion() => AlertRequested?.Invoke(this, new AlertMessage(AlertKind.Info, UpdateNotReadyMessage));
+    private void UpdateVersion() => UpdateWindowRequested?.Invoke(this, EventArgs.Empty);
 }

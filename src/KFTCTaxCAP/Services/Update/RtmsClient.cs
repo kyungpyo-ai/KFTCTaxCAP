@@ -111,6 +111,8 @@ internal sealed class RtmsClient
             return RtmsResult<VersionResponse>.Failed(raw.Failure);
 
         RtmsResult<VersionResponse> result = RtmsResponseClassifier.ClassifyVersion(raw.Status, raw.ContentType, raw.Body, raw.Length);
+        result = CheckVersionConsistency(result, currentProgVerCode,
+            () => RtmsResponseClassifier.Preview(raw.Body, raw.Length, raw.ContentType));
         LogOutcome(api, result.Outcome, result.Multipart, raw.Length);
         if (result.Value is VersionResponse version)
         {
@@ -119,6 +121,33 @@ internal sealed class RtmsClient
                 $"유형 '{RtmsLogText.Sanitize(version.ProgTypeName)}', 내역 {version.Updates.Count}건({string.Join(",", version.Updates.Select(u => u.VerCode))})");
         }
         return result;
+    }
+
+    /// <summary>
+    /// ② 내역 일관성(PRD §3.3 "내역 일관성", 2026-11-03 사용자 확정, Phase 48 CP2) — 최신(<c>latestProgVerCode</c>)이 요청한 현재 버전보다 높은데
+    /// <c>updateList</c>가 비었거나(필드 없음 포함 — 파서가 빈 목록으로 만든다) 최신 버전 항목이 없으면 응답 전체를 형식 오류(Malformed)로 바꾼다.
+    /// 서버 등록이 덜 끝났을 가능성이 높아 진행하지 않는다. 최신 ≤ 현재이면 손대지 않는다(최신 = 현재 + 빈 목록은 정상).
+    /// 판정은 이 한 곳 — 업데이트 창·엔진 최신 모드·자동 업데이트가 모두 ②를 이 메서드로 받는다. 파서(<c>RtmsJson</c>)는 현재 버전을 모르므로 여기 둔다.
+    /// 상세에는 최신 코드·현재 코드·내역 버전 목록을 남기고(정리는 <see cref="RtmsOutcome"/> 생성자가 <see cref="RtmsLogText.Sanitize"/>로),
+    /// <c>respCode</c>·<c>respMessage</c>는 로그용으로 그대로 담는다. Malformed라 <see cref="RtmsOutcome.ServerAnswered"/>는 false다.
+    /// </summary>
+    /// <param name="bodyPreview">형식 오류일 때만 부르는 본문 앞부분(가림·자르기는 결과 객체가 한다).</param>
+    internal static RtmsResult<VersionResponse> CheckVersionConsistency(
+        RtmsResult<VersionResponse> result, string currentProgVerCode, Func<string?> bodyPreview)
+    {
+        if (result.Value is not VersionResponse version || !result.Outcome.IsSuccess)
+            return result;
+        if (!RtmsVersion.TryParseCode(currentProgVerCode, out RtmsVersion current) || version.LatestVersion <= current)
+            return result;
+        if (version.Updates.Any(u => u.Version == version.LatestVersion))
+            return result;
+
+        string listed = version.Updates.Count == 0 ? "없음" : string.Join(",", version.Updates.Select(u => u.VerCode));
+        string detail = $"② 내역 불일치 — 최신 {version.LatestVerCode}이 현재 {currentProgVerCode}보다 높은데 updateList에 최신 항목이 없음" +
+                        $"(내역 {version.Updates.Count}건: {listed}) — 서버 등록 미완료로 보고 진행하지 않음(PRD §3.3)";
+        RtmsOutcome outcome = RtmsOutcome.Malformed(detail, bodyPreview(), result.Outcome.HttpStatus, result.Outcome.ContentType,
+            result.Outcome.RespCode, result.Outcome.RespMessage);
+        return new RtmsResult<VersionResponse>(outcome, null, result.Multipart);
     }
 
     /// <summary>

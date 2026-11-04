@@ -124,7 +124,7 @@ namespace KFTCTaxCAP.RtmsMock
                 ForeColor = Color.FromArgb(133, 77, 14),
                 Font = new Font("맑은 고딕", 9.5F, FontStyle.Bold),
                 Padding = new Padding(8, 0, 0, 0),
-                Text = "가짜 서버(테스트 도구) — RTMS ①~④를 흉내 낸다. 127.0.0.1에서만 듣는다. 제어 주소: /__mock/ping · scenario · requests · reset · info · file · expire-tokens",
+                Text = "가짜 서버(테스트 도구) — RTMS ①~④를 흉내 낸다. 127.0.0.1에서만 듣는다. 제어 주소: /__mock/ping · scenario · requests · reset · info · file · versions · expire-tokens",
             };
             root.Controls.Add(banner, 0, 0);
 
@@ -187,6 +187,7 @@ namespace KFTCTaxCAP.RtmsMock
             _server.RunningChanged += () => Ui(UpdateRunningUi);
             _state.ScenarioChanged += () => Ui(ShowScenario);
             _state.FileChanged += () => Ui(ShowFileInfo);
+            _state.VersionsChanged += () => Ui(() => LoadVersionGrid(_state.Versions));
             _state.RequestStarted += r => Ui(() => AddRequest(r));
             _state.RequestCompleted += r => Ui(() => UpdateRequest(r));
             _state.RequestsCleared += () => Ui(() => { _requests.Items.Clear(); _requestItems.Clear(); });

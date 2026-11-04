@@ -1,0 +1,147 @@
+using System;
+using System.ComponentModel;
+using System.Windows;
+using System.Windows.Media;
+using System.Windows.Shapes;
+using System.Windows.Media.Animation;
+using KFTCTaxCAP.ViewModels.Update;
+
+namespace KFTCTaxCAP.Views.Update;
+
+/// <summary>
+/// 업데이트 로딩창(A안, 7차 범위 Phase 48 P48-2, docs/app_update/PRD.md §5.5·§6.4). 표시 값은 전부 <see cref="UpdateProgressViewModel"/>이고,
+/// 이 코드비하인드는 창에 묶인 일만 한다 — 사용자 닫기 막기(취소 없음, D17), 반복 애니메이션(현재 단계 맥박 1.0초·흐르는 막대 1.2초) 시작·정지.
+/// 닫기는 <see cref="CloseFromCode"/>로만 한다(업데이트 실패 시 업데이트 창 쪽이 부른다 — P48-3).
+/// </summary>
+public partial class UpdateProgressWindow : Window
+{
+    private static readonly Duration PulseDuration = new(TimeSpan.FromSeconds(1.0));
+    private static readonly Duration FlowDuration = new(TimeSpan.FromSeconds(1.2));
+
+    /// <summary>흐르는 막대 길이 = 막대 폭의 35%(시안 .bar.flow &gt; i width).</summary>
+    private const double FlowWidthRatio = 0.35;
+
+    private bool _allowClose;
+    private readonly SolidColorBrush _pulseBrush;
+    private readonly ScaleTransform _pulseScale;
+
+    public UpdateProgressWindow(UpdateProgressViewModel viewModel)
+    {
+        ViewModel = viewModel ?? throw new ArgumentNullException(nameof(viewModel));
+        InitializeComponent();
+        _pulseBrush = new SolidColorBrush((Color)FindResource("Blue500Color")) { Opacity = 0 };
+        _pulseScale = new ScaleTransform(0.85, 0.85);
+        DataContext = ViewModel;
+
+        ViewModel.PropertyChanged += ViewModel_PropertyChanged;
+        Loaded += UpdateProgressWindow_Loaded;
+        Closing += UpdateProgressWindow_Closing;
+        Closed += UpdateProgressWindow_Closed;
+        BarTrack.SizeChanged += (_, _) => RestartFlow();
+    }
+
+    public UpdateProgressViewModel ViewModel { get; }
+
+    /// <summary>프로그램이 로딩창을 닫는다(업데이트 실패 — 업데이트 창 복귀). 사용자 닫기(Alt+F4)는 막혀 있다.</summary>
+    public void CloseFromCode()
+    {
+        _allowClose = true;
+        Close();
+    }
+
+    private void UpdateProgressWindow_Loaded(object sender, RoutedEventArgs e)
+    {
+        AttachPulseRings(this);
+        StartPulse();
+        RestartFlow();
+    }
+
+    /// <summary>취소 없음(PRD §5.4-7·D17) — Alt+F4·작업 관리자 창 닫기 요청을 무시한다.</summary>
+    private void UpdateProgressWindow_Closing(object? sender, CancelEventArgs e)
+    {
+        if (!_allowClose)
+            e.Cancel = true;
+    }
+
+    private void UpdateProgressWindow_Closed(object? sender, EventArgs e)
+    {
+        StopPulse();
+        StopFlow();
+        ViewModel.PropertyChanged -= ViewModel_PropertyChanged;
+    }
+
+    private void ViewModel_PropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        if (e.PropertyName == nameof(UpdateProgressViewModel.IsIndeterminate))
+            RestartFlow();
+    }
+
+    /// <summary>단계 표시기 템플릿이 만든 맥박 고리(이름 Pulse)에 공유 브러시·변환을 넣는다(템플릿 안 Freezable은 봉인돼 애니메이션 불가).</summary>
+    private void AttachPulseRings(DependencyObject root)
+    {
+        int count = VisualTreeHelper.GetChildrenCount(root);
+        for (int i = 0; i < count; i++)
+        {
+            DependencyObject child = VisualTreeHelper.GetChild(root, i);
+            if (child is Ellipse ring && ring.Name == "Pulse")
+            {
+                ring.Stroke = _pulseBrush;
+                ring.RenderTransform = _pulseScale;
+            }
+            AttachPulseRings(child);
+        }
+    }
+
+    /// <summary>
+    /// 현재 단계 맥박(시안 @keyframes pulse: 0~45% 안 보임·0.85배 → 70% 불투명 0.45·1배 → 100% 0·1.12배, 1.0초 반복). 고리는 현재 단계에만 보이고
+    /// 모든 고리가 같은 브러시·변환을 공유하므로 애니메이션은 한 벌이다.
+    /// </summary>
+    private void StartPulse()
+    {
+        var opacity = new DoubleAnimationUsingKeyFrames { Duration = PulseDuration, RepeatBehavior = RepeatBehavior.Forever };
+        opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(0)));
+        opacity.KeyFrames.Add(new LinearDoubleKeyFrame(0, KeyTime.FromPercent(0.45)));
+        opacity.KeyFrames.Add(new EasingDoubleKeyFrame(0.45, KeyTime.FromPercent(0.70), new SineEase { EasingMode = EasingMode.EaseInOut }));
+        opacity.KeyFrames.Add(new EasingDoubleKeyFrame(0, KeyTime.FromPercent(1.0), new SineEase { EasingMode = EasingMode.EaseInOut }));
+
+        var scale = new DoubleAnimationUsingKeyFrames { Duration = PulseDuration, RepeatBehavior = RepeatBehavior.Forever };
+        scale.KeyFrames.Add(new LinearDoubleKeyFrame(0.85, KeyTime.FromPercent(0)));
+        scale.KeyFrames.Add(new LinearDoubleKeyFrame(0.85, KeyTime.FromPercent(0.45)));
+        scale.KeyFrames.Add(new EasingDoubleKeyFrame(1.0, KeyTime.FromPercent(0.70), new SineEase { EasingMode = EasingMode.EaseInOut }));
+        scale.KeyFrames.Add(new EasingDoubleKeyFrame(1.12, KeyTime.FromPercent(1.0), new SineEase { EasingMode = EasingMode.EaseInOut }));
+
+        _pulseBrush.BeginAnimation(Brush.OpacityProperty, opacity);
+        _pulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, scale);
+        _pulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, scale);
+    }
+
+    private void StopPulse()
+    {
+        _pulseBrush.BeginAnimation(Brush.OpacityProperty, null);
+        _pulseScale.BeginAnimation(ScaleTransform.ScaleXProperty, null);
+        _pulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
+    }
+
+    /// <summary>흐르는 막대(진행률을 모를 때만) — 막대 폭이 정해지거나 바뀔 때·확정/불확정이 바뀔 때 다시 건다.</summary>
+    private void RestartFlow()
+    {
+        StopFlow();
+        if (!IsLoaded || !ViewModel.IsIndeterminate)
+            return;
+
+        double trackWidth = BarTrack.ActualWidth;
+        if (trackWidth <= 0)
+            return;
+
+        double flowWidth = trackWidth * FlowWidthRatio;
+        FlowFill.Width = flowWidth;
+        var animation = new DoubleAnimation(-flowWidth, trackWidth, FlowDuration)
+        {
+            RepeatBehavior = RepeatBehavior.Forever,
+            EasingFunction = new SineEase { EasingMode = EasingMode.EaseInOut },
+        };
+        FlowShift.BeginAnimation(TranslateTransform.XProperty, animation);
+    }
+
+    private void StopFlow() => FlowShift.BeginAnimation(TranslateTransform.XProperty, null);
+}

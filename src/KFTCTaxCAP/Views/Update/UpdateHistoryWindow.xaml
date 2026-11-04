@@ -1,0 +1,78 @@
+<Window x:Class="KFTCTaxCAP.Views.Update.UpdateHistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:KFTCTaxCAP.ViewModels.Update"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:UpdateHistoryViewModel}"
+        Title="{Binding Title}"
+        Width="{StaticResource UpdateHistoryWindowWidth}"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{StaticResource DialogBgBrush}">
+    <!--
+        전체 내역 창(7차 범위 Phase 48, docs/app_update/PRD.md §5.6 "전체 내역 창", 시안 mockups/update_window_first_screen.html, 2026-11-03 사용자 확정).
+        업데이트 창과 같은 틀(흰 메인 카드 → 머리(목록 아이콘) → 구분선 → 하위 카드 하나 → 가운데 버튼 줄). 새 버전 전부를 상세까지 펼친 카드로
+        보이고 이 하위 카드 안 목록만 스크롤한다(창 높이는 코드비하인드가 작업 영역 안으로). 카드를 누르면 선택 → "Ver x.y.z 선택"(선택 전에는
+        "이 버전 선택", 꺼짐)으로 확정하면 창을 닫고 업데이트 창 입력칸을 채운다. "닫기"는 아무것도 바꾸지 않는다. 동작은 UpdateHistoryViewModel.
+    -->
+    <Border CornerRadius="{StaticResource ReaderMainCardCornerRadius}"
+            Background="{StaticResource CardBgBrush}"
+            Padding="{StaticResource ReaderMainCardPadding}"
+            Margin="{StaticResource UpdateWindowOuterMargin}">
+        <Border.Effect>
+            <DropShadowEffect Color="{StaticResource AlertShadowColor}" Opacity="{StaticResource UpdateWindowShadowOpacity}"
+                              BlurRadius="{StaticResource UpdateWindowShadowBlurRadius}" ShadowDepth="{StaticResource UpdateWindowShadowDepth}"/>
+        </Border.Effect>
+
+        <DockPanel LastChildFill="True">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                <Border Width="{StaticResource ReaderHeaderIconBoxSize}" Height="{StaticResource ReaderHeaderIconBoxSize}"
+                        Background="{StaticResource Blue500Brush}" CornerRadius="{StaticResource ReaderHeaderIconCornerRadius}" VerticalAlignment="Top">
+                    <Viewbox Width="{StaticResource UpdateHeaderGlyphSize}" Height="{StaticResource UpdateHeaderGlyphSize}">
+                        <Canvas Width="24" Height="24">
+                            <Path Data="{StaticResource UpdateListGlyph}" Stroke="{StaticResource CardBgBrush}" StrokeThickness="2.2"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                        </Canvas>
+                    </Viewbox>
+                </Border>
+                <StackPanel Margin="{StaticResource UpdateHeaderTextMargin}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource ReaderHeaderTitleTextStyle}"/>
+                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource ReaderHeaderSubtitleTextStyle}" Margin="{StaticResource UpdateHeaderSubtitleMargin}"/>
+                </StackPanel>
+            </StackPanel>
+
+            <Border DockPanel.Dock="Top" Height="1" Background="{StaticResource FooterDividerBrush}" Margin="{StaticResource UpdateHeaderDividerMargin}"/>
+
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="{StaticResource UpdateFooterMargin}">
+                <Button x:Name="ConfirmButton" Content="{Binding ConfirmText}" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ConfirmCommand}"
+                        MinWidth="{StaticResource ReaderBottomBtnW}" Height="{StaticResource ReaderBottomBtnH}"
+                        FontSize="{StaticResource ReaderBottomBtnFontSize}" Padding="{StaticResource ReaderBottomBtnPadding}"/>
+                <Button x:Name="CloseButton" Content="닫기" Style="{StaticResource ReaderSecondaryButtonStyle}" Command="{Binding CloseCommand}"
+                        Width="{StaticResource ReaderBottomBtnW}" Height="{StaticResource ReaderBottomBtnH}"
+                        FontSize="{StaticResource ReaderBottomBtnFontSize}" Padding="{StaticResource ReaderBottomBtnPadding}"
+                        Margin="{StaticResource ReaderBottomBtnGapMargin}"/>
+            </StackPanel>
+
+            <Border Style="{StaticResource UpdateSubCardStyle}">
+                <ScrollViewer Style="{StaticResource AlertBodyScrollViewerStyle}" MaxHeight="Infinity"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <ItemsControl ItemsSource="{Binding Entries}" Margin="{StaticResource UpdateHistoryContentMargin}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:UpdateEntryViewModel}">
+                                <Button Style="{StaticResource UpdateEntryCardButtonStyle}" Margin="{StaticResource UpdateHistoryCardGapMargin}"
+                                        Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding}"
+                                        Content="{Binding}" ContentTemplate="{StaticResource UpdateEntryCardContentTemplate}"
+                                        AutomationProperties.Name="{Binding VersionText}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+        </DockPanel>
+    </Border>
+</Window>

@@ -167,4 +167,40 @@
     <Color x:Key="AlertScrollThumbHoverColor">#B0B8C1</Color>
     <SolidColorBrush x:Key="AlertScrollThumbHoverBrush" Color="{StaticResource AlertScrollThumbHoverColor}"/>
 
+    <!-- ===================== 업데이트 창·로딩창(7차 범위 Phase 48, docs/app_update/PRD.md §5.5) =====================
+         값은 확정 시안(docs/app_update/mockups/update_ui_mockup.html :root·클래스 색)에서 그대로 옮겼다. 기존 토큰으로
+         대체할 수 있는 색(주색·제목·본문·보조·카드·성공·실패·보조 버튼 등)은 기존 토큰을 쓰고, 시안에만 있던 색만 여기 둔다. -->
+    <!-- 로딩창 단계 표시기 연결선(시안 .step::after) -->
+    <Color x:Key="UpdateTrackLineColor">#E3E8EF</Color>
+    <SolidColorBrush x:Key="UpdateTrackLineBrush" Color="{StaticResource UpdateTrackLineColor}"/>
+    <!-- 로딩창 단계 점 테두리(아직) -->
+    <Color x:Key="UpdateStepDotBorderColor">#D5DCE6</Color>
+    <SolidColorBrush x:Key="UpdateStepDotBorderBrush" Color="{StaticResource UpdateStepDotBorderColor}"/>
+    <!-- 흐린 기호(버전 칩 화살표, 아직 단계 번호) -->
+    <Color x:Key="UpdateMutedGlyphColor">#B0B8C1</Color>
+    <SolidColorBrush x:Key="UpdateMutedGlyphBrush" Color="{StaticResource UpdateMutedGlyphColor}"/>
+    <!-- 내역 카드·이전 버전 행 마우스 올림 테두리 -->
+    <Color x:Key="UpdateItemHoverBorderColor">#C9D9F7</Color>
+    <SolidColorBrush x:Key="UpdateItemHoverBorderBrush" Color="{StaticResource UpdateItemHoverBorderColor}"/>
+    <!-- 선택한 내역 카드·행 바깥 3px 빛(#0064DD 10%) / 입력칸 오류 빛(#F04452 10%) -->
+    <Color x:Key="UpdateSelectedGlowColor">#1A0064DD</Color>
+    <SolidColorBrush x:Key="UpdateSelectedGlowBrush" Color="{StaticResource UpdateSelectedGlowColor}"/>
+    <Color x:Key="UpdateErrorGlowColor">#1AF04452</Color>
+    <SolidColorBrush x:Key="UpdateErrorGlowBrush" Color="{StaticResource UpdateErrorGlowColor}"/>
+    <!-- 스켈레톤(바탕 / 반짝임) -->
+    <Color x:Key="UpdateSkeletonColor">#EEF1F5</Color>
+    <SolidColorBrush x:Key="UpdateSkeletonBrush" Color="{StaticResource UpdateSkeletonColor}"/>
+    <Color x:Key="UpdateSkeletonHighlightColor">#F7F9FB</Color>
+    <!-- 로딩창 진행 막대 바탕 -->
+    <Color x:Key="UpdateProgressTrackColor">#EDF1F6</Color>
+    <SolidColorBrush x:Key="UpdateProgressTrackBrush" Color="{StaticResource UpdateProgressTrackColor}"/>
+    <!-- 입력칸 아래 경고 글자(주황 — AlertWarningFg #F5A623은 흰 바탕 글자로는 옅어 시안의 진한 주황) -->
+    <Color x:Key="UpdateWarningTextColor">#C77700</Color>
+    <SolidColorBrush x:Key="UpdateWarningTextBrush" Color="{StaticResource UpdateWarningTextColor}"/>
+    <!-- 로딩창 카드 테두리(시안 notice-border 변수, 6차 결제 알림창 계열) / 카드 아래 안내 위 구분선 -->
+    <Color x:Key="UpdateNoticeBorderColor">#DCE0E4</Color>
+    <SolidColorBrush x:Key="UpdateNoticeBorderBrush" Color="{StaticResource UpdateNoticeBorderColor}"/>
+    <Color x:Key="UpdateSoftDividerColor">#EEF1F5</Color>
+    <SolidColorBrush x:Key="UpdateSoftDividerBrush" Color="{StaticResource UpdateSoftDividerColor}"/>
+
 </ResourceDictionary>

@@ -228,6 +228,9 @@ public partial class App : Application
         // 무관하게 컴팩트 리소스로 띄운다 — 개발 PC(1080)에서 컴팩트 모드(Malgun Gothic) 알림창을 확인하기 위함.
         if (args.Length > 1 && args[0].ToLowerInvariant() == "--alert-gallery" && args[1].ToLowerInvariant() == "compact")
             isCompact = true;
+        // Phase 48(docs/app_update/development_plan.md P48-2): `--update-gallery compact`도 같은 이유로 컴팩트 리소스를 강제한다.
+        if (args.Length > 1 && args[0].ToLowerInvariant() == "--update-gallery" && args[1].ToLowerInvariant() == "compact")
+            isCompact = true;
 
         var typographySource = isCompact
             ? new Uri("Themes/Typography.Compact.xaml", UriKind.Relative)
@@ -249,6 +252,8 @@ public partial class App : Application
         // Phase 38(docs/alert_dialog/PRD.md §5.1): 알림창 치수·스타일. Colors·Typography·Buttons 키를 참조하므로
         // 반드시 그 뒤에 병합한다.
         Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("Themes/Alert.xaml", UriKind.Relative) });
+        // Phase 48(docs/app_update/PRD.md §5.6): 업데이트 창·전체 내역 창 공용 스타일. Colors·Typography·Layout·Buttons 키를 참조하므로 그 뒤에 병합한다.
+        Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri("Themes/Update.xaml", UriKind.Relative) });
 
         // Phase 12(P12-1): 리더기 설정 화면이 열리기 전에도 레지스트리에 설정된 포트를 앱 기동 시
         // 미리 연다(PRD §2.2.2 "항상 열어둔다"). 열기 실패해도 여기서 모달을 띄우지 않는다 — 이
@@ -510,6 +515,32 @@ public partial class App : Application
                 FileLogger.Info("[update-test] 사용법: --update-test self | --update-test mock [포트(1~65535, 기본 18080)]");
             }
         }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--update-ui-test")
+        {
+            // 개발/회귀 검증용(docs/app_update/development_plan.md P48-5 완료 조건, 최종 산출물 아님): 수동 업데이트 창 ViewModel을 운영 코드
+            // 그대로 검증한다(알림·질문 응답·로딩창·앱 종료 처리기, 진행 중 거래, 키오스크 고유번호만 바꿔 끼움). self(오프라인) / mock [포트]
+            // (가짜 서버 KFTCTaxCAP.RtmsMock 대상 시나리오 14개 + 뒷정리 — 가짜 서버를 먼저 실행해 둬야 한다, 실행 방법은 UpdateUiTestScenarios 주석).
+            // 엔진은 운영 UpdateEngine + 핸드오프 기록만. 실제 UPDATE 레지스트리 값·가맹점 설정·업데이트 폴더는 건드리지 않는다. UI는 홈 화면을 그대로 띄운다.
+            StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
+
+            string updateUiTestMode = args.Length > 1 ? args[1].ToLowerInvariant() : string.Empty;
+            if (updateUiTestMode == "self")
+            {
+                System.Threading.Tasks.Task.Run(UpdateUiTestScenarios.RunSelf);
+            }
+            else if (updateUiTestMode == "mock"
+                     && (args.Length < 3 || (int.TryParse(args[2], System.Globalization.NumberStyles.None,
+                             System.Globalization.CultureInfo.InvariantCulture, out int parsedUpdateUiPort) && parsedUpdateUiPort is > 0 and <= 65535)))
+            {
+                int updateUiMockPort = args.Length >= 3 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 18080;
+                System.Threading.Tasks.Task.Run(() => UpdateUiTestScenarios.RunMock(updateUiMockPort));
+            }
+            else
+            {
+                // 인자 누락·잘못된 모드·잘못된 포트 — 예외 없이 사용법만 로그로 남기고 정상 진행.
+                FileLogger.Info("[update-ui-test] 사용법: --update-ui-test self | --update-ui-test mock [포트(1~65535, 기본 18080)]");
+            }
+        }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--repeat-transactions-test")
         {
             // 개발/회귀 검증용(docs/payment_relay/development_plan.md P21-4 완료 조건, 최종 산출물
@@ -695,6 +726,7 @@ public partial class App : Application
                 "payment" => ViewModels.TrayMenuState.PaymentInProgress,
                 "reader" => ViewModels.TrayMenuState.ReaderSetupOpen,
                 "shop" => ViewModels.TrayMenuState.ShopSetupOpen,
+                "update" => ViewModels.TrayMenuState.UpdateOpen,
                 _ => ViewModels.TrayMenuState.Idle,
             };
             ShutdownMode = ShutdownMode.OnLastWindowClose;
@@ -712,6 +744,14 @@ public partial class App : Application
             // 원본 캡처와 같은 문구, 조합 선택(5종 × 본문 길이 × 버튼 구성), PRD §4.2 실제 문구 14행,
             // 특수 경우(백그라운드 스레드·owner 없음·owner 최소화·닫힌 owner)를 띄우고 반환 결과를 화면에 표시한다.
             StartupUri = new Uri("Views/Dialogs/AlertGalleryWindow.xaml", UriKind.Relative);
+        }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--update-gallery")
+        {
+            // 개발/검증용(docs/app_update/development_plan.md P48-2·P48-4 실화면 확정, 최종 산출물 아님): 업데이트 창 4상태 + 로딩창
+            // 4단계를 가짜 데이터로 한꺼번에 띄운다(서버 호출 없음). `compact`면 화면 높이와 무관하게 컴팩트 리소스(위 isCompact).
+            // 배포본은 진단 인자를 버리므로 여기 오지 않는다. 창을 모두 닫으면 끝난다.
+            ShutdownMode = ShutdownMode.OnLastWindowClose;
+            Dispatcher.BeginInvoke(new Action(Views.Update.UpdateGallery.ShowAll));
         }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--alert-dialog-test")
         {

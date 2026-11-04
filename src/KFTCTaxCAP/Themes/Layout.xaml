@@ -324,4 +324,138 @@
     <sys:Double x:Key="PaymentTabFontSize">13</sys:Double>
     <Thickness x:Key="PaymentTabPadding">16,8</Thickness>
 
+    <!--
+        ===================== 업데이트 창 · 로딩창 (7차 범위 Phase 48, docs/app_update/PRD.md §5.5·§5.6) =====================
+        일반 값은 확정 시안(docs/app_update/mockups/update_ui_mockup.html) CSS 수치 그대로, 컴팩트 값은 리더기 설정 화면과 같은
+        원칙(폭·글자 약 0.85~0.9배, 여백 약 0.67~0.8배)으로 근사했다. 실화면(P48-4)에서 확정해 PRD §5.6 표에 기록한다.
+        Layout.xaml과 Layout.Compact.xaml은 같은 키 셋을 갖는다.
+    -->
+    <!-- 업데이트 창 — 폭(높이는 SizeToContent + 작업 영역 안, 넘치면 내역만 스크롤) -->
+    <sys:Double x:Key="UpdateWindowWidth">640</sys:Double>
+    <sys:Double x:Key="UpdateWindowWorkAreaMargin">24</sys:Double>
+    <!-- 버전 요약 칩 -->
+    <sys:Double x:Key="UpdateChipLabelFontSize">12</sys:Double>
+    <sys:Double x:Key="UpdateChipVersionFontSize">20</sys:Double>
+    <Thickness x:Key="UpdateChipArrowMargin">14,14,14,0</Thickness>
+    <sys:Double x:Key="UpdateBadgeFontSize">11</sys:Double>
+    <Thickness x:Key="UpdateBadgePadding">7,2,7,2</Thickness>
+    <sys:Double x:Key="UpdateCountFontSize">12.5</sys:Double>
+    <Thickness x:Key="UpdateCountPadding">10,6,10,6</Thickness>
+    <!-- 섹션 제목 줄(파란 막대·제목은 Reader* 재사용) -->
+    <sys:Double x:Key="UpdateSectionNoteFontSize">12.5</sys:Double>
+    <!-- 내역 카드 -->
+    <CornerRadius x:Key="UpdateItemCornerRadius">12</CornerRadius>
+    <CornerRadius x:Key="UpdateItemGlowCornerRadius">15</CornerRadius>
+    <Thickness x:Key="UpdateItemPadding">16,12,16,12</Thickness>
+    <sys:Double x:Key="UpdateItemVersionFontSize">15</sys:Double>
+    <sys:Double x:Key="UpdateItemSummaryFontSize">14</sys:Double>
+    <Thickness x:Key="UpdateItemSummaryMargin">0,4,0,0</Thickness>
+    <sys:Double x:Key="UpdateItemDetailFontSize">13</sys:Double>
+    <sys:Double x:Key="UpdateItemDetailLineHeight">21</sys:Double>
+    <Thickness x:Key="UpdateItemDetailMargin">0,6,0,0</Thickness>
+    <sys:Double x:Key="UpdateItemBulletSize">4</sys:Double>
+    <Thickness x:Key="UpdateItemBulletMargin">4,9,8,0</Thickness>
+    <!-- 스켈레톤(불러오는 중) 막대 -->
+    <sys:Double x:Key="UpdateSkeletonShortWidth">90</sys:Double>
+    <sys:Double x:Key="UpdateSkeletonMidWidth">200</sys:Double>
+    <sys:Double x:Key="UpdateSkeletonLongWidth">260</sys:Double>
+    <sys:Double x:Key="UpdateSkeletonVersionHeight">14</sys:Double>
+    <sys:Double x:Key="UpdateSkeletonLineHeight">13</sys:Double>
+    <sys:Double x:Key="UpdateSkeletonSmallHeight">11</sys:Double>
+    <Thickness x:Key="UpdateSkeletonGapMargin">0,9,0,0</Thickness>
+    <sys:Double x:Key="UpdateSkeletonChipWidth">110</sys:Double>
+    <sys:Double x:Key="UpdateSkeletonChipHeight">24</sys:Double>
+    <CornerRadius x:Key="UpdateSkeletonCornerRadius">6</CornerRadius>
+    <!-- 버전 입력칸 -->
+    <sys:Double x:Key="UpdateInputWidth">180</sys:Double>
+    <sys:Double x:Key="UpdateInputHeight">44</sys:Double>
+    <sys:Double x:Key="UpdateInputFontSize">15.33</sys:Double>
+    <CornerRadius x:Key="UpdateInputGlowCornerRadius">9</CornerRadius>
+    <Thickness x:Key="UpdateFieldGapMargin">10,0,0,0</Thickness>
+    <sys:Double x:Key="UpdateLinkFontSize">13</sys:Double>
+    <sys:Double x:Key="UpdateHintFontSize">12.5</sys:Double>
+    <sys:Double x:Key="UpdateMessageFontSize">12.5</sys:Double>
+    <sys:Double x:Key="UpdateMessageMinHeight">18</sys:Double>
+    <Thickness x:Key="UpdateMessageMargin">0,7,0,0</Thickness>
+    <sys:Double x:Key="UpdateMessageIconSize">13</sys:Double>
+    <!-- 상태 블록(최신·오류) -->
+    <Thickness x:Key="UpdateStateBlockPadding">0,10,0,6</Thickness>
+    <sys:Double x:Key="UpdateStateCircleSize">52</sys:Double>
+    <sys:Double x:Key="UpdateStateGlyphSize">26</sys:Double>
+    <sys:Double x:Key="UpdateStateTitleFontSize">16</sys:Double>
+    <Thickness x:Key="UpdateStateTitleMargin">0,12,0,6</Thickness>
+    <sys:Double x:Key="UpdateStateBodyFontSize">13</sys:Double>
+    <sys:Double x:Key="UpdateStateBodyLineHeight">21</sys:Double>
+    <sys:Double x:Key="UpdateCodeFontSize">12</sys:Double>
+    <Thickness x:Key="UpdateCodePadding">5,1,5,1</Thickness>
+    <!-- 아래 버튼 줄(닫기 · 업데이트/다시 시도) -->
+    <Thickness x:Key="UpdateFooterMargin">0,14,0,0</Thickness>
+    <!-- 로딩창(A안 — 5·6차 카드 창, 그림자 여백·그림자 값은 Alert* 재사용) -->
+    <sys:Double x:Key="UpdateProgressCardWidth">460</sys:Double>
+    <CornerRadius x:Key="UpdateProgressCardCornerRadius">16</CornerRadius>
+    <Thickness x:Key="UpdateProgressCardPadding">32,30,32,28</Thickness>
+    <sys:Double x:Key="UpdateProgressLogoBoxSize">36</sys:Double>
+    <CornerRadius x:Key="UpdateProgressLogoCornerRadius">10</CornerRadius>
+    <sys:Double x:Key="UpdateProgressLogoGlyphSize">20</sys:Double>
+    <sys:Double x:Key="UpdateProgressLogoFontSize">13</sys:Double>
+    <Thickness x:Key="UpdateProgressLogoMargin">0,0,0,18</Thickness>
+    <sys:Double x:Key="UpdateProgressTitleFontSize">20</sys:Double>
+    <sys:Double x:Key="UpdateProgressSubtitleFontSize">13.5</sys:Double>
+    <Thickness x:Key="UpdateProgressSubtitleMargin">0,6,0,0</Thickness>
+    <Thickness x:Key="UpdateStepsMargin">0,26,0,22</Thickness>
+    <sys:Double x:Key="UpdateStepDotSize">28</sys:Double>
+    <GridLength x:Key="UpdateStepDotSlotGridLength">34</GridLength>
+    <Thickness x:Key="UpdateStepPulseMargin">-7</Thickness>
+    <sys:Double x:Key="UpdateStepDotFontSize">12</sys:Double>
+    <sys:Double x:Key="UpdateStepCheckSize">13</sys:Double>
+    <Thickness x:Key="UpdateStepLineMargin">0,13,0,0</Thickness>
+    <sys:Double x:Key="UpdateStepLabelFontSize">12.5</sys:Double>
+    <Thickness x:Key="UpdateStepLabelMargin">0,8,0,0</Thickness>
+    <sys:Double x:Key="UpdateBarHeight">8</sys:Double>
+    <CornerRadius x:Key="UpdateBarCornerRadius">4</CornerRadius>
+    <sys:Double x:Key="UpdateBarInfoFontSize">12.5</sys:Double>
+    <Thickness x:Key="UpdateBarInfoMargin">0,9,0,0</Thickness>
+    <sys:Double x:Key="UpdateProgressFooterFontSize">12</sys:Double>
+    <Thickness x:Key="UpdateProgressFooterMargin">0,18,0,0</Thickness>
+    <Thickness x:Key="UpdateProgressFooterPadding">0,14,0,0</Thickness>
+    <sys:Double x:Key="UpdateProgressFooterIconSize">13</sys:Double>
+
+    <!-- 업데이트 창 틀(머리·구분선·그림자 — ShopSetupWindow와 같은 값을 키로) -->
+    <Thickness x:Key="UpdateWindowOuterMargin">16</Thickness>
+    <sys:Double x:Key="UpdateWindowShadowOpacity">0.12</sys:Double>
+    <sys:Double x:Key="UpdateWindowShadowBlurRadius">24</sys:Double>
+    <sys:Double x:Key="UpdateWindowShadowDepth">4</sys:Double>
+    <sys:Double x:Key="UpdateHeaderGlyphSize">26</sys:Double>
+    <Thickness x:Key="UpdateHeaderTextMargin">14,0,0,0</Thickness>
+    <Thickness x:Key="UpdateHeaderSubtitleMargin">0,4,0,0</Thickness>
+    <Thickness x:Key="UpdateHeaderDividerMargin">0,14,0,14</Thickness>
+    <Thickness x:Key="UpdateSectionTitleMargin">8,0,0,0</Thickness>
+    <Thickness x:Key="UpdateBadgeMargin">8,0,0,0</Thickness>
+    <Thickness x:Key="UpdateChipValueMargin">0,2,0,0</Thickness>
+    <Thickness x:Key="UpdateMessageIconMargin">0,0,5,0</Thickness>
+
+    <CornerRadius x:Key="UpdatePillCornerRadius">9</CornerRadius>
+    <CornerRadius x:Key="UpdateCountCornerRadius">8</CornerRadius>
+    <CornerRadius x:Key="UpdateCodeCornerRadius">4</CornerRadius>
+
+    <!-- 업데이트 창 A안·전체 내역 창(2026-11-03 사용자 확정, 시안 mockups/update_window_first_screen.html) -->
+    <Thickness x:Key="UpdateSubCardGapMargin">0,12,0,0</Thickness>
+    <Thickness x:Key="UpdateSectionHeaderMargin">0,0,0,10</Thickness>
+    <Thickness x:Key="UpdateSectionDividerMargin">0,0,0,10</Thickness>
+    <Thickness x:Key="UpdateCardBorderThickness">1</Thickness>
+    <Thickness x:Key="UpdateCardSelectedBorderThickness">1.5</Thickness>
+    <Thickness x:Key="UpdateOlderLabelMargin">2,10,2,6</Thickness>
+    <sys:Double x:Key="UpdateOlderLabelFontSize">12</sys:Double>
+    <CornerRadius x:Key="UpdateOlderRowCornerRadius">10</CornerRadius>
+    <CornerRadius x:Key="UpdateOlderRowGlowCornerRadius">13</CornerRadius>
+    <Thickness x:Key="UpdateOlderRowPadding">14,9,14,9</Thickness>
+    <Thickness x:Key="UpdateOlderRowGapMargin">0,0,0,6</Thickness>
+    <sys:Double x:Key="UpdateOlderRowFontSize">13</sys:Double>
+    <Thickness x:Key="UpdateOlderSummaryMargin">10,0,10,0</Thickness>
+    <sys:Double x:Key="UpdateOlderChevronFontSize">12</sys:Double>
+    <Thickness x:Key="UpdateMoreLineMargin">2,4,2,0</Thickness>
+    <Thickness x:Key="UpdateHistoryContentMargin">3,3,3,3</Thickness>
+    <sys:Double x:Key="UpdateHistoryWindowWidth">560</sys:Double>
+    <Thickness x:Key="UpdateHistoryCardGapMargin">0,0,0,8</Thickness>
+
 </ResourceDictionary>

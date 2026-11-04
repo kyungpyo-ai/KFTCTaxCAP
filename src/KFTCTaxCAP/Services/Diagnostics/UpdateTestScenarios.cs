@@ -444,6 +444,7 @@ internal static class UpdateTestScenarios
             Run("#13 키오스크 고유번호 빈 값", () => Mock13NoKiosk(ctx));
             Run("#15 압축 해제 뒤 취소", () => Mock15CancelAfterExtract(ctx));
             Run("#16 대기 기록 실패", () => Mock16PendingWriteFailed(ctx));
+            Run("#17 ② 내역 불일치", () => Mock17ListInconsistent(ctx));
         }
         finally
         {
@@ -703,6 +704,25 @@ internal static class UpdateTestScenarios
         PendingRecord p = ctx.Store.ReadPending();
         Expect(n, "이전 대기 원복", res.Kind == UpdateRunResultKind.HandoffFailed && p.VerCode == "0102" && p.RawAt == "20261001090000",
             "PENDING_VER=0102, PENDING_AT=20261001090000(기록 전 값)", p.ToString(), "계약 C1(CP1 L-4 — 기록 전 값으로 원복)");
+    }
+
+    /// <summary>
+    /// #17 — PRD §3.3 "내역 일관성"(2026-11-03 사용자 확정, Phase 48 CP2 L-3): 최신 &gt; 현재인데 <c>updateList</c>가 비었거나 최신 항목이 없으면 ② 전체가
+    /// 형식 오류 → 엔진 최신 모드는 ②에서 Malformed로 끝나고 ③ 요청 0건, 남는 것 없음.
+    /// </summary>
+    private static void Mock17ListInconsistent(MockContext ctx)
+    {
+        const string n = "#17 ② 내역 불일치";
+        foreach (string scenario in new[] { "version-list-empty", "version-list-missing-latest" })
+        {
+            Prepare(scenario);
+            UpdateRunResult res = ctx.Engine(ctx.RecordHandoff()).RunAsync(UpdateTarget.Latest, false, null, CancellationToken.None).GetAwaiter().GetResult();
+            Expect(n, $"{scenario} 결과", res.Kind == UpdateRunResultKind.Malformed && res.FailedApi == "②" && res.Outcome is { IsSuccess: false },
+                "Malformed ②", res.ToString(), "§3.3(내역 일관성 → 응답 형식 오류)·§3.1.1");
+            List<RecordedRequest> reqs = GetRequests();
+            Expect(n, $"{scenario} ③ 요청 0건", ApiSeq(reqs) == "token,version", "token,version(③ 없음)", ApiSeq(reqs), "§3.3(진행하지 않음)");
+            ExpectNothingLeft(n, scenario, ctx, res, "§3.3(진행하지 않음)");
+        }
     }
 
     /// <summary>#8 — 같은 버전 목표 → 실패, 다운로드 요청 0건(C5). 최신 = 현재면 NoNewerVersion(§3.3 최신 판정).</summary>

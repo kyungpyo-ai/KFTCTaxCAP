@@ -189,7 +189,12 @@ namespace KFTCTaxCAP.RtmsMock
                 latest = DottedVersion(latest);
 
             // "현재 버전 이후" 업데이트 내역 — 요청 버전보다 높은 것만, 오름차순(샘플 (1): 0101 조회 → 0102·0103·0104).
+            // version-list-empty / version-list-missing-latest(Phase 48 CP2 L-3, PRD §3.3 "내역 일관성"): 서버 등록이 덜 끝난 응답 재현 —
+            // 최신 코드는 그대로 두고 목록을 비우거나 최신 항목만 뺀다(respCode 000).
+            bool listEmpty = sc.Is("version-list-empty", MockConstants.ApiVersion);
+            bool missingLatest = sc.Is("version-list-missing-latest", MockConstants.ApiVersion);
             var list = versions.Where(v => string.CompareOrdinal(v.VerCode, current) > 0)
+                .Where(v => !listEmpty && !(missingLatest && v.VerCode == latest))
                 .Select(v => new JsonObj()
                     .S("progVerCode", v.VerCode)
                     .S("progSummary", v.Summary)
@@ -204,7 +209,8 @@ namespace KFTCTaxCAP.RtmsMock
                 .S("progTypeName", MockConstants.ProgTypeName)
                 .Raw("updateList", Json.Array(list))
                 .ToString();
-            return SendJson(ex, 200, json, "respCode=000 latest=" + latest + " 목록 " + list.Count + "건");
+            return SendJson(ex, 200, json, "respCode=000 latest=" + latest + " 목록 " + list.Count + "건" +
+                (listEmpty ? " (version-list-empty)" : missingLatest ? " (version-list-missing-latest)" : ""));
         }
 
         /// <summary>③ POST /tmstransfer/program/download — JSON 본문 {model_code, prog_type_code, prog_ver_code}</summary>
@@ -423,6 +429,35 @@ namespace KFTCTaxCAP.RtmsMock
                 case "/__mock/info":
                     ex.SendText(200, MockConstants.ContentTypeJson, InfoJson());
                     return;
+
+                case "/__mock/versions":
+                {
+                    // Phase 48 하네스(--update-ui-test)용: ?set=0100,0102,…(쉼표, 4자리 숫자 — 기본 표에 없는 버전은 생성 문구) /
+                    // ?restore=1(제어 주소로 처음 바꾸기 전 표로) / 인자 없음(지금 표). 응답은 지금 표 JSON.
+                    var q = req.QueryParams();
+                    List<VersionEntry> now;
+                    if (q.TryGetValue("restore", out string? rs) && rs == "1")
+                    {
+                        now = _state.RestoreVersionsBeforeControl(out bool restored);
+                        _log("제어 주소: 버전 표 " + (restored ? "원래 표로 되돌림" : "되돌릴 것 없음(그대로)"));
+                    }
+                    else if (q.TryGetValue("set", out string? set))
+                    {
+                        var codes = (set ?? "").Split(',').Select(s => s.Trim()).Where(s => s.Length > 0).ToList();
+                        string? bad = codes.FirstOrDefault(c => !VersionEntry.IsValidCode(c));
+                        if (codes.Count == 0 || bad != null) { CtlError(ex, "set 형식 오류(4자리 숫자, 쉼표 구분): " + set); return; }
+                        now = _state.SetVersionsFromControl(codes);
+                        _log("제어 주소: 버전 표 " + string.Join(", ", now.Select(v => v.VerCode)));
+                    }
+                    else
+                    {
+                        now = _state.Versions;
+                    }
+                    ex.SendText(200, MockConstants.ContentTypeJson, new JsonObj().B("ok", true)
+                        .Raw("versions", Json.Array(now.Select(v => Json.Quote(v.VerCode))))
+                        .S("latestProgVerCode", now.Count > 0 ? now[now.Count - 1].VerCode : null).ToString());
+                    return;
+                }
 
                 case "/__mock/file":
                 {

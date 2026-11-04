@@ -3,9 +3,12 @@ using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
 using System.Windows.Threading;
+using KFTCTaxCAP.Services.Diagnostics;
 using KFTCTaxCAP.ViewModels;
 using KFTCTaxCAP.ViewModels.Alerts;
+using KFTCTaxCAP.ViewModels.Update;
 using KFTCTaxCAP.Views.Dialogs;
+using KFTCTaxCAP.Views.Update;
 
 namespace KFTCTaxCAP.Views;
 
@@ -54,6 +57,7 @@ public partial class HomeWindow : Window
         ViewModel.ReaderSetupRequested += OnReaderSetupRequested;
         ViewModel.ShopSetupRequested += OnShopSetupRequested;
         ViewModel.PaymentScreenRequested += OnPaymentScreenRequested;
+        ViewModel.UpdateWindowRequested += OnUpdateWindowRequested;
         ViewModel.AlertRequested += (_, m) => AlertDialog.Show(this, m.Text, "KFTCTaxCAP", m.Kind);
         SourceInitialized += HomeWindow_SourceInitialized;
 
@@ -178,6 +182,47 @@ public partial class HomeWindow : Window
         }
 
         ShowSetupDialog(new ShopSetupWindow { Owner = this });
+    }
+
+    /// <summary>
+    /// "최신 버전 업데이트" 헤더 버튼(Phase 48, docs/app_update/PRD.md §5.1·development_plan.md P48-3). 카드와 같은 이유로 한 프레임 뒤에 연다.
+    /// </summary>
+    private void OnUpdateWindowRequested(object? sender, EventArgs e) =>
+        Dispatcher.BeginInvoke(DispatcherPriority.Input, new Action(OpenUpdateWindow));
+
+    /// <summary>
+    /// 업데이트 창(모달). 설정창들과 달리 결제 진행 중이면 조용히 무시하지 않고 Warning 안내를 띄운다(PRD §5.1 사용자 확정).
+    /// 설정창과 같은 <see cref="ShowSetupDialog"/> 경로라 트레이 메뉴 종료 처리·중복 오픈 방지를 함께 탄다. 결제 게이트 등록은 창 자신이 한다
+    /// (<see cref="UpdateWindow"/> Loaded/Closed, D12).
+    /// </summary>
+    private void OpenUpdateWindow()
+    {
+        if (_openSetupDialog != null)
+        {
+            BringToFront(_openSetupDialog);
+            return;
+        }
+
+        if (App.PaymentQueue?.IsProcessing == true)
+        {
+            AlertDialog.Show(this, UpdateMessages.PaymentInProgressMessage, "KFTCTaxCAP", AlertKind.Warning);
+            return;
+        }
+
+        UpdateWindowViewModel viewModel;
+        try
+        {
+            viewModel = UpdateWindowViewModel.CreateDefault(() => App.PaymentQueue?.IsProcessing == true);
+        }
+        catch (InvalidOperationException ex)
+        {
+            // CP1 L-1 — 앱 버전을 RTMS 4자리로 바꿀 수 없으면(PRD §2 제약 밖의 빌드) 앱을 죽이지 않고 준비 실패 공통 문구로 알린다(D10).
+            FileLogger.Error(LogCategory.Update, $"[업데이트 창] 열기 실패 — {ex.Message}");
+            AlertDialog.Show(this, UpdateMessages.PrepareFailedMessage, "KFTCTaxCAP", AlertKind.Error);
+            return;
+        }
+
+        ShowSetupDialog(new UpdateWindow(viewModel) { Owner = this });
     }
 
     /// <summary>설정창을 모달로 열고, 열려 있는 동안 <see cref="_openSetupDialog"/>에 기록한다. 이미 하나가 열려
@@ -343,6 +388,11 @@ public partial class HomeWindow : Window
         if (_exitConfirmOpen)
             return;
 
+        // Phase 48(P48-3) — 업데이트 진행 중(로딩창 표시 중)에는 종료 확인을 띄우지 않고 무시한다. 곧 업데이트가 앱을 끝내거나,
+        // 실패하면 업데이트 창으로 돌아온다.
+        if (_openSetupDialog is UpdateWindow { ViewModel.IsUpdating: true })
+            return;
+
         var setupDialog = _openSetupDialog;
         Window owner = this;
         if (setupDialog != null)
@@ -373,6 +423,9 @@ public partial class HomeWindow : Window
                 break;
             case ShopSetupWindow shop:
                 shop.CloseDiscardingChanges();
+                break;
+            case UpdateWindow update:
+                update.Close();
                 break;
         }
 
@@ -485,6 +538,7 @@ public partial class HomeWindow : Window
         {
             ReaderSetupWindow => TrayMenuState.ReaderSetupOpen,
             ShopSetupWindow => TrayMenuState.ShopSetupOpen,
+            UpdateWindow => TrayMenuState.UpdateOpen,
             _ when App.PaymentQueue?.IsProcessing == true => TrayMenuState.PaymentInProgress,
             _ => TrayMenuState.Idle,
         };

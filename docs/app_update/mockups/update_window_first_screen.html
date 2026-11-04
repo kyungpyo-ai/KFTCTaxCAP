@@ -1,0 +1,397 @@
+<!doctype html>
+<html lang="ko">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>업데이트 창 첫 화면 시안</title>
+<!--
+  Phase 48 P48-4 — 업데이트 창 첫 화면(새 버전 상태) 내역 배치 시안 A/B. docs/app_update/PRD.md §5.2·§5.5·§5.6.
+  창 틀은 가맹점 설정 창(ShopSetupWindow)과 같은 구조로 맞췄다: 제목 표시줄 → 흰 메인 카드 → 머리(아이콘 상자 46 + 제목 + 부제) →
+  구분선 → 섹션마다 옅은 회색 하위 카드(파란 막대 4×14 + 섹션 제목) → 가운데 정렬 버튼 줄(파란 주 버튼 + 흰 테두리 보조 버튼).
+  색·글꼴은 Themes/*.xaml 토큰 그대로. 글꼴은 저장소의 Pretendard를 상대 경로로 읽는다.
+-->
+<style>
+@font-face { font-family: "Pretendard"; src: url("../../../src/KFTCTaxCAP/Assets/Fonts/Pretendard-Regular.ttf"); font-weight: 400; }
+@font-face { font-family: "Pretendard"; src: url("../../../src/KFTCTaxCAP/Assets/Fonts/Pretendard-Medium.ttf"); font-weight: 500; }
+@font-face { font-family: "Pretendard"; src: url("../../../src/KFTCTaxCAP/Assets/Fonts/Pretendard-Bold.ttf"); font-weight: 700; }
+:root {
+  --blue500: #0064DD; --blue-soft: #EBF4FF;
+  --title: #191F28; --card-title: #333D4B; --body: #4E5968; --sub: #8B95A1;
+  --card-bg: #FFFFFF; --card-border: #E8ECF2; --sub-card: #FAFBFD; --win-bg: #F2F4F7;
+  --divider: #DCE2EA; --ok: #31AC64; --ok-bg: #E6F8EE; --warn: #C77700;
+  --font: "Pretendard", "Malgun Gothic", sans-serif;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: #E9EDF2; font-family: var(--font); color: var(--card-title); }
+header.page { padding: 26px 32px 6px; }
+header.page h1 { font-size: 20px; margin: 0 0 8px; color: var(--title); }
+header.page p { margin: 0 0 4px; font-size: 14px; color: var(--body); line-height: 1.6; }
+.row { display: flex; gap: 28px; flex-wrap: wrap; padding: 16px 32px 40px; align-items: flex-start; }
+.cap { font-size: 14px; font-weight: 700; margin: 0 0 4px; color: var(--title); }
+.capnote { font-size: 13px; color: var(--body); margin: 0 0 10px; max-width: 640px; line-height: 1.55; }
+.pick { display: inline-block; background: var(--blue500); color: #fff; font-size: 12px; padding: 2px 8px; border-radius: 6px; margin-right: 6px; }
+.pick.b { background: #6B7684; }
+
+/* 창 */
+.win { width: 640px; background: var(--win-bg); border: 1px solid #C9CFD6; border-radius: 8px; box-shadow: 0 8px 28px rgba(0,0,0,.16); overflow: hidden; }
+.tbar { height: 32px; display: flex; align-items: center; justify-content: space-between; padding: 0 12px; font-size: 12px; background: #fff; border-bottom: 1px solid #EEF0F3; }
+.tbar .ico { display: inline-block; width: 14px; height: 14px; border-radius: 50%; background: #2E8BEA; vertical-align: -2px; margin-right: 8px; }
+.wbody { padding: 14px 14px 16px; }
+.main { background: var(--card-bg); border-radius: 16px; padding: 20px 28px 20px; }
+.head { display: flex; align-items: center; gap: 14px; }
+.head .box { width: 46px; height: 46px; border-radius: 12px; background: var(--blue500); display: flex; align-items: center; justify-content: center; }
+.head h3 { margin: 0; font-size: 19px; color: var(--title); }
+.head .st { font-size: 13px; color: var(--sub); margin-top: 3px; }
+.divider { height: 1px; background: var(--divider); margin: 14px 0 14px; }
+
+/* 하위 카드(가맹점 설정 섹션과 같은 모양) */
+.subcard { background: var(--sub-card); border: 1px solid #EEF1F5; border-radius: 16px; padding: 12px 18px 14px; margin-bottom: 10px; }
+.sec { display: flex; align-items: center; gap: 8px; font-weight: 700; font-size: 15px; color: var(--title); padding-bottom: 10px; border-bottom: 1px solid #E9EDF2; margin-bottom: 12px; }
+.sec i { width: 4px; height: 14px; background: var(--blue500); border-radius: 2px; display: inline-block; }
+.sec em { margin-left: auto; font-style: normal; font-weight: 500; font-size: 12px; color: var(--sub); }
+
+/* 버전 칩 */
+.vchip { display: flex; align-items: center; gap: 14px; }
+.vchip .v small { display: block; font-size: 12px; color: var(--sub); margin-bottom: 2px; }
+.vchip .v b { font-size: 20px; color: var(--card-title); }
+.vchip .v.new b { color: var(--blue500); }
+.vchip .arrow { color: var(--sub); font-size: 18px; margin-top: 14px; }
+.badge { display: inline-block; font-size: 11px; font-weight: 700; padding: 2px 7px; border-radius: 6px; margin-left: 8px; vertical-align: 3px; }
+.badge.blue { background: var(--blue-soft); color: var(--blue500); }
+.badge.ok { background: var(--ok-bg); color: var(--ok); }
+.vchip .count { margin-left: auto; font-size: 12px; color: var(--body); background: #EEF1F5; padding: 5px 10px; border-radius: 8px; margin-top: 14px; }
+
+/* 최신 카드 */
+.latest { background: #fff; border: 1.5px solid var(--blue500); border-radius: 12px; padding: 12px 16px; box-shadow: 0 0 0 3px rgba(0,100,221,.08); cursor: pointer; }
+.latest .top { font-weight: 700; font-size: 15px; color: var(--title); }
+.latest .sum { font-weight: 700; font-size: 14px; color: var(--card-title); margin-top: 4px; }
+.latest ul, .old ul { margin: 6px 0 0; padding-left: 18px; font-size: 13px; color: var(--body); line-height: 1.65; }
+
+/* 이전 버전 한 줄 행(A) */
+.olds { margin-top: 8px; }
+.oldlabel { font-size: 12px; color: var(--sub); margin: 10px 2px 6px; }
+.old { background: #fff; border: 1px solid var(--card-border); border-radius: 10px; padding: 9px 14px; margin-bottom: 6px; cursor: pointer; }
+.old.sel { border-color: var(--blue500); box-shadow: 0 0 0 3px rgba(0,100,221,.08); }
+.old .line { display: flex; align-items: center; gap: 10px; font-size: 13px; }
+.old .line b { color: var(--card-title); white-space: nowrap; }
+.old .line span { color: var(--body); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; flex: 1; }
+.old .line .chev { color: var(--sub); flex: 0 0 auto; font-size: 12px; }
+.old ul { display: none; }
+.old.open ul { display: block; }
+.more-ver { font-size: 12px; color: var(--sub); margin: 4px 2px 0; }
+
+/* B — 이전 버전 보기 링크 */
+.toggle { font-size: 13px; color: var(--blue500); cursor: pointer; margin: 10px 2px 0; display: inline-block; font-weight: 500; }
+.bolds { display: none; }
+.bolds.show { display: block; }
+
+/* 입력 */
+.field { display: flex; align-items: center; gap: 12px; }
+.field input { width: 180px; height: 44px; border: 1px solid #D5DCE6; border-radius: 10px; padding: 0 14px; font: 500 15px var(--font); color: var(--card-title); outline: none; background: #fff; }
+.field .link { color: var(--blue500); font-size: 13px; cursor: pointer; font-weight: 500; }
+.field .hint { color: var(--sub); font-size: 12px; }
+.msg { font-size: 12.5px; margin-top: 8px; color: var(--blue500); }
+.msg.warn { color: var(--warn); }
+
+/* 버튼 줄 — 가맹점 설정 창과 같게 가운데 */
+.foot { display: flex; justify-content: center; gap: 16px; margin-top: 14px; }
+.btn { width: 110px; height: 34px; border-radius: 8px; font: 700 14px var(--font); cursor: pointer; }
+.btn.primary { background: var(--blue500); color: #fff; border: none; }
+.btn.secondary { background: #fff; color: var(--card-title); border: 1px solid #C9D1DB; }
+
+.cmp { margin: 0 32px 16px; background: #fff; border: 1px solid var(--card-border); border-radius: 12px; padding: 14px 18px; font-size: 13.5px; line-height: 1.7; color: var(--body); max-width: 1320px; }
+.cmp b { color: var(--title); }
+.cmp table { border-collapse: collapse; margin-top: 6px; }
+.cmp td, .cmp th { border: 1px solid var(--card-border); padding: 5px 10px; text-align: left; vertical-align: top; }
+.cmp th { background: #F6F8FA; color: var(--title); }
+</style>
+</head>
+<body>
+<header class="page">
+  <h1>업데이트 창 첫 화면 — 내역 배치 시안 A / B</h1>
+  <p>대부분 "최신으로 업데이트"만 하므로 첫 화면을 <b>최신 버전 중심</b>으로 줄였습니다. 두 시안 모두 창 틀을 <b>가맹점 설정 창과 같은 구조</b>(회색 하위 카드 섹션, 가운데 정렬 확인·취소형 버튼)로 맞췄습니다.</p>
+  <p>직접 눌러 볼 수 있습니다 — A는 이전 버전 줄을 누르면 펼쳐지고 입력칸이 채워집니다. B는 "이전 버전 2개 보기"를 누르면 나타납니다.</p>
+</header>
+
+<div class="cmp">
+  <b>지금 구현과 가맹점 설정 창 비교 (실제 화면 대조, 2026-11-03)</b>
+  <table>
+    <tr><th>항목</th><th>가맹점 설정 창</th><th>지금 업데이트 창</th><th>이 시안</th></tr>
+    <tr><td>제목 표시줄·앱 아이콘</td><td>같은 Windows 창 틀</td><td>같음</td><td>같음</td></tr>
+    <tr><td>머리(아이콘 상자 46 + 제목 + 부제) · 구분선</td><td>있음</td><td>같음</td><td>같음</td></tr>
+    <tr><td>흰 메인 카드(둥근 16)</td><td>있음</td><td>같음</td><td>같음</td></tr>
+    <tr><td>섹션</td><td><b>옅은 회색 하위 카드</b> 안에 파란 막대 + 제목 + 밑줄</td><td>하위 카드 없이 흰 카드 위에 막대 + 제목만 — <b>다름</b></td><td>가맹점 설정과 같게</td></tr>
+    <tr><td>버튼 줄</td><td><b>가운데</b> · 파란 "확인" + 흰 테두리 "취소"</td><td><b>오른쪽</b> · 회색 "닫기" + 파란 "업데이트" — <b>다름</b></td><td>가운데 · 파란 "업데이트" + 흰 테두리 "닫기"</td></tr>
+    <tr><td>창 폭</td><td>약 744</td><td>640</td><td>640(내용이 적어 유지)</td></tr>
+  </table>
+</div>
+
+<div class="row">
+  <!-- ================= A ================= -->
+  <div>
+    <p class="cap"><span class="pick">A안 (추천)</span>최신만 크게, 이전 버전은 한 줄</p>
+    <p class="capnote">최신 카드는 상세를 펼친 채로. 이전 버전(최근 3개 중 나머지 최대 2개)은 "버전 · 요약" 한 줄 — 누르면 펼쳐지고 그 버전이 입력칸에 채워집니다. 최신으로 올려도 그 사이 버전의 변경이 함께 들어간다는 것을 한눈에 볼 수 있습니다.</p>
+    <div class="win">
+      <div class="tbar"><div><span class="ico"></span>최신 버전 업데이트</div><div>✕</div></div>
+      <div class="wbody"><div class="main">
+        <div class="head">
+          <div class="box"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div>
+          <div><h3>최신 버전 업데이트</h3><div class="st">서버에 등록된 새 버전으로 프로그램을 업데이트합니다</div></div>
+        </div>
+        <div class="divider"></div>
+
+        <div class="subcard">
+          <div class="sec"><i></i><span>버전 정보</span></div>
+          <div class="vchip">
+            <div class="v"><small>현재 버전</small><b>Ver 1.0.1</b></div>
+            <div class="arrow">→</div>
+            <div class="v new"><small>최신 버전</small><b>Ver 1.0.4<span class="badge blue">NEW</span></b></div>
+            <div class="count">새 버전 3개</div>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <div class="sec"><i></i><span>업데이트 내역</span></div>
+          <div class="latest" data-v="1.0.4">
+            <div class="top">Ver 1.0.4<span class="badge ok">최신</span></div>
+            <div class="sum">KFTCTaxCAP 104 버전 개요 TEST 4</div>
+            <ul><li>KFTCTaxCAP 104 버전 설명 Test1</li><li>KFTCTaxCAP 104 버전 설명 Test2</li><li>KFTCTaxCAP 104 버전 설명 Test3</li></ul>
+          </div>
+          <div class="oldlabel">함께 적용되는 이전 버전</div>
+          <div class="old" data-v="1.0.3"><div class="line"><b>Ver 1.0.3</b><span>KFTCTaxCAP 103 버전 개요 TEST 3</span><em class="chev">▾</em></div>
+            <ul><li>KFTCTaxCAP 103 버전 설명 Test1</li><li>KFTCTaxCAP 103 버전 설명 Test2</li></ul></div>
+          <div class="old" data-v="1.0.2"><div class="line"><b>Ver 1.0.2</b><span>KFTCTaxCAP 102 버전 개요 TEST 2</span><em class="chev">▾</em></div>
+            <ul><li>KFTCTaxCAP 102 버전 설명 Test1</li><li>KFTCTaxCAP 102 버전 설명 Test2</li></ul></div>
+        </div>
+
+        <div class="subcard">
+          <div class="sec"><i></i><span>업데이트할 버전</span></div>
+          <div class="field"><input class="vin" value="1.0.4"><span class="link tolatest">최신 버전으로</span><span class="hint">예) 1.0.4</span></div>
+          <div class="msg">최신 버전(1.0.4)으로 업데이트합니다.</div>
+        </div>
+
+        <div class="foot"><button class="btn primary">업데이트</button><button class="btn secondary">닫기</button></div>
+      </div></div>
+    </div>
+  </div>
+
+  <!-- ================= B ================= -->
+  <div>
+    <p class="cap"><span class="pick b">B안</span>최신만 + "이전 버전 보기"</p>
+    <p class="capnote">첫 화면에는 최신 카드만. 이전 버전은 "이전 버전 2개 보기"를 눌러야 나타납니다(A안의 한 줄 행과 같은 모양). 가장 짧지만, 그 사이 버전의 변경이 함께 들어간다는 것은 눌러 봐야 압니다.</p>
+    <div class="win">
+      <div class="tbar"><div><span class="ico"></span>최신 버전 업데이트</div><div>✕</div></div>
+      <div class="wbody"><div class="main">
+        <div class="head">
+          <div class="box"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div>
+          <div><h3>최신 버전 업데이트</h3><div class="st">서버에 등록된 새 버전으로 프로그램을 업데이트합니다</div></div>
+        </div>
+        <div class="divider"></div>
+
+        <div class="subcard">
+          <div class="sec"><i></i><span>버전 정보</span></div>
+          <div class="vchip">
+            <div class="v"><small>현재 버전</small><b>Ver 1.0.1</b></div>
+            <div class="arrow">→</div>
+            <div class="v new"><small>최신 버전</small><b>Ver 1.0.4<span class="badge blue">NEW</span></b></div>
+            <div class="count">새 버전 3개</div>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <div class="sec"><i></i><span>업데이트 내역</span></div>
+          <div class="latest" data-v="1.0.4">
+            <div class="top">Ver 1.0.4<span class="badge ok">최신</span></div>
+            <div class="sum">KFTCTaxCAP 104 버전 개요 TEST 4</div>
+            <ul><li>KFTCTaxCAP 104 버전 설명 Test1</li><li>KFTCTaxCAP 104 버전 설명 Test2</li><li>KFTCTaxCAP 104 버전 설명 Test3</li></ul>
+          </div>
+          <span class="toggle" id="btoggle">이전 버전 2개 보기 ▾</span>
+          <div class="bolds" id="bolds">
+            <div class="old" data-v="1.0.3"><div class="line"><b>Ver 1.0.3</b><span>KFTCTaxCAP 103 버전 개요 TEST 3</span><em class="chev">▾</em></div>
+              <ul><li>KFTCTaxCAP 103 버전 설명 Test1</li><li>KFTCTaxCAP 103 버전 설명 Test2</li></ul></div>
+            <div class="old" data-v="1.0.2"><div class="line"><b>Ver 1.0.2</b><span>KFTCTaxCAP 102 버전 개요 TEST 2</span><em class="chev">▾</em></div>
+              <ul><li>KFTCTaxCAP 102 버전 설명 Test1</li><li>KFTCTaxCAP 102 버전 설명 Test2</li></ul></div>
+          </div>
+        </div>
+
+        <div class="subcard">
+          <div class="sec"><i></i><span>업데이트할 버전</span></div>
+          <div class="field"><input class="vin" value="1.0.4"><span class="link tolatest">최신 버전으로</span><span class="hint">예) 1.0.4</span></div>
+          <div class="msg">최신 버전(1.0.4)으로 업데이트합니다.</div>
+        </div>
+
+        <div class="foot"><button class="btn primary">업데이트</button><button class="btn secondary">닫기</button></div>
+      </div></div>
+    </div>
+  </div>
+</div>
+
+<header class="page" style="padding-top:0">
+  <h1>새 버전이 많을 때 — 현재 1.0.1, 서버에 1.0.2 ~ 1.0.6 (새 버전 5개)</h1>
+  <p>"최근 3개" 규칙(PRD §5.2)과 "외 N개 버전" 한 줄(§9 #9, 2026-11-03 확정) 그대로: 최신 1.0.6 카드 + 이전 1.0.5·1.0.4 한 줄 + <b>"외 2개 버전(1.0.2 ~ 1.0.3)은 표시하지 않습니다"</b>.
+     숨긴 버전도 입력칸에 직접 넣으면 업데이트할 수 있습니다. 내역 카드가 늘지 않으므로 창 높이는 새 버전 3개일 때와 같습니다.</p>
+</header>
+<div class="row">
+  <div>
+    <p class="cap"><span class="pick">A안</span>새 버전 5개</p>
+    <div class="win">
+      <div class="tbar"><div><span class="ico"></span>최신 버전 업데이트</div><div>✕</div></div>
+      <div class="wbody"><div class="main">
+        <div class="head">
+          <div class="box"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div>
+          <div><h3>최신 버전 업데이트</h3><div class="st">서버에 등록된 새 버전으로 프로그램을 업데이트합니다</div></div>
+        </div>
+        <div class="divider"></div>
+        <div class="subcard">
+          <div class="sec"><i></i><span>버전 정보</span></div>
+          <div class="vchip">
+            <div class="v"><small>현재 버전</small><b>Ver 1.0.1</b></div>
+            <div class="arrow">→</div>
+            <div class="v new"><small>최신 버전</small><b>Ver 1.0.6<span class="badge blue">NEW</span></b></div>
+            <div class="count">새 버전 5개</div>
+          </div>
+        </div>
+        <div class="subcard">
+          <div class="sec"><i></i><span>업데이트 내역</span><em>최근 3개 버전</em></div>
+          <div class="latest" data-v="1.0.6">
+            <div class="top">Ver 1.0.6<span class="badge ok">최신</span></div>
+            <div class="sum">KFTCTaxCAP 106 버전 개요 TEST 6</div>
+            <ul><li>KFTCTaxCAP 106 버전 설명 Test1</li><li>KFTCTaxCAP 106 버전 설명 Test2</li><li>KFTCTaxCAP 106 버전 설명 Test3</li></ul>
+          </div>
+          <div class="oldlabel">함께 적용되는 이전 버전</div>
+          <div class="old" data-v="1.0.5"><div class="line"><b>Ver 1.0.5</b><span>KFTCTaxCAP 105 버전 개요 TEST 5</span><em class="chev">▾</em></div>
+            <ul><li>KFTCTaxCAP 105 버전 설명 Test1</li><li>KFTCTaxCAP 105 버전 설명 Test2</li></ul></div>
+          <div class="old" data-v="1.0.4"><div class="line"><b>Ver 1.0.4</b><span>KFTCTaxCAP 104 버전 개요 TEST 4</span><em class="chev">▾</em></div>
+            <ul><li>KFTCTaxCAP 104 버전 설명 Test1</li><li>KFTCTaxCAP 104 버전 설명 Test2</li></ul></div>
+          <div class="more-ver">외 2개 버전 · <span class="link openall" style="color:var(--blue500);cursor:pointer;font-weight:500">전체 내역 보기 (5개) ›</span></div>
+        </div>
+        <div class="subcard">
+          <div class="sec"><i></i><span>업데이트할 버전</span></div>
+          <div class="field"><input class="vin" value="1.0.6"><span class="link tolatest" data-latest="1.0.6">최신 버전으로</span><span class="hint">예) 1.0.6</span></div>
+          <div class="msg">최신 버전(1.0.6)으로 업데이트합니다.</div>
+        </div>
+        <div class="foot"><button class="btn primary">업데이트</button><button class="btn secondary">닫기</button></div>
+      </div></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap"><span class="pick">전체 내역 창</span>"전체 내역 보기"를 누르면 뜨는 모달 (같은 틀)</p>
+    <p class="capnote"><b>선택 방법</b>: 카드를 누르면 파란 테두리로 선택되고 아래 <b>"이 버전 선택"</b>이 켜집니다 → 누르면 창이 닫히고 업데이트 창 입력칸에 그 버전이 채워집니다(업데이트는 아직 안 함 — 업데이트 창에서 "업데이트"를 눌러야 시작). "닫기"는 아무것도 바꾸지 않습니다. 왼쪽 창의 "전체 내역 보기"를 눌러 직접 해 보세요.</p>
+    <div class="win" id="allwin" style="width:560px">
+      <div class="tbar"><div><span class="ico"></span>업데이트 내역</div><div>✕</div></div>
+      <div class="wbody"><div class="main">
+        <div class="head">
+          <div class="box"><svg width="24" height="24" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M8 6h13M8 12h13M8 18h13M3 6h.01M3 12h.01M3 18h.01"/></svg></div>
+          <div><h3>업데이트 내역</h3><div class="st">Ver 1.0.1 이후 새 버전 5개 · 최신이 위</div></div>
+        </div>
+        <div class="divider"></div>
+        <div class="subcard" style="max-height:420px;overflow:auto" id="alllist"></div>
+        <div class="foot"><button class="btn primary" id="pickbtn" disabled style="opacity:.45">이 버전 선택</button><button class="btn secondary" id="allclose">닫기</button></div>
+      </div></div>
+    </div>
+  </div>
+  <div>
+    <p class="cap"><span class="pick b">B안</span>새 버전 5개 — "이전 버전 보기"를 누른 상태</p>
+    <div class="win">
+      <div class="tbar"><div><span class="ico"></span>최신 버전 업데이트</div><div>✕</div></div>
+      <div class="wbody"><div class="main">
+        <div class="head">
+          <div class="box"><svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="#fff" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M21 12a9 9 0 0 1-15.5 6.2"/><path d="M3 12A9 9 0 0 1 18.5 5.8"/><path d="M18.5 2v3.8h-3.8"/><path d="M5.5 22v-3.8h3.8"/></svg></div>
+          <div><h3>최신 버전 업데이트</h3><div class="st">서버에 등록된 새 버전으로 프로그램을 업데이트합니다</div></div>
+        </div>
+        <div class="divider"></div>
+        <div class="subcard">
+          <div class="sec"><i></i><span>버전 정보</span></div>
+          <div class="vchip">
+            <div class="v"><small>현재 버전</small><b>Ver 1.0.1</b></div>
+            <div class="arrow">→</div>
+            <div class="v new"><small>최신 버전</small><b>Ver 1.0.6<span class="badge blue">NEW</span></b></div>
+            <div class="count">새 버전 5개</div>
+          </div>
+        </div>
+        <div class="subcard">
+          <div class="sec"><i></i><span>업데이트 내역</span><em>최근 3개 버전</em></div>
+          <div class="latest" data-v="1.0.6">
+            <div class="top">Ver 1.0.6<span class="badge ok">최신</span></div>
+            <div class="sum">KFTCTaxCAP 106 버전 개요 TEST 6</div>
+            <ul><li>KFTCTaxCAP 106 버전 설명 Test1</li><li>KFTCTaxCAP 106 버전 설명 Test2</li><li>KFTCTaxCAP 106 버전 설명 Test3</li></ul>
+          </div>
+          <span class="toggle">이전 버전 접기 ▴</span>
+          <div class="bolds show">
+            <div class="old" data-v="1.0.5"><div class="line"><b>Ver 1.0.5</b><span>KFTCTaxCAP 105 버전 개요 TEST 5</span><em class="chev">▾</em></div>
+              <ul><li>KFTCTaxCAP 105 버전 설명 Test1</li><li>KFTCTaxCAP 105 버전 설명 Test2</li></ul></div>
+            <div class="old" data-v="1.0.4"><div class="line"><b>Ver 1.0.4</b><span>KFTCTaxCAP 104 버전 개요 TEST 4</span><em class="chev">▾</em></div>
+              <ul><li>KFTCTaxCAP 104 버전 설명 Test1</li><li>KFTCTaxCAP 104 버전 설명 Test2</li></ul></div>
+            <div class="more-ver">외 2개 버전(1.0.2 ~ 1.0.3)은 표시하지 않습니다</div>
+          </div>
+        </div>
+        <div class="subcard">
+          <div class="sec"><i></i><span>업데이트할 버전</span></div>
+          <div class="field"><input class="vin" value="1.0.6"><span class="link tolatest" data-latest="1.0.6">최신 버전으로</span><span class="hint">예) 1.0.6</span></div>
+          <div class="msg">최신 버전(1.0.6)으로 업데이트합니다.</div>
+        </div>
+        <div class="foot"><button class="btn primary">업데이트</button><button class="btn secondary">닫기</button></div>
+      </div></div>
+    </div>
+  </div>
+</div>
+
+<script>
+(function () {
+  // 전체 내역 창
+  var allwin = document.getElementById('allwin'), list = document.getElementById('alllist');
+  var pick = document.getElementById('pickbtn'), chosen = null, ownerSetV = null;
+  ['1.0.6', '1.0.5', '1.0.4', '1.0.3', '1.0.2'].forEach(function (v, i) {
+    var n = v.replace(/\./g, '');
+    var d = document.createElement('div');
+    d.className = i === 0 ? 'latest' : 'old open';
+    d.style.marginBottom = '8px';
+    if (i === 0) { d.style.border = '1px solid var(--card-border)'; d.style.boxShadow = 'none'; }
+    d.dataset.v = v;
+    d.innerHTML = (i === 0 ? '<div class="top">Ver ' + v + '<span class="badge ok">최신</span></div>' : '<div class="top" style="font-weight:700;font-size:15px;color:var(--title)">Ver ' + v + '</div>')
+      + '<div class="sum" style="font-weight:700;font-size:14px;margin-top:4px">KFTCTaxCAP ' + n + ' 버전 개요 TEST ' + n.slice(-1) + '</div>'
+      + '<ul style="display:block"><li>KFTCTaxCAP ' + n + ' 버전 설명 Test1</li><li>KFTCTaxCAP ' + n + ' 버전 설명 Test2</li><li>KFTCTaxCAP ' + n + ' 버전 설명 Test3</li></ul>';
+    d.addEventListener('click', function () {
+      list.querySelectorAll('[data-v]').forEach(function (x) { x.style.borderColor = ''; x.style.boxShadow = 'none'; });
+      d.style.borderColor = 'var(--blue500)'; d.style.boxShadow = '0 0 0 3px rgba(0,100,221,.08)';
+      chosen = v; pick.disabled = false; pick.style.opacity = 1; pick.textContent = 'Ver ' + v + ' 선택';
+    });
+    list.appendChild(d);
+  });
+  allwin.style.opacity = .55;
+  function resetAll() {
+    chosen = null; pick.disabled = true; pick.style.opacity = .45; pick.textContent = '이 버전 선택';
+    list.querySelectorAll('[data-v]').forEach(function (x) { x.style.borderColor = ''; x.style.boxShadow = 'none'; });
+  }
+  document.getElementById('allclose').addEventListener('click', function () { resetAll(); allwin.style.opacity = .55; });
+  pick.addEventListener('click', function () { if (chosen && ownerSetV) ownerSetV(chosen); resetAll(); allwin.style.opacity = .55; });
+
+  document.querySelectorAll('.win').forEach(function (win) {
+    if (win === allwin) return;
+    var input = win.querySelector('.vin'), msg = win.querySelector('.msg');
+    var oa = win.querySelector('.openall');
+    if (oa) oa.addEventListener('click', function () { ownerSetV = setV; allwin.style.opacity = 1; allwin.scrollIntoView({ behavior: 'smooth', block: 'center' }); });
+    var latest = win.querySelector('.latest').dataset.v;
+    function ro(v) { return '036'.indexOf(v.slice(-1)) >= 0 ? '으로' : '로'; }
+    function setV(v) {
+      input.value = v;
+      win.querySelectorAll('.old').forEach(function (o) { o.classList.toggle('sel', o.dataset.v === v); });
+      msg.className = 'msg';
+      msg.textContent = v === latest ? '최신 버전(' + latest + ')으로 업데이트합니다.'
+        : 'Ver ' + v + ro(v) + ' 업데이트합니다. 최신 버전은 ' + latest + '입니다.';
+    }
+    win.querySelectorAll('.old').forEach(function (o) {
+      o.addEventListener('click', function () { o.classList.toggle('open'); setV(o.dataset.v); });
+    });
+    win.querySelector('.latest').addEventListener('click', function () { setV(latest); });
+    win.querySelector('.tolatest').addEventListener('click', function () { setV(latest); });
+    var t = win.querySelector('.toggle'), b = win.querySelector('.bolds');
+    if (t && b) t.addEventListener('click', function () {
+      var s = b.classList.toggle('show');
+      t.textContent = s ? '이전 버전 접기 ▴' : '이전 버전 ' + b.querySelectorAll('.old').length + '개 보기 ▾';
+    });
+  });
+})();
+</script>
+</body>
+</html>

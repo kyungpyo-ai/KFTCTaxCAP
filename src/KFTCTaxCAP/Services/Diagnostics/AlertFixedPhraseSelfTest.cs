@@ -10,6 +10,8 @@ using KFTCTaxCAP.Services.Van;
 using KFTCTaxCAP.ViewModels;
 using KFTCTaxCAP.ViewModels.Alerts;
 using KFTCTaxCAP.ViewModels.Payment;
+using KFTCTaxCAP.ViewModels.Update;
+using KFTCTaxCAP.Protocol.Rtms;
 
 namespace KFTCTaxCAP.Services.Diagnostics;
 
@@ -302,9 +304,24 @@ internal static class AlertFixedPhraseSelfTest
             new() { Source = "ReaderSetupViewModel.DuplicatePortMessage", Text = ReaderSetupViewModel.DuplicatePortMessage },
             new() { Source = "ReaderSetupViewModel.DiscardChangesQuestion", Text = ReaderSetupViewModel.DiscardChangesQuestion },
 
-            // HomeViewModel "준비 중" 안내 2개(2026-10-15).
+            // HomeViewModel "준비 중" 안내(2026-10-15). 업데이트 "준비 중"은 Phase 48에서 제거(PRD §5.1).
             new() { Source = "HomeViewModel.LogSendNotReadyMessage", Text = HomeViewModel.LogSendNotReadyMessage },
-            new() { Source = "HomeViewModel.UpdateNotReadyMessage", Text = HomeViewModel.UpdateNotReadyMessage },
+
+            // Phase 48 업데이트 창 알림 고정 문구(docs/app_update/PRD.md §5.1·§5.4·§7, 계약 C8·D10).
+            new() { Source = "UpdateMessages.PaymentInProgressMessage", Text = UpdateMessages.PaymentInProgressMessage },
+            new() { Source = "UpdateMessages.NoKioskIdMessage", Text = UpdateMessages.NoKioskIdMessage },
+            new() { Source = "UpdateMessages.PrepareFailedMessage", Text = UpdateMessages.PrepareFailedMessage },
+            new() { Source = "UpdateMessages.MalformedMessage", Text = UpdateMessages.MalformedMessage },
+            new() { Source = "UpdateMessages.VerificationFailedMessage", Text = UpdateMessages.VerificationFailedMessage },
+            new() { Source = "UpdateMessages.NetworkErrorMessage", Text = UpdateMessages.NetworkErrorMessage },
+            new() { Source = "UpdateMessages.InputSameAsCurrent", Text = UpdateMessages.InputSameAsCurrent },
+            new() { Source = "UpdateMessages.NoNewerVersionMessage", Text = UpdateMessages.NoNewerVersionMessage },
+            // 확인창 상향·하향 — 버전 자리는 가장 긴 표기. 상향은 조사가 "으로"(끝 0)일 때 더 넓다(99.9.0).
+            new() { Source = "UpdateMessages.ConfirmQuestion(상향 99.9.0)", Text = UpdateMessages.ConfirmQuestion(new RtmsVersion(99, 9, 0), isDowngrade: false) },
+            new() { Source = "UpdateMessages.ConfirmQuestion(하향 99.9.9)", Text = UpdateMessages.ConfirmQuestion(new RtmsVersion(99, 9, 9), isDowngrade: true) },
+            new() { Source = "UpdateMessages.RejectedWithoutMessage(320)", Text = UpdateMessages.RejectedWithoutMessage("320") },
+            // 거절 respMessage(서버 값 — 한 줄·200자 정리) — 길이 미정.
+            new() { Source = "UpdateMessages.ForRejected(서버 respMessage 대표값)", Text = "프로그램 버전 정보 없음", LengthUnknown = true },
         };
 
         // BuildReceiptPrintFailureMessage / BuildReceiptPrintWarningMessage — None 제외 사유 전부(9종). 전부

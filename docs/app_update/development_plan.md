@@ -1,7 +1,7 @@
 # 실행계획서: 프로그램 버전 업데이트 (7차 범위)
 
 > `PRD.md`(무엇을) → `ROADMAP.md`(순서) → **이 문서(Task 단위 지시·완료 조건)**. 각 Phase의 절은 그 Phase
-> **착수 직전**에 작성한다. 현재 작성된 절: **Phase 46(작성·완료 2026-11-02)**, **Phase 47(작성 2026-11-02·완료 2026-11-03)**.
+> **착수 직전**에 작성한다. 현재 작성된 절: **Phase 46(작성·완료 2026-11-02)**, **Phase 47(작성 2026-11-02·완료 2026-11-03)**, **Phase 48(작성 2026-11-03·완료 2026-11-04)**.
 
 ## 공통 작업 규칙 (모든 Phase)
 
@@ -931,3 +931,330 @@ KFTCTaxCAP.Updater.exe --setup "<설치 파일 전체 경로>" --app "<{app}\KFT
 5. CP1 L-3(로딩창 exe 강제 종료 실패라는 드문 경우)은 기록만 해 두었다. Phase 49에서 다시 판단한다.
 6. 가짜 서버 `token-invalid`는 `api=`를 무시한다(②③④ 고정). ④만 거절하려면 E7처럼 ③ 뒤에 시나리오를 전환한다.
 7. PRD §11 F1(.NET 4.8 자동 설치)은 추후 고려 사항이다.
+
+---
+
+# Phase 48 — 수동 업데이트 (업데이트 창 + 앱 로딩창)
+
+**이 Phase가 끝나면**: 홈 화면 "최신 버전 업데이트" 버튼으로 업데이트 창을 열어 가짜 서버의 최신·지정·하향 버전으로 업데이트가 끝까지 되고,
+그동안 앱 로딩창(A안)이 진행을 보여 준다. 자동 업데이트(기동 시 확인)·로딩창 exe 디자인 맞추기·완료 토스트는 Phase 49.
+
+> **실수가 나기 쉬운 곳**: ① 창을 열 때 받은 토큰을 업데이트 버튼에서 다시 쓰는 것(10분 만료 — 버튼은 엔진을 **지정 버전**으로 돌려 엔진이 ①을 새로
+> 발급, PRD §3.2 2번), ② 성공 판정을 `RespCode == "000"`으로 하는 것(Malformed에도 `000`이 담길 수 있다 — 반드시 `Kind`/`IsSuccess`, Phase 46 인계),
+> ③ 게이트(`SetupScreenGate`) 등록·해제 짝이 어긋나 이후 모든 결제가 `E03`이 되는 것(실패·닫기·예외 경로 전부에서 해제 — `ShopSetupWindow`의
+> 이중 해제 방지 패턴 참고), ④ `HandedOff`인데 UI 스레드가 아닌 곳에서 `Shutdown()`하거나, 실패인데 로딩창이 남는 것, ⑤ 서버 문자열(`progSummary`·
+> `progDetail`·`respMessage`)의 길이·줄 수 때문에 창이 늘어나는 것(내역 영역만 스크롤, PRD §5.6), ⑥ 입력칸 검증이 화면(XAML)과
+> ViewModel 둘로 갈라지는 것(검증은 ViewModel 한 곳 — `RtmsVersion.TryParseDisplay` 재사용).
+
+## 착수 전 확정 사항 (2026-11-03 사용자 확정)
+
+| # | 항목 | 확정 |
+|---|---|---|
+| D9 | 앱 로딩창 | **Phase 48에서 A안 그대로 완성**(카드 창 + 4단계 표시기 + 1.0초 맥박 + 진행 막대·%·MB / 흐르는 막대). Phase 49는 자동 업데이트 연결·로딩창 exe 맞추기·토스트 |
+| D10 | 엔진 준비 실패 3종(`ExtractFailed`·`PendingWriteFailed`·`HandoffFailed`) 문구 | **공통 1개** — "업데이트를 준비하지 못했습니다.\n현재 버전으로 계속 사용할 수 있습니다. 잠시 후 다시 시도해 주세요."(Error), 원인은 로그만 |
+| D11 | 수동 업데이트 재실행 모드 | **항상 일반(홈 화면)** — `relaunchInTray=false`. `--tray` 기동 앱이라도(트레이 아이콘으로 홈을 열어야 버튼을 누를 수 있다). 트레이 메뉴에 업데이트 항목 없음 |
+| D12 | 업데이트 중 결제 요청 | **창이 열린 동안 거절** — `SetupScreenGate`에 등록, 창 열기 ~ 창 닫기 또는 앱 종료(로딩창 구간 포함). 응답코드 **`E03` 그대로**(새 코드 없음) |
+| D13 | 현재와 같은 버전 입력(§9 #10) | **허용 안 함** — 버튼 끔 + 칸 아래 "현재 사용 중인 버전입니다." |
+| D14 | 내역 3개 초과(§9 #9) | **"외 N개 버전" 한 줄** |
+| D15 | 확인창 | **1개만**(상향·하향 공통, 하향은 첫 줄만 다름) — PRD §5.4-3 문구 |
+| D16 | 업데이트 버튼 뒤 실패 | **로딩창 닫고 업데이트 창 복귀(입력값 유지) + Error 알림창**(PRD §7 문구) |
+| D17 | 로딩창 취소(§9 #6) | **없음** |
+
+시안(`mockups/update_ui_mockup.html` ①②·A안)은 2026-11-02에 확정 — 새 HTML 시안은 만들지 않고 실화면(`--update-gallery`)으로 수치를 정한다.
+
+## 착수 전 전제 (코드 실측, 2026-11-03)
+
+- **홈 버튼** — `HomeWindow.xaml:121` `UpdateVersionCommand` → `HomeViewModel.UpdateVersion()`이 `UpdateNotReadyMessage` 안내만. 이 상수는
+  `AlertFixedPhraseSelfTest.cs:307`에도 등록돼 있다(함께 제거하고 새 고정 문구를 등록).
+- **창 열기 패턴** — `HomeViewModel`은 `XxxRequested` 이벤트만 내고 `HomeWindow.xaml.cs`가 `Dispatcher.BeginInvoke(Input, …)` → 진행 중 거래면
+  무시 → `ShowSetupDialog(new …Window { Owner = this })`(모달, `_openSetupDialog` 기록 — 트레이 메뉴의 잠금·종료 처리에 쓰임). 업데이트 창은
+  **PRD §5.1대로 진행 중 거래면 Warning 안내**("결제 진행 중에는 업데이트할 수 없습니다.") — 설정 창들의 "조용히 무시"와 다르다.
+- **게이트** — `App.SetupScreenGate.Register()/Unregister()`(`ShopSetupWindow.xaml.cs:68·77`), 결제 워커가 `IsSetupScreenOpen`이면 `E03`.
+- **알림창** — `AlertDialog.Show(owner, text, "KFTCTaxCAP", AlertKind, AlertButtons)` → `AlertResult`. ViewModel은 `AlertRequested(AlertMessage)` 패턴
+  (5차). 질문(예/아니오)을 ViewModel에서 묻는 기존 방식은 `ShopSetupViewModel`을 먼저 확인해 따른다.
+- **창 틀** — `ShopSetupWindow.xaml`(머리 아이콘 상자 46 + 제목 + 부제 → 구분선 → 섹션 파란 막대 4×14 → 버튼 줄), `Themes/Layout.xaml`
+  `Reader*` 키, 컴팩트 모드는 `App`이 화면 높이 ≤ 800이면 `Layout.Compact.xaml`·`Typography.Compact.xaml`로 바꿔 끼운다.
+- **엔진** — "Phase 47 → 48 인계" 절. `UpdateEngine.CreateDefault().RunAsync(UpdateTarget.Specific(code), relaunchInTray:false, progress, ct)`.
+  ①②는 `RtmsClient`를 직접(`RtmsEndpoint.Resolve(VanMode)` → `IssueTokenAsync` → `GetVersionAsync`). `VersionResponse`에 내림차순 정렬 메서드 있음.
+- **가짜 서버** — `--port 18080 [--file zip] [--versions …] --start`, 토큰 만료는 `POST /__mock/expire-tokens`, 시나리오 `/__mock/scenario`.
+- **관리자 권한** — 화면 캡처·클릭이 필요할 때만 `app.manifest`를 `asInvoker`로 낮추고 확인 즉시 되돌린다.
+
+## 이 Phase에서 정하는 계약
+
+**C6. 업데이트 창 ViewModel** — `ViewModels/Update/UpdateWindowViewModel`(WPF 타입 없음)
+
+| 항목 | 내용 |
+|---|---|
+| 상태 | `Loading`(스켈레톤) / `Available`(새 버전 있음) / `UpToDate`(최신 — 하향 입력만 가능, 칸 비어 있음) / `Error`(①② 실패 — 제목 "버전 정보를 가져오지 못했습니다", 서버 응답 요약, "다시 시도") / `Updating`(로딩창 표시 중) |
+| 표시 값 | 현재 `Ver x.y.z`, 최신 `Ver x.y.z`, 새 버전 개수, 내역 최근 3개(내림차순 — 버전·요약·상세 줄 목록·최신 배지·선택됨), 숨긴 개수(D14) |
+| 입력 검증(한 곳) | 빈 값 / 형식 오류 / 최신 초과 / 현재와 같음 / 하향(경고, 허용) / 최신 / 그 밖 상향. 문구는 시안 스크립트 그대로: "버전 형식이 올바르지 않습니다. 예) 1.0.4 (부·수정 번호는 0~9)", "최신 버전(1.0.4)보다 높은 버전은 입력할 수 없습니다.", "현재 사용 중인 버전입니다.", "현재(1.0.1)보다 이전 버전입니다. 업데이트를 누르면 한 번 더 확인합니다.", "최신 버전(1.0.4)으로 업데이트합니다.", "Ver 1.0.3(으)로 업데이트합니다. 최신 버전은 1.0.4입니다." |
+| 명령 | `Retry`, `SelectEntry(버전)`(입력칸 채움), `ResetToLatest`, `Update`, `Close` |
+| 업데이트 순서 | 고유번호 빈 값 → Error 알림 + 중단(PRD §5.4-1) → 진행 중 거래 → Warning + 중단 → 확인창(D15) → `Updating` + 로딩창 표시 요청 → 엔진(지정 버전, `relaunchInTray=false`) → `HandedOff`면 앱 종료 요청 / 실패면 로딩창 닫기 요청 + 원래 상태 복귀 + Error 알림(PRD §7·D10) |
+| 의존(생성자 주입) | 버전 조회(①②) 함수, 진행 중 거래 판정 `Func<bool>`, 키오스크 고유번호 읽기, 엔진 실행 함수 — 하네스가 가짜 서버로 운영 코드를 그대로 쓰되 앱 종료·로딩창만 바꿔 끼울 수 있게 |
+| View에 알리는 것 | `AlertRequested`, 질문(예/아니오), 로딩창 열기/닫기, 앱 종료 요청 — 이벤트. ViewModel은 `Application`·`Window`를 모른다 |
+
+**C7. 로딩창 ViewModel** — `ViewModels/Update/UpdateProgressViewModel`: 엔진 `UpdateStage`를 4단계로 묶는다 — `CheckingVersion` → 1 버전 확인,
+`Downloading` → 2 내려받기(% · `x.x / y.y MB`, 전체를 모르면 흐르는 막대), `Verifying`·`Preparing`·`StartingInstall` → 3 설치(흐르는 막대), 4 다시 시작은
+로딩창 exe 구간. 제목·부제(`Ver 1.0.1 → Ver 1.0.4 · 잠시 후 자동으로 다시 시작됩니다`)·막대 설명·아래 안내 문구는 시안 그대로. Phase 49가 자동 업데이트·
+로딩창 exe에서 그대로 쓴다.
+
+**C8. 오류 문구**(PRD §7) — `UpdateRunResultKind`·①② 결과 → 문구 매핑을 한 곳(`ViewModels/Update/UpdateMessages`)에 두고 `AlertFixedPhraseSelfTest`에 고정 문구로 등록.
+`Rejected`는 `Outcome.RespMessage`(한 줄·200자로 정리된 값 — 여러 줄 규칙은 바꾸지 않음), `NetworkError`·`Timeout`은 초안 "서버에 연결하지 못했습니다.\n네트워크 상태를
+확인한 뒤 다시 시도해 주세요."(PRD §7에는 "오류 + 다시 시도"만 있음 — P48-4 실화면에서 사용자 확인 후 PRD §7 기록).
+
+## 이 Phase에서 손대지 않는 것
+
+- 엔진·통신 계층(`Services/Update/`, `Protocol/Rtms/`) — 버그가 아니면 바꾸지 않는다. 바꿔야 하면 계약 C5를 먼저 고친다.
+- 로딩창 exe(`src/KFTCTaxCAP.Updater/`) 디자인, 자동 업데이트, 완료 토스트(Phase 49). 트레이 메뉴. 결제 흐름(게이트 등록 외).
+
+## 위험 · 미확정
+
+| # | 항목 | 대응 |
+|---|---|---|
+| 1 | 컴팩트 화면(높이 768)에서 창이 넘침 | 내역 영역만 스크롤, 창 높이 = 작업 영역 안(PRD §5.6). 갤러리에 컴팩트 강제 옵션 |
+| 2 | 로딩창 → 앱 종료 사이 깜빡임 | Phase 49에서 로딩창 exe와 맞춘다. 이번에는 "로딩창이 떠 있는 채로 앱 종료"까지 |
+| 3 | `NetworkError`·`Timeout` 문구가 PRD에 없음 | C8 초안 → P48-4에서 사용자 확정 |
+| 4 | 결제 알림창(Topmost)에 Warning 안내가 가릴 수 있음 | 결제 중에는 홈이 트레이로 내려가 버튼을 누르기 어렵다. PRD 확정대로 안내, E2E에서 관찰만 |
+
+## 체크포인트
+
+| 구간 | Task | 성격 |
+|---|---|---|
+| S1 → V1 | P48-1 → P48-2 → P48-3 | **에이전트 G**(새로) — ViewModel·View·홈 연결. Task마다 V1 |
+| **V2 = CP1** | P48-1 ~ P48-3 | 계약 C6~C8·PRD §5·§7, 게이트 짝, 토큰 시점, 성공 판정 |
+| 메인 + 사용자 | P48-4 | `--update-gallery` 실화면 확인(일반·컴팩트) → PRD §5.6 기록. 수정은 에이전트 G(SendMessage) |
+| S1 → V1 | P48-5 | **에이전트 H**(새로) — 하네스 `--update-ui-test`, PRD 기대값 + C6 공개 API 요약만 |
+| **V2 = CP2** | P48-4 ~ P48-5 + 전체 | 하네스 기대값 출처, CP1 지적 반영, 회귀(`--update-test`·`--rtms-test`) |
+| V3 | P48-6 | 메인 + 사용자(UAC) — E2E, 문서, 보고 → **S4** |
+
+## Task별 담당 · 모델
+
+| Task | 담당 | 모델 | 맥락 | 넘겨줄 근거 |
+|---|---|---|---|---|
+| P48-1 ViewModel·문구 | `csharp-wpf-developer` = **에이전트 G** | Opus | S1 새로 | PRD §3.2·§5·§7, 이 문서 공통 규칙 + Phase 48 확정·계약 C6~C8 + P48-1, "Phase 47 → 48 인계" |
+| P48-2 업데이트 창·로딩창 XAML·`--update-gallery` | 에이전트 G (이어서) | Opus | 이어서 | PRD §5.5·§5.6, 시안 html, `ShopSetupWindow.xaml`·`Themes/*`, P48-2 |
+| P48-3 홈 연결·게이트·엔진 실행·종료 | 에이전트 G (이어서) | Opus | 이어서 | PRD §5.1·§5.4, P48-3 |
+| CP1 | `checkpoint-reviewer` | Opus | S3 새로 | 중립 프롬프트: diff 범위, PRD §3.2·§5·§7, 이 문서 Phase 48 계약·CP1 항목 |
+| P48-4 실화면 확정 | 메인 + 사용자, 수정은 에이전트 G | Opus | 이어서 | — |
+| P48-5 하네스 | `csharp-wpf-developer` = **에이전트 H** | Opus | S1 새로 | PRD §3.2·§5·§7, P48-5, C6 **공개 API 요약**(메인 작성), 가짜 서버 제어 주소 |
+| CP2 | `checkpoint-reviewer` | Opus | S3 새로 | 중립 프롬프트: diff 범위, PRD §5·§7, CP2 항목 |
+| P48-6 E2E·마무리 | 메인 + 사용자(UAC) | Opus | — | — |
+
+---
+
+## P48-1. 업데이트 창·로딩창 ViewModel · 오류 문구 (에이전트 G)
+
+| 파일(제안) | 내용 |
+|---|---|
+| `ViewModels/Update/UpdateWindowViewModel.cs` | 계약 C6. `[ObservableProperty]`/`[RelayCommand]`. 창 열기 = `LoadAsync`(①②, 재진입 막기), 결과 → 상태. 내역 = `VersionResponse` 내림차순 앞 3개, 숨긴 개수 |
+| `ViewModels/Update/UpdateEntryViewModel.cs` | 버전·요약·상세 줄(`\r\n`/`\n` 분리, 빈 줄 제거)·최신·선택됨·접힘(더보기 — 기준 줄 수는 P48-2에서) |
+| `ViewModels/Update/UpdateProgressViewModel.cs` | 계약 C7. 엔진 보고는 백그라운드 스레드에서 온다 — UI 스레드로 넘겨 갱신 |
+| `ViewModels/Update/UpdateMessages.cs` | 계약 C8 + PRD §5.1·§5.4 고정 문구(결제 진행 중, 고유번호 없음, 확인창 상향·하향, 준비 실패 공통) |
+| `ViewModels/HomeViewModel.cs` | `UpdateNotReadyMessage` 제거, `UpdateWindowRequested` 이벤트 |
+| `Services/Diagnostics/AlertFixedPhraseSelfTest.cs` | 제거한 상수 빼고 새 고정 문구 등록(줄 폭 검증) |
+
+**규칙**: ViewModel은 `System.Windows`를 참조하지 않는다(`ViewModels/Update` grep 0건). 성공 판정은 `Kind`. 토큰을 필드에 저장하지 않는다(①②는 지역 변수).
+버전 비교·검증은 `RtmsVersion`만 쓴다.
+
+**완료 조건**
+- [ ] `dotnet build` 경고 증가 0
+- [ ] 에이전트 자체 검사(임시 진입점·리플렉션, P48-5에서 하네스로 묶음): 입력 검증(빈·`1.0`·`1.10.0`·`1.0.5`(최신 1.0.4 초과)·`1.0.1`(현재)·`1.0.0`(하향)·`1.0.4`·`1.0.3`) 문구·버튼 활성, 내역 5개 → 3개 + 숨김 2, 오름차순 입력도 내림차순, 상세 줄 분리
+- [ ] `AlertFixedPhraseSelfTest` 통과(새 문구 줄 폭 포함)
+
+### Opus 확인 포인트 (P48-1, V1)
+- 업데이트 순서가 C6 그대로인지(고유번호 → 거래 → 확인 → 엔진), 버튼 때 창 열 때 토큰을 쓰지 않는지.
+- 실패 시 상태 복귀·입력값 유지, `Updating` 중 명령 재진입 막기.
+- 진행률 보고가 UI 스레드로 넘어오는지.
+
+## P48-2. 업데이트 창·로딩창 XAML · `--update-gallery` (에이전트 G, 이어서)
+
+| 파일(제안) | 내용 |
+|---|---|
+| `Views/Update/UpdateWindow.xaml(.cs)` | PRD §5.5·§5.6·시안 ①②. `ShopSetupWindow`와 같은 틀(머리 아이콘 46·제목·부제 → 구분선 → 버전 칩 → 섹션 "업데이트 내역"(세로 타임라인, 카드 클릭 = 선택) → "외 N개 버전" → 섹션 "업데이트할 버전"(입력칸 + "최신 버전으로" + 칸 아래 안내 색: 정보 파랑 / 경고 주황 / 오류 빨강) → 버튼 줄 닫기·업데이트). 스켈레톤(은은한 반짝임), 최신·오류 상태. **내역 영역만 스크롤**, 창 높이는 작업 영역 안. 코드비하인드는 DWM·소유자·알림창 띄우기만 |
+| `Views/Update/UpdateProgressWindow.xaml(.cs)` | A안: 흰 카드 + 1px 테두리 + 둥근 모서리 + 그림자(5·6차 카드 창 계열), 화면 중앙, Topmost, 작업표시줄 없음, 닫기 없음(Alt+F4 막기). 로고 줄, 제목·부제, 4단계 점·선(지난 단계 체크, 현재 단계 파란 맥박 1.0초), 진행 막대(% 채움 / 흐르는 막대), 막대 설명·`%`·MB, 아래 안내 |
+| `Themes/Layout.xaml`·`Layout.Compact.xaml` | 새 수치는 `Update*` 키로(새 색이 필요하면 `Colors.xaml` 토큰 추가 — 임의 색 금지) |
+| `App.xaml.cs` | `--update-gallery [compact]` — 업데이트 창 4상태(불러오는 중·새 버전(내역 5개 → 3 + 외 2)·최신·오류) + 로딩창 4단계(버전 확인·내려받기 42%·설치·다시 시작)를 가짜 데이터로 한꺼번에(서버 호출 없음). `compact`면 컴팩트 리소스 강제. 배포본 무시 |
+
+**완료 조건**
+- [ ] `dotnet build` 경고 증가 0, `--update-gallery`·`--update-gallery compact`가 뜬다(에이전트가 asInvoker로 낮춰 캡처 → **즉시 되돌림**, 캡처 경로 보고)
+- [ ] 시안과 대조 보고(요소 빠짐 없음), 컴팩트에서 창이 화면을 넘지 않음
+
+### Opus 확인 포인트 (P48-2, V1)
+- 색·글꼴·버튼이 기존 토큰·스타일인지(XAML에 `#` 색 리터럴 grep), 컴팩트 키가 양쪽 사전에 다 있는지.
+- 맥박·흐르는 막대가 창이 닫히면 멈추는지(Storyboard 누수).
+- `app.manifest` 원복 확인(`git diff src/KFTCTaxCAP/app.manifest` 0줄).
+
+## P48-3. 홈 연결 · 게이트 · 엔진 실행 · 앱 종료 (에이전트 G, 이어서)
+
+- `HomeWindow.xaml.cs`: `UpdateWindowRequested` → 한 프레임 뒤 → 진행 중 거래면 Warning(PRD §5.1) → `ShowSetupDialog(new UpdateWindow { Owner = this })`(트레이 메뉴 잠금·
+  종료 처리와 같은 경로). `ShutdownApp`의 설정창 분기에 업데이트 창 추가 — `Updating` 중이면 종료 확인을 띄우지 않고 무시.
+- 게이트(D12): 업데이트 창 `Loaded`에서 `Register`, `Closed`에서 `Unregister`(한 번만). 로딩창 구간에는 업데이트 창이 닫히지 않은 채(숨김 가능) 이어지므로 등록이 유지된다.
+  `HandedOff` 뒤 `Application.Current.Shutdown()`은 UI 스레드에서.
+- 실패(D16): 로딩창 닫기 → 업데이트 창 다시 보이기 → Error 알림창(owner = 업데이트 창).
+
+**완료 조건**
+- [ ] 빌드, `grep -rn "UpdateNotReadyMessage" src` 0건
+- [ ] 에이전트가 가짜 서버로 창을 열어(asInvoker 임시) 새 버전·`320`·text 오류·고유번호 빈 값 화면 캡처 보고 → 즉시 원복. 실제 설치(핸드오프)는 하지 않는다(P48-6)
+- [ ] 창이 열린 동안 결제 요청(KioskSim 또는 `--pos-client-test`) → `E03`, 창을 닫은 뒤 → 정상 처리(로그로)
+
+### Opus 확인 포인트 (P48-3, V1)
+- 게이트 등록·해제 짝: 정상 닫기·실패 후 닫기·예외·앱 종료 모든 경로.
+- `ShowSetupDialog` 재사용으로 설정창과 업데이트 창이 겹치지 않는지.
+
+## CP1 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+
+1. 빌드(일반 + `-p:KftcDistribution=true`), `AlertFixedPhraseSelfTest`·`--update-test self`·`--rtms-test self` 직접 재실행.
+2. 계층: `ViewModels/Update` → `System.Windows` 0건, `Services/Update`·`Protocol/Rtms` → ViewModels·Views 0건.
+3. PRD §5.3 입력 검증·§5.4 순서·§3.2 토큰 시점(버튼 때 새로 발급)이 코드와 같은지.
+4. 성공 판정이 `Kind` 기반인지, 서버 문자열이 화면에 가는 곳.
+5. 게이트 등록·해제 짝, 결제 진행 중 안내, `E03` 경로.
+6. 실패 종류 → 문구(PRD §7·D10·C8) 빠짐 없음, 실패 뒤 상태 복귀.
+7. 로딩창 단계 매핑(C7), 진행률 UI 스레드, 애니메이션 정리.
+8. `--update-gallery` 배포본 무시, `app.manifest`가 `requireAdministrator`인지.
+
+## V1 기록 (P48-1 ~ P48-3, 2026-11-03)
+
+- **P48-1**: 에이전트 G(Opus)가 `ViewModels/Update/` 4개 파일을 만들고 자체 검사 73건을 통과했다(조사 수정 뒤 75건). 메인은 diff 전체를 읽고 스크래치 빌드(경고 0) 후 32비트 리플렉션으로 `AlertFixedPhraseSelfTest.RunAll`을 돌려 True를 확인했다. 지적한 것은 상향 확인창 조사(`Ver 1.0.4으로`)로, 끝자리에 따라 조사를 고르는 `EuroParticle`로 고쳤다. 상세 줄의 서버 머리표 `- `는 떼고 글머리 점은 View가 그린다(메인 판단).
+- **P48-2**: 업데이트 창·로딩창 XAML, `--update-gallery [compact]`. 메인이 캡처 3장을 시안과 대조했다. `app.manifest` diff 0줄, 새 XAML 색 리터럴 0건, 닫기 막기·애니메이션 정리를 확인했다. 시안과 다른 6가지(흰 카드 틀·폭 640/580, 안내 파랑, 입력칸 44, 자리표시 없음, 오류 테두리 → 바깥 빛, 4단계 막대 설명 새 문구)는 P48-4에서 확정한다. 높이 768 화면 스크롤은 미확인.
+- **P48-3**: 홈 연결, 게이트, 로딩창 연결, 종료. 에이전트가 실화면으로 확인한 것: 창이 열린 동안·로딩창 중 999999 → `E03`, 닫은 뒤 `E07`. `Application.Shutdown` 중에는 `Closing` 취소가 무시됐다(순수 WPF 재현). 메인 확인: 루트 빌드 경고 0, `UpdateNotReadyMessage` 0건, manifest 0줄. 메인이 남긴 지적은 아래 CP1 표의 M-2.
+
+## CP1 결과 (2026-11-03, `checkpoint-reviewer` 독립 검증)
+
+판정: **조건부 통과**(H 0 · M 1 · L 4). 리뷰어가 일반·배포 빌드(경고 0), `AlertFixedPhraseSelfTest`, `RtmsProtocolSelfTest` 122, `RtmsServiceSelfTest` 53, `UpdateTestScenarios.RunSelf` 94를 직접 재실행했다. ViewModel 독립 검사(가짜 의존성 주입)도 모두 기대대로였다.
+
+| # | 지적 | 조치 |
+|---|---|---|
+| M-1 | 업데이트 창이 열려 있으면 트레이 메뉴가 `Idle`이라 결제 화면 등이 잠기지 않음 | **사용자 결정**: 설정 창과 같게 "업데이트 중" 표시와 같은 항목 잠금 → 에이전트 G |
+| M-2(메인) | 핸드오프 뒤 `Shutdown`으로 업데이트 창이 닫히며 게이트가 `OnExit`의 `PosServer.Stop`보다 먼저 풀림 | 핸드오프 성공 뒤에는 `Closed`에서 해제하지 않음 → 에이전트 G |
+| L-1 | `CreateDefault` 예외(앱 버전을 4자리로 못 바꿈)를 잡지 않아 앱 종료 | 잡아서 ERROR 로그 + D10 문구 |
+| L-2 | 응답코드 표시에 `Consolas` 글꼴 리터럴 | P48-4에서 사용자 결정 |
+| L-3 | `progSummary`·상세 줄을 정리하지 않음, 주석과 동작 불일치 | 제어 문자 정리·길이 상한, 줄 수는 P48-4 |
+| L-4 | 진행률 보고 빈도 제한 없음 | 100ms 또는 % 변화 때만 반영, 마지막 값은 항상 |
+| (결정) | 로딩창 용량 표시 | **사용자 결정**: 1MB 미만은 KB |
+## P48-4. 실화면 확정 (메인 + 사용자)
+
+메인이 `asInvoker`로 낮춰 `--update-gallery`·`--update-gallery compact`를 띄워 캡처 → 사용자 확인 → 수정(에이전트 G) 반복 → 확정 수치·문구를
+**PRD §5.6 표**(일반·컴팩트)와 §7(네트워크 오류 문구)에 기록 → `app.manifest` 원복.
+
+**실행 기록(2026-11-03)**: CP1 수정은 에이전트 G가 했다. 트레이 메뉴 `UpdateOpen`("업데이트 중", 리더기·가맹점·결제 잠금), KB/MB 표시, `CreateDefault` 예외 처리, 서버 문자열 정리, 진행률 빈도 제한(1만 건 보고 → 103건만 반영), 핸드오프 뒤 게이트 유지를 넣었다. 자체 검사 97건이 통과했고, 메인이 diff를 읽어 확인했다.
+
+실화면 1차: 사용자가 일반 갤러리를 보고 첫 화면을 최신 중심으로 줄이자고 했다. 메인이 가맹점 설정 창을 띄워 대조해 보니 섹션 하위 카드와 버튼 줄이 달랐다.
+- 시안 `mockups/update_window_first_screen.html`(A/B, 새 버전 5개 예시, 전체 내역 창)으로 다시 정했다. 결과는 **가맹점 설정과 같은 틀 + A안 + 전체 내역 창(카드 선택 → "Ver x 선택")**, 응답코드 글꼴은 기존 글꼴, 요약은 줄바꿈, 오류 문구 2개 확정이다.
+- 에이전트 G가 다시 구현했다. `Themes/Update.xaml`, `UpdateHistoryViewModel`·`UpdateHistoryWindow`를 새로 만들었고 자체 검사 108건이 통과했다.
+
+실화면 2차: 일반 모드를 확정했다(시안과 다른 세부 포함). 사용자가 해상도를 **1024×768**(작업 영역 720)로 바꿔 인자 없이 띄웠더니 컴팩트가 자동으로 선택됐다. 모든 창이 작업 영역 안에 들어오고 전체 내역 창은 내역만 스크롤되는 것을 확인해 확정했다. PRD §5.6 표에 기록했다. 실화면용 asInvoker 빌드는 스크래치 폴더에만 했고, `app.manifest` 원복(git diff 0)을 매번 확인했다.
+## P48-5. 하네스 `--update-ui-test self|mock [포트]` (에이전트 H)
+
+운영 ViewModel을 그대로 쓰고, 로딩창·앱 종료·알림창 응답(예/아니오)만 바꿔 끼운다. 엔진은 운영 엔진 + **핸드오프 기록만**(`RecordedOnly`, Phase 47 하네스 방식).
+기대값은 PRD에서(구현을 보고 맞추지 않음).
+
+| # | 시나리오 | 기대 |
+|---|---|---|
+| 1 | self — 입력 검증, 내역 정렬·3개·숨김 수, 상세 줄 | PRD §5.2·§5.3·C6 문구 |
+| 2 | normal(0102~0104), 창 열기 | `Available`, 최신 1.0.4, 내역 3개 내림차순, 입력 기본값 1.0.4, 요청 ①② |
+| 3 | 최신으로 업데이트(확인 예) | 엔진 지정 0104, **①이 새로 발급**(요청 기록 ①② / ①③), `relaunchInTray=false`, 핸드오프 기록, 앱 종료 요청 1회 |
+| 4 | 지정 1.0.2 / 하향 1.0.0(서버 표에 0100 추가) | 확인창 문구 상향·하향 구분, ③ `prog_ver_code` 0102·0100 |
+| 5 | 확인창 아니오 | 엔진 호출 0, 상태 그대로 |
+| 6 | 토큰 만료 — 창 연 뒤 `/__mock/expire-tokens` → 업데이트 | 새 토큰으로 ③ 성공 |
+| 7 | `download-320` | 실패, 로딩창 닫기, `Available` 복귀·입력값 유지, Error "프로그램 버전 정보 없음" |
+| 8 | ① `token-text-error`(창 열기) | `Error` 상태, "서버 응답을 해석할 수 없습니다" |
+| 9 | `hash-mismatch` | "내려받은 파일이 올바르지 않습니다" |
+| 10 | 연결 거부 / `delay` | `Error` 상태 → 시나리오 normal로 바꾼 뒤 다시 시도 → `Available` |
+| 11 | 고유번호 빈 값(주입) | Error 고유번호 문구, ③ 요청 0건 |
+| 12 | 진행 중 거래(주입 true) | Warning, 엔진 호출 0 |
+| 13 | 최신 = 현재(`--versions` 현재만) | `UpToDate`, 입력 비어 있음·버튼 꺼짐 |
+| 14 | 핸드오프 실패(주입) | 준비 실패 공통 문구(D10) |
+
+**완료 조건**: `self`·`mock` 전부 통과, 실행 뒤 `UPDATE` 레지스트리 값·`update\` 폴더 정리.
+
+## CP2 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+
+1. 하네스 기대값이 PRD·이 문서 C6·D10~D16에서 왔는지, 운영 코드 경로를 쓰는지.
+2. CP1 지적 반영 확인.
+3. 회귀: `--update-test self|mock`, `--rtms-test self|mock`, `AlertFixedPhraseSelfTest` 직접 재실행.
+4. PRD §5.6 기록이 실화면 결과와 맞는지.
+
+## CP2 결과 (2026-11-03, `checkpoint-reviewer` 독립 검증)
+
+판정: **조건부 통과**(H 0 · M 1 · L 6). 리뷰어가 직접 재실행한 것:
+- 빌드: 일반(`--no-incremental`)·배포·RtmsMock 모두 경고 0.
+- 하네스·자체 검사: `AlertFixedPhraseSelfTest`, `--rtms-test self` 122/53, `--update-test self` 94, `--update-ui-test self` 102, `--rtms-test mock` 101, `--update-test mock` 113, `--update-ui-test mock` 68 — 모두 통과.
+
+| # | 지적 | 조치 |
+|---|---|---|
+| M-1 | PRD §5.5·§5.6에 예전 "세로 타임라인·더보기" 행이 남아 A안과 충돌 | 메인이 PRD를 정리했다(대체 표시) |
+| L-1 | CP1 수정 3건(문자열 정리·빈도 제한·KB/MB)이 저장된 하네스에 없음 | 에이전트 H — **진행 중 중단** |
+| L-2 | 운영 기본 팩토리 경로(`CreateDefault`·`DefaultQueryVersionAsync` 등)는 하네스가 안 탐 | P48-6 E2E M1~M4에서 확인 |
+| L-3 | 최신 > 현재인데 `updateList`가 비었거나 최신 항목이 없을 때 화면이 어색함 | **사용자 결정**: 응답 형식 오류(Malformed)로 막고, 수동·자동 모두 적용(PRD §3.3 "내역 일관성"). 판정은 `RtmsClient.GetVersionAsync` 한 곳 → 에이전트 G — **진행 중 중단** |
+| L-4 | 1,048,575바이트가 "1024 KB"로 보임 | 반올림 뒤 1024 이상이면 MB → 에이전트 G — **진행 중 중단** |
+| L-5 | `NoNewerVersion` 문구가 줄 폭 검사에 없음 | 등록 → 에이전트 G — **진행 중 중단** |
+| L-6 | PRD 문구(입력 오류 빨간 테두리), S1 빈 입력 안내 미검사 | PRD는 메인이 정리했다. 하네스는 에이전트 H — **진행 중 중단** |
+
+**중단 지점(2026-11-03, 사용자 요청으로 잠시 멈춤)** — 두 에이전트 모두 작업 도중 멈췄으므로 이어서 할 때 상태부터 확인한다.
+- **에이전트 G(L-3·L-4·L-5)**: `RtmsClient.cs`, `RtmsServiceSelfTest.cs`, `UpdateProgressViewModel`, `UpdateMessages`, `AlertFixedPhraseSelfTest` 등을 고친 상태이고, 회귀 실행 직전에 멈췄다. 임시 검사 파일 `src/KFTCTaxCAP/Services/Diagnostics/TempUpdateWindowSelfCheck.cs`가 남아 있다 — **커밋 전에 지운다**.
+- **에이전트 H(L-1·L-6·L-3 시나리오)**: `UpdateUiTestScenarios.cs`, `UpdateTestScenarios.cs`(Phase 47 시나리오 추가 중), `RtmsMock`(시나리오 추가) 상태에서 멈췄다.
+- 정리 확인: 가짜 서버 프로세스 0, `UPDATE` 키 없음, 테스트 임시 폴더 없음.
+- **재개(2026-11-04)**: 두 에이전트가 마무리했다. G는 판정 `RtmsClient.cs:114/135`, `RtmsServiceSelfTest` 59, 임시 파일 삭제. H는 하네스 S11~S13·#15·#17, 가짜 서버 시나리오 `version-list-empty`·`version-list-missing-latest`. 메인 V1: diff를 읽고, 일반(`--no-incremental`)·배포·RtmsMock·루트 빌드 경고 0, 가짜 서버로 `--update-ui-test self|mock`·`--update-test self|mock`·`--rtms-test mock`·SelfTest 3종 직접 재실행 전부 통과.
+- ~~재개 순서~~:
+  1. 두 에이전트를 SendMessage로 이어서 마무리시킨다(같은 에이전트 — 맥락 유지).
+  2. 메인 V1: diff를 읽고, 빌드하고, 하네스 전체를 재실행한다.
+  3. P48-6 E2E.
+## P48-6. E2E · 마무리 (메인 + 사용자, V3)
+
+**준비**: `make_installer.ps1 -Dev -Version 1.0.2`(새 코드를 넣은 개발용 1.0.2 재설치), `-Dev -Version 1.0.3 -UpdatePackage`,
+`-Dev -Version 1.0.1 -UpdatePackage`(하향용). 가짜 서버 버전 표 0101·0103 + 파일(`POST /__mock/file`로 버전마다 교체), `RTMS_BASE_URL` 기록.
+
+| # | 흐름 | 사용자 | 판정 |
+|---|---|---|---|
+| M1 | 새 코드 1.0.2 설치 → 홈 → 업데이트 창 | UAC·관찰 | 새 버전 상태, 내역, 기본값 최신 |
+| M2 | 최신(1.0.3)으로 업데이트 | 예 클릭·관찰 | 로딩창 단계 진행 → 로딩창 exe → 1.0.3 홈 화면, ④ |
+| M3 | 1.0.3에서 하향 1.0.1(지정) | 입력·예 | 하향 확인 문구, 1.0.1로 재실행, ④ `0101` |
+| M4 | 창 열고 10분 경과(또는 `expire-tokens`) 뒤 업데이트 | 대기·클릭 | 새 토큰으로 진행 |
+| M5 | 결제 중 차단 / 창 열린 동안 결제 → `E03` / 고유번호 빈 값 / `320` / text 오류 | 클릭 | PRD §7 문구 그대로 |
+| M6 | `--tray` 기동 → 트레이로 홈 열기 → 업데이트 | 조작 | 새 버전이 **홈 화면**으로 뜸(D11) |
+
+**마무리**: ROADMAP Phase 48 체크·상태, 이 문서 검증 기록, PRD §5.6·§7 반영, "Phase 48 → 49 인계"(로딩창 ViewModel·창 공개 API, 갤러리, 남은 미확정) →
+사용자 보고 → 확인 후 커밋 → **S4**.
+
+**실행 결과(2026-11-04, V3 — 메인 직접, 사용자는 클릭·UAC·관찰)**
+
+관리자 권한 앱이라 메인의 화면 도구로는 창을 찾거나 클릭할 수 없다(UIPI — 창 목록에도 안 잡힘). 화면 캡처는 된다. 그래서 클릭은 사용자가 했고, 메인은 캡처·앱 로그·가짜 서버 요청 기록·결제 탐침(999999)·설치 버전으로 판정했다.
+
+준비:
+- `make_installer.ps1 -Dev -Version 1.0.2`(새 코드), `-Dev -Version 1.0.3 -UpdatePackage`, `-Dev -Version 1.0.1 -UpdatePackage`.
+- 가짜 서버 `--file <zip> --start` + `/__mock/versions?set=…`, `RTMS_BASE_URL` 기록.
+
+| # | 결과 | 근거 |
+|---|---|---|
+| M1 | ✅ | 1.0.2(`cbab00a-dirty`) `/SILENT` 설치 종료 코드 0. 업데이트 창 "Ver 1.0.2 → Ver 1.0.3", 요청 ①②. **창이 열린 동안 999999 → `E03`**(열기 전 `E07`) |
+| M5 | ✅ | `download-320` → Error 알림 "프로그램 버전 정보 없음", 창 복귀·입력 1.0.3 유지, 버튼마다 ①③(사용자가 두 번 눌러 알림 두 번). `token-text-error` → 오류 상태 "서버 응답을 해석할 수 없습니다.", normal로 바꾼 뒤 다시 시도 → 새 버전 상태 |
+| M4 | ✅ | 창을 연 뒤 `/__mock/expire-tokens`(4개) → 업데이트 → 새 ①로 ③ 성공 |
+| M2 | ✅ 약 10초 | 1.0.2 → 1.0.3. 요청 ①③ / (새 앱) ①④ `prog_ver_code=0103`·`pos_uniqure_no` 11자리. 대기 삭제, `update\`·`%TEMP%` 정리, 새 앱 홈 화면 |
+| M3 | ✅ | 가짜 서버를 0101 zip으로 다시 띄움(제어 주소 업로드는 가짜 서버 본문 상한 16MB < zip 22.9MB라 끊김 — 테스트 도구 한계). 최신 상태 창 → 1.0.1 입력 → 주황 하향 경고 → 하향 확인창 문구(PRD §5.4-3) → 1.0.1 재실행, ①③(0101)/①④(0101) |
+| M6 | ✅(1건 인계) | 1.0.1 `--tray` 기동("트레이로 시작") → 트레이 아이콘으로 홈 → 업데이트 창(이전 버전 한 줄 행 1.0.2 보임). **트레이 메뉴 "● 업데이트 중" + 리더기·가맹점·결제 잠금**(CP1 M-1). 업데이트 → 로딩창 exe `mode=normal`, "앱 재실행 (인자 없음)" → 1.0.3, ④ 성공. **단, 새 홈 창이 VS Code·가짜 서버 창 뒤에 떠서 보이지 않았다**(IsWindowVisible=true, 최소화 아님, 화면 가운데 — 활성화되지 않음). 사용자 결정: Phase 49에서 고친다 |
+
+| M7 전체 내역 창(사용자 요청으로 추가) | ✅ | 설치된 1.0.3, 가짜 서버 버전 표 0104~0108(새 버전 5개). 업데이트 창: 1.0.8 카드 + 이전 1.0.7·1.0.6 한 줄 + "외 2개 버전 · 전체 내역 보기 (총 5개) ›". 전체 내역 창: "Ver 1.0.3 이후 새 버전 5개 · 최신이 위", 카드 5개, 1.0.4 선택 → "Ver 1.0.4 선택" → 입력칸 1.0.4, 안내 "Ver 1.0.4로 업데이트합니다. 최신 버전은 1.0.8입니다."(조사 확인). 다시 열어 1.0.6 선택 후 닫기 → 입력 1.0.4 그대로. 요청은 ①②뿐(③ 없음) |
+
+정리: 가짜 서버 종료, `UPDATE` 키 삭제. 설치본은 개발용 1.0.3(실행 중)으로 둔다. 솔루션 빌드 경고 0, 의존 방향 grep 0건(Protocol/Rtms·Services/Update·ViewModels/Update), `UpdateNotReadyMessage` 0건, manifest diff 0.
+
+미확인:
+- 결제 진행 중 Warning을 실제 진행 중 거래로 보지 못했다(하네스·코드로만).
+- 고유번호 빈 값은 P48-3 실화면·하네스로 대신했다.
+- 핸드오프 뒤 게이트 유지(CP1 M-2)는 코드·로그로만 봤다. `Shutdown` 직전 틈에 결제를 넣어 보는 실측은 하지 않았다.
+- Win7·실서버(Phase 50).
+
+## Phase 48 → 49 인계
+
+**Phase 49가 쓸 공개 API** (`KFTCTaxCAP.ViewModels.Update` / `Views.Update`)
+- `UpdateProgressViewModel(current, target?, SynchronizationContext?)`: `ProgressSink`(엔진 `IProgress<UpdateProgress>`, 100ms·% 변화 때만 UI 반영), `EnterRestartStage()`, 4단계·막대·KB/MB 표시.
+- `UpdateProgressWindow(vm)`(A안, Topmost, 닫기 없음, `CloseFromCode()`) — 자동 업데이트 "버전 확인" 단계에서도 그대로 쓴다. 진입은 `CheckingVersion` 보고로 1단계, 제목은 목표를 모르면 확인 중 문구.
+- `--update-gallery [compact]`: 로딩창 4단계 포함.
+- ② 내역 일관성 판정은 `RtmsClient.GetVersionAsync`에 있다. 자동 업데이트도 이 판정을 그대로 탄다(Malformed → 건너뛰고 정상 기동).
+
+**Phase 49에 넘기는 일**
+1. **업데이트 뒤 새 앱 홈 창이 맨 앞으로 오지 않음**(M6). 로딩창 exe가 닫기 전에 `AllowSetForegroundWindow(새 PID)`를 하거나, 새 앱이 업데이트 직후 기동(`INSTALL_RESULT`가 있을 때)이면 홈 창을 활성화한다. 로딩창 → 로딩창 exe → 새 앱 전환 작업과 함께 본다.
+2. 핸드오프 성공 뒤 `Application.Shutdown`이 앱 로딩창을 닫으므로, 로딩창 exe 창이 같은 자리에서 이어받아야 한다(P48-3 관찰 — 로딩창이 프로세스 종료보다 약 90ms 먼저 사라짐).
+3. 완료 토스트(수동·자동 공통, 트레이 기동 생략 — PRD §5.6).
+4. 가짜 서버 `/__mock/file` 업로드 상한 16MB(실제 zip 22.9MB) — E2E는 `--file`로 다시 띄워야 한다. 필요하면 상한을 올린다(테스트 도구).
+
+**E2E 뒤 수정(2026-11-04)**: 사용자가 이전 버전 줄이 누를 때마다 펼침이 토글돼 어색하다고 지적했다(1.0.7 → 1.0.6 → 1.0.7을 누르면 1.0.7이 접힘). 사용자 결정은 **"선택한 줄만 펼침"**이다. 에이전트 G가 `UpdateEntryViewModel.IsExpanded = IsSelected`로 바꾸고 토글 명령을 없앴다. 선택은 `Validate` 한 곳에서 정한다. 하네스 S4를 6단계 규칙으로 다시 썼고, `--update-ui-test self`·`mock`이 통과했다. 메인은 diff를 읽고 `self`를 재실행해 통과를 확인했다. 사용자가 갤러리(asInvoker 임시 빌드, manifest 원복 확인)에서 직접 눌러 확인했다. PRD §5.6 "업데이트 내역 배치" 행에 기록했다.

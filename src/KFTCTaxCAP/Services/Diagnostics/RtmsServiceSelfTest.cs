@@ -154,6 +154,37 @@ internal static class RtmsServiceSelfTest
             hash != DownloadVerifier.ComputeSha256Hex(new ArraySegment<byte>(buffer)), "오프셋 무시");
     }
 
+    private static void RunVersionConsistencyCases()
+    {
+        const string ok = "{\"respCode\":\"000\",\"respMessage\":\"정상 완료\",\"latestProgVerCode\":\"{0}\",\"progTypeName\":\"국세 베리어프리\"{1}}";
+        string Entry(string code) => "{\"progVerCode\":\"" + code + "\",\"progSummary\":\"요약 " + code + "\",\"progDetail\":\"- 설명\"}";
+        string Body(string latest, string? list) => ok.Replace("{0}", latest).Replace("{1}", list is null ? "" : ",\"updateList\":[" + list + "]");
+
+        var cases = new (string Name, string Body, bool ExpectSuccess, string DetailMustContain)[]
+        {
+            ("정상(최신 포함)", Body("0104", Entry("0102") + "," + Entry("0103") + "," + Entry("0104")), true, ""),
+            ("내역 빈 배열", Body("0104", ""), false, "내역 0건: 없음"),
+            ("updateList 필드 없음", Body("0104", null), false, "내역 0건: 없음"),
+            ("최신 항목만 빠짐", Body("0104", Entry("0102") + "," + Entry("0103")), false, "내역 2건: 0102,0103"),
+            ("최신 = 현재 + 빈 목록(정상)", Body("0101", ""), true, ""),
+            ("최신 < 현재 + 빈 목록(지금 동작 유지 — 정상)", Body("0100", ""), true, ""),
+        };
+        foreach (var c in cases)
+        {
+            RunNoThrow($"클라이언트 ② 내역 일관성 — {c.Name}", () =>
+            {
+                using var stub = RawHttpStub.Start(async st => await st.WriteHttpAsync(200, "application/json;charset=UTF-8", c.Body));
+                var r = Client(stub, 3, 3).GetVersionAsync("eyJ.test.token", "0101").GetAwaiter().GetResult();
+                bool pass = c.ExpectSuccess
+                    ? r.Outcome.Kind == RtmsOutcomeKind.Success && r.Value is not null
+                    : r.Outcome.Kind == RtmsOutcomeKind.Malformed && r.Value is null && !r.Outcome.ServerAnswered
+                      && r.Outcome.RespCode == "000" && r.Outcome.Detail is string d && d.Contains("최신 0104") && d.Contains(c.DetailMustContain)
+                      && r.Outcome.BodyPreview is not null;
+                return (pass, r.Outcome.ToString());
+            });
+        }
+    }
+
     private static DownloadParts Parts(string length, string hash, ArraySegment<byte> file) => new("test.zip", length, hash, file);
 
     // ------------------------------------------------------------------
@@ -186,6 +217,9 @@ internal static class RtmsServiceSelfTest
                 .GetAwaiter().GetResult();
             return (o.Kind == RtmsOutcomeKind.NetworkError, o.ToString());
         });
+
+        // 1-b) ② 내역 일관성(PRD §3.3 "내역 일관성", Phase 48 CP2) — 현재 0101로 요청, 루프백 응답기가 ② JSON을 돌려준다.
+        RunVersionConsistencyCases();
 
         // 2) HTTP 500 + JSON respCode — 본문을 버리지 않고 판정(EnsureSuccessStatusCode 없음).
         RunNoThrow("클라이언트 HTTP 500 + JSON respCode 901 → Rejected", () =>

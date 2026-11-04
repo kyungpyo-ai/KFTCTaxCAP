@@ -10,6 +10,10 @@ public enum TrayMenuState
     PaymentInProgress,
     ReaderSetupOpen,
     ShopSetupOpen,
+
+    /// <summary>업데이트 창이 열려 있음(Phase 48, 2026-11-03 사용자 결정) — 설정 창이 열렸을 때와 같이 설정·결제 항목을 잠근다.
+    /// 트레이 메뉴에 업데이트 항목은 없으므로 "열림" 표시 대상은 없고, "열기"를 누르면 업데이트 창이 앞으로 온다(HomeWindow).</summary>
+    UpdateOpen,
 }
 
 /// <summary>트레이 메뉴 항목 선택 결과 — 실제 창 복원/오픈/종료는 View(HomeWindow)가 한다.</summary>
@@ -48,6 +52,7 @@ public sealed partial class TrayMenuViewModel
         TrayMenuState.PaymentInProgress => "결제 진행 중",
         TrayMenuState.ReaderSetupOpen => "리더기 설정 중",
         TrayMenuState.ShopSetupOpen => "가맹점 설정 중",
+        TrayMenuState.UpdateOpen => "업데이트 중",
         _ => "실행 중",
     };
 
