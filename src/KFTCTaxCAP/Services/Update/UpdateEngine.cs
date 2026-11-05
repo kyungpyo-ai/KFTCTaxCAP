@@ -364,7 +364,8 @@ internal sealed class UpdateEngine
         HandoffResult handoff;
         try
         {
-            handoff = await _handoff.HandOffAsync(new HandoffRequest(extract.SetupPath!, targetCode, relaunchInTray), ct).ConfigureAwait(false);
+            // 현재 버전은 로딩창 exe 부제용(--current, Phase 49 계약 C12).
+            handoff = await _handoff.HandOffAsync(new HandoffRequest(extract.SetupPath!, targetCode, relaunchInTray, current), ct).ConfigureAwait(false);
         }
         catch (OperationCanceledException)
         {

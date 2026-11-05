@@ -26,8 +26,21 @@
   </PropertyGroup>
 
   <!--
+    Phase 49 P49-3(실행계획서 D25·계약 C14): Pretendard 3개를 앱 폴더의 원본 파일 그대로 "링크된 Resource"로 넣는다 — 저장소에 복사본을
+    두지 않고, 빌드 결과는 exe 내부 리소스라 단일 exe 원칙이 유지된다(외부 dll·파일 없음, exe 약 8MB). Link 경로를 앱과 같은 Assets\Fonts\로
+    두어 pack URI(pack://application:,,,/Assets/Fonts/#Pretendard)도 앱 Typography.xaml과 같은 문자열이 된다. 코드·XAML 참조가 아니다.
+  -->
+  <ItemGroup>
+    <Resource Include="..\KFTCTaxCAP\Assets\Fonts\Pretendard-Regular.ttf" Link="Assets\Fonts\Pretendard-Regular.ttf" />
+    <Resource Include="..\KFTCTaxCAP\Assets\Fonts\Pretendard-Medium.ttf" Link="Assets\Fonts\Pretendard-Medium.ttf" />
+    <Resource Include="..\KFTCTaxCAP\Assets\Fonts\Pretendard-Bold.ttf" Link="Assets\Fonts\Pretendard-Bold.ttf" />
+  </ItemGroup>
+
+  <!--
     자체 검사 전용(-p:UpdaterSelfTest=true): 시간 제한을 몇 초로 줄이고 단일 인스턴스 Mutex 이름을 바꾼다(UpdaterFlow).
     실행 중인 실제 앱의 Mutex와 겹치지 않게 시간 초과 경로를 확인하기 위함. 일반·배포 빌드는 이 값을 켜지 않는다.
+    Phase 49부터 INSTALL_RESULT 레지스트리 키(KFTCTaxCAP_UpdaterSelfTest\UPDATE)와 로그 폴더(%TEMP%\KFTCTaxCAP_UpdaterSelfTest\log)도
+    운영 값과 나눈다 — 앱·하네스가 쓰는 UPDATE 키와 운영 updater 로그에 섞이지 않게.
   -->
   <PropertyGroup Condition="'$(UpdaterSelfTest)' == 'true'">
     <DefineConstants>$(DefineConstants);UPDATER_SELFTEST</DefineConstants>

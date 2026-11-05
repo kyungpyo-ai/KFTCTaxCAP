@@ -420,6 +420,17 @@
     <Thickness x:Key="UpdateProgressFooterPadding">0,14,0,0</Thickness>
     <sys:Double x:Key="UpdateProgressFooterIconSize">13</sys:Double>
 
+    <!-- 업데이트 결과 알림(Phase 49 P49-2, PRD §5.6·계약 C11) — 작업 영역 오른쪽 아래 카드. 창 가장자리 = 작업 영역 모서리이고, 카드와 모서리
+         사이 여백은 그림자 여백(알림창 AlertShadowMargin과 같은 값 — 2026-11-04 P49-4 실화면 확정, PRD §5.6). 아이콘은 알림창 아이콘(40) 그대로. -->
+    <Thickness x:Key="UpdateResultNoticeShadowMargin">32,24,32,40</Thickness>
+    <sys:Double x:Key="UpdateResultNoticeCardWidth">340</sys:Double>
+    <CornerRadius x:Key="UpdateResultNoticeCardCornerRadius">12</CornerRadius>
+    <Thickness x:Key="UpdateResultNoticeCardPadding">18,16,20,16</Thickness>
+    <Thickness x:Key="UpdateResultNoticeTextMargin">14,0,0,0</Thickness>
+    <sys:Double x:Key="UpdateResultNoticeTitleFontSize">15</sys:Double>
+    <sys:Double x:Key="UpdateResultNoticeBodyFontSize">13</sys:Double>
+    <Thickness x:Key="UpdateResultNoticeBodyMargin">0,3,0,0</Thickness>
+
     <!-- 업데이트 창 틀(머리·구분선·그림자 — ShopSetupWindow와 같은 값을 키로) -->
     <Thickness x:Key="UpdateWindowOuterMargin">16</Thickness>
     <sys:Double x:Key="UpdateWindowShadowOpacity">0.12</sys:Double>

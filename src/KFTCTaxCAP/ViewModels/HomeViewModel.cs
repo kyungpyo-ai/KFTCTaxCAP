@@ -38,7 +38,13 @@ public sealed partial class HomeViewModel : ObservableObject
 
     /// <summary>"최신 버전 업데이트" 헤더 버튼(Phase 48, docs/app_update/PRD.md §5.1) — 실제 업데이트 창 생성/오픈과
     /// 결제 진행 중 안내는 View가 담당한다. 이전의 "준비 중" 안내는 PRD §5.1대로 제거했다.</summary>
+#if KFTC_UPDATE_DISABLED
+#pragma warning disable CS0067 // 업데이트 기능을 끈 빌드에서는 내지 않는다(View 구독은 그대로 둠)
+#endif
     public event EventHandler? UpdateWindowRequested;
+#if KFTC_UPDATE_DISABLED
+#pragma warning restore CS0067
+#endif
 
     /// <summary>아직 동작이 없는 헤더 버튼(로그 전송)의 "준비 중" 안내(2026-10-15, 외부 업체 테스트 배포 전 — 눌러도
     /// 반응이 없어 고장처럼 보였다). 다른 ViewModel과 같은 <see cref="AlertMessage"/> 패턴.</summary>
@@ -58,6 +64,16 @@ public sealed partial class HomeViewModel : ObservableObject
     [RelayCommand]
     private void SendLog() => AlertRequested?.Invoke(this, new AlertMessage(AlertKind.Info, LogSendNotReadyMessage));
 
+    /// <summary>
+    /// 업데이트 기능을 끈 빌드(<c>KFTC_UPDATE_DISABLED</c> — <c>scripts/make_installer.ps1 -DisableUpdate</c>, 2026-11-04 외부 업체 1.0.1 제공용)에서
+    /// "최신 버전 업데이트" 버튼이 띄우는 안내. 1.0.0(2026-10-15)과 같은 문구다.
+    /// </summary>
+    internal const string UpdateNotReadyMessage = "준비 중인 기능입니다.\n업데이트는 다음 버전에서 제공됩니다.";
+
     [RelayCommand]
+#if KFTC_UPDATE_DISABLED
+    private void UpdateVersion() => AlertRequested?.Invoke(this, new AlertMessage(AlertKind.Info, UpdateNotReadyMessage));
+#else
     private void UpdateVersion() => UpdateWindowRequested?.Invoke(this, EventArgs.Empty);
+#endif
 }

@@ -1,0 +1,70 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <!--
+        로딩창 exe 치수 — 일반 모드(7차 Phase 49 P49-3, 실행계획서 계약 C14). 외부 참조 금지라 앱 리소스를 링크하지 않고 값을 옮겨 둔다.
+        키 이름은 앱 키와 같다 — 하네스(P49-5)가 앱 src/KFTCTaxCAP/Themes/Layout.xaml의 같은 키와 값을 비교한다.
+        앱 로딩창(UpdateProgressWindow.xaml)이 쓰는 키만 옮겼다. 주석의 줄 번호는 옮길 때(2026-11-04) 앱 파일 기준.
+        Program이 컴팩트 인자(compact 플래그) 여부로 이 파일과 짝 파일 중 하나만 병합한다(앱 App.OnStartup과 같은 방식).
+    -->
+    <!-- 출처: 앱 Themes/Layout.xaml:394 UpdateProgressCardWidth -->
+    <sys:Double x:Key="UpdateProgressCardWidth">460</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:395 UpdateProgressCardCornerRadius -->
+    <CornerRadius x:Key="UpdateProgressCardCornerRadius">16</CornerRadius>
+    <!-- 출처: 앱 Themes/Layout.xaml:396 UpdateProgressCardPadding -->
+    <Thickness x:Key="UpdateProgressCardPadding">32,30,32,28</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:397 UpdateProgressLogoBoxSize -->
+    <sys:Double x:Key="UpdateProgressLogoBoxSize">36</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:398 UpdateProgressLogoCornerRadius -->
+    <CornerRadius x:Key="UpdateProgressLogoCornerRadius">10</CornerRadius>
+    <!-- 출처: 앱 Themes/Layout.xaml:399 UpdateProgressLogoGlyphSize -->
+    <sys:Double x:Key="UpdateProgressLogoGlyphSize">20</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:400 UpdateProgressLogoFontSize -->
+    <sys:Double x:Key="UpdateProgressLogoFontSize">13</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:401 UpdateProgressLogoMargin -->
+    <Thickness x:Key="UpdateProgressLogoMargin">0,0,0,18</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:374 UpdateFieldGapMargin -->
+    <Thickness x:Key="UpdateFieldGapMargin">10,0,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:402 UpdateProgressTitleFontSize -->
+    <sys:Double x:Key="UpdateProgressTitleFontSize">20</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:403 UpdateProgressSubtitleFontSize -->
+    <sys:Double x:Key="UpdateProgressSubtitleFontSize">13.5</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:404 UpdateProgressSubtitleMargin -->
+    <Thickness x:Key="UpdateProgressSubtitleMargin">0,6,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:405 UpdateStepsMargin -->
+    <Thickness x:Key="UpdateStepsMargin">0,26,0,22</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:406 UpdateStepDotSize -->
+    <sys:Double x:Key="UpdateStepDotSize">28</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:407 UpdateStepDotSlotGridLength -->
+    <GridLength x:Key="UpdateStepDotSlotGridLength">34</GridLength>
+    <!-- 출처: 앱 Themes/Layout.xaml:408 UpdateStepPulseMargin -->
+    <Thickness x:Key="UpdateStepPulseMargin">-7</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:409 UpdateStepDotFontSize -->
+    <sys:Double x:Key="UpdateStepDotFontSize">12</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:410 UpdateStepCheckSize -->
+    <sys:Double x:Key="UpdateStepCheckSize">13</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:411 UpdateStepLineMargin -->
+    <Thickness x:Key="UpdateStepLineMargin">0,13,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:412 UpdateStepLabelFontSize -->
+    <sys:Double x:Key="UpdateStepLabelFontSize">12.5</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:413 UpdateStepLabelMargin -->
+    <Thickness x:Key="UpdateStepLabelMargin">0,8,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:414 UpdateBarHeight -->
+    <sys:Double x:Key="UpdateBarHeight">8</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:415 UpdateBarCornerRadius -->
+    <CornerRadius x:Key="UpdateBarCornerRadius">4</CornerRadius>
+    <!-- 출처: 앱 Themes/Layout.xaml:416 UpdateBarInfoFontSize -->
+    <sys:Double x:Key="UpdateBarInfoFontSize">12.5</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:417 UpdateBarInfoMargin -->
+    <Thickness x:Key="UpdateBarInfoMargin">0,9,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:418 UpdateProgressFooterFontSize -->
+    <sys:Double x:Key="UpdateProgressFooterFontSize">12</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:419 UpdateProgressFooterMargin -->
+    <Thickness x:Key="UpdateProgressFooterMargin">0,18,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:420 UpdateProgressFooterPadding -->
+    <Thickness x:Key="UpdateProgressFooterPadding">0,14,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.xaml:421 UpdateProgressFooterIconSize -->
+    <sys:Double x:Key="UpdateProgressFooterIconSize">13</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.xaml:435 UpdateMessageIconMargin -->
+    <Thickness x:Key="UpdateMessageIconMargin">0,0,5,0</Thickness>
+</ResourceDictionary>

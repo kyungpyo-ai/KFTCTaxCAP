@@ -1,0 +1,12 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        로딩창 exe 아이콘(7차 Phase 49 P49-3, 계약 C14). 키 이름·값은 앱 Themes/Update.xaml과 같다(하네스 P49-5가 비교).
+        UpdateInfoGlyph는 앱에서도 로딩창 창 리소스(UpdateProgressWindow.xaml Window.Resources)에 있어 여기서도 창 리소스에 둔다.
+    -->
+
+    <!-- 출처: 앱 Themes/Update.xaml:12 UpdateRefreshGlyph(로고 상자 안 새로고침 기호) -->
+    <Geometry x:Key="UpdateRefreshGlyph">M21,12 A9,9 0 0 1 5.5,18.2 M3,12 A9,9 0 0 1 18.5,5.8 M18.5,2 L18.5,5.8 L14.7,5.8 M5.5,22 L5.5,18.2 L9.3,18.2</Geometry>
+    <!-- 출처: 앱 Themes/Update.xaml:14 UpdateCheckGlyph(지난 단계 체크) -->
+    <Geometry x:Key="UpdateCheckGlyph">M5,12.5 L9.5,17 L19,7.5</Geometry>
+</ResourceDictionary>

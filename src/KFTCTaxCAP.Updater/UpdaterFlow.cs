@@ -3,6 +3,7 @@ using System.ComponentModel;
 using System.Diagnostics;
 using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Security.AccessControl;
 using System.Text;
 using System.Threading;
@@ -17,8 +18,10 @@ namespace KFTCTaxCAP.Updater;
 /// <item>2. 앱 PID 종료 대기 최대 30초 — 넘으면 WARN 후 진행(설치 파일의 <c>taskkill</c>이 정리).</item>
 /// <item>3. 설치 파일 무인 실행, 종료 대기 최대 5분 — 실행 실패 <c>START_FAILED</c>, 초과 <c>TIMEOUT</c>(설치 파일은 죽이지 않음).</item>
 /// <item>4. <c>INSTALL_RESULT</c> 기록(계약 C1).</item>
-/// <item>5. 성공·실패와 관계없이 앱 재실행(작업 폴더 = 앱 폴더) — <c>finally</c>에서 반드시 시도.</item>
-/// <item>6. 새 앱의 단일 인스턴스 Mutex가 생길 때까지 최대 60초 확인 — 넘으면 WARN 후 종료.</item>
+/// <item>5. 성공·실패와 관계없이 앱 재실행(작업 폴더 = 앱 폴더) — <c>finally</c>에서 반드시 시도. 실행 직전에 창을 4단계 "다시 시작"으로 넘기고,
+/// 새 앱 준비됨 이벤트를 만들어 이름을 환경 변수로 넘긴다. 실행 직후 <c>AllowSetForegroundWindow</c>(Phase 49 계약 C13).</item>
+/// <item>6. 새 앱이 준비됨 이벤트를 Set할 때까지 최대 60초 — 단 새 앱 Mutex가 보인 뒤로는 최대 10초만 더 기다린다(이벤트를 모르는 옛 앱으로
+/// 하향했을 때·ShellExecute 대체 경로). Phase 47은 Mutex가 보이면 바로 닫아 새 앱 홈 창이 뜨기 전에 로딩창이 사라지는 빈 틈이 있었다(계약 C13).</item>
 /// </list>
 /// 성공·실패 판정은 하지 않는다 — 새 앱이 자기 버전 = 목표 버전으로 판정한다(PRD §4.2 8단계).
 /// </summary>
@@ -27,19 +30,28 @@ internal sealed class UpdaterFlow
 #if UPDATER_SELFTEST
     // 자체 검사 전용 빌드(-p:UpdaterSelfTest=true) — 시간 초과 경로를 몇 초 안에 돌려 보고, 실행 중인 실제 앱의 Mutex와
     // 겹치지 않게 이름을 바꾼다. 일반·배포 빌드에는 들어가지 않는다.
+    // 준비됨 전체 상한만 줄인다. Mutex 뒤 추가 대기(10초)는 운영 값 그대로 — 그 값 자체를 확인하려고.
     private static readonly TimeSpan AppExitTimeout = TimeSpan.FromSeconds(3);
     private static readonly TimeSpan SetupTimeout = TimeSpan.FromSeconds(4);
-    private static readonly TimeSpan MutexTimeout = TimeSpan.FromSeconds(5);
+    private static readonly TimeSpan AppReadyTimeout = TimeSpan.FromSeconds(20);
 #else
     // 계약 C3의 시간 제한
     private static readonly TimeSpan AppExitTimeout = TimeSpan.FromSeconds(30);
     private static readonly TimeSpan SetupTimeout = TimeSpan.FromMinutes(5);
-    private static readonly TimeSpan MutexTimeout = TimeSpan.FromSeconds(60);
+    // 계약 C13 — 새 앱 준비됨 대기 전체 상한(Phase 47 Mutex 대기와 같은 60초)
+    private static readonly TimeSpan AppReadyTimeout = TimeSpan.FromSeconds(60);
 #endif
+    // 계약 C13 — 새 앱 Mutex가 보인 뒤 준비됨을 더 기다리는 상한(옛 앱으로 하향 — 준비됨 신호가 오지 않는 경로)
+    private static readonly TimeSpan AfterMutexGrace = TimeSpan.FromSeconds(10);
     private static readonly TimeSpan MutexPollInterval = TimeSpan.FromMilliseconds(250);
 
     // 계약 C1 — HKCU 아래(앱·로딩창 exe·설치 파일이 같은 사용자 계정의 승격이라 HKCU가 같다)
+#if UPDATER_SELFTEST
+    // 자체 검사 빌드는 앱 키를 건드리지 않는다(앱·하네스가 같은 시각에 UPDATE 키를 쓸 수 있음 — Phase 49 병행 작업). 검사 뒤 키를 지운다.
+    private const string UpdateRegistryKey = @"Software\KFTC_VAN\KFTCTaxCAP_UpdaterSelfTest\UPDATE";
+#else
     private const string UpdateRegistryKey = @"Software\KFTC_VAN\KFTCTaxCAP\UPDATE";
+#endif
     private const string InstallResultValue = "INSTALL_RESULT";
     private const string ResultTimeout = "TIMEOUT";
     private const string ResultStartFailed = "START_FAILED";
@@ -60,6 +72,15 @@ internal sealed class UpdaterFlow
 #endif
     };
 
+    /// <summary>새 앱 준비됨 이벤트 이름을 넘기는 환경 변수(계약 C13). 배포본은 실행 인자를 무시하므로 인자 대신 환경 변수로 넘긴다.</summary>
+    internal const string AppReadyEnvironmentVariable = "KFTCTAXCAP_APP_READY_EVENT";
+
+    /// <summary>새 앱 준비됨 이벤트 이름 접두사(계약 C13) — 뒤에 이 exe의 PID. 새 앱은 <c>Local\KFTCTaxCAP_AppReady_&lt;숫자&gt;</c> 형식일 때만 열어 Set한다.</summary>
+    internal const string AppReadyEventPrefix = @"Local\KFTCTaxCAP_AppReady_";
+
+    // AllowSetForegroundWindow(ASFW_ANY) — 특정 PID에 넘기지 못했을 때 모든 프로세스에 허용(계약 C13·D23)
+    private const uint AsfwAny = unchecked((uint)-1);
+
     // 계약 C2 — 로딩창 exe 사본이 놓이는 곳 %TEMP%\KFTCTaxCAP_update\<yyyyMMddHHmmss>\
     private const string TempRootName = "KFTCTaxCAP_update";
 
@@ -67,8 +88,15 @@ internal sealed class UpdaterFlow
     private const int ErrorElevationRequired = 740;
 
     private readonly UpdaterArguments _args;
+    private readonly Action? _onRestartStage;
 
-    public UpdaterFlow(UpdaterArguments args) => _args = args;
+    /// <param name="args">검사한 인자.</param>
+    /// <param name="onRestartStage">앱을 다시 실행하기 직전에 부른다(창을 4단계 "다시 시작"으로 — 계약 C13). 이 흐름의 스레드(백그라운드)에서 부르므로 UI로 넘기는 것은 호출자 몫.</param>
+    public UpdaterFlow(UpdaterArguments args, Action? onRestartStage = null)
+    {
+        _args = args;
+        _onRestartStage = onRestartStage;
+    }
 
     public void Run()
     {
@@ -102,23 +130,69 @@ internal sealed class UpdaterFlow
         }
         finally
         {
-            // 5단계 — 무슨 일이 있어도 앱 재실행은 시도한다(계약 C3).
-            bool started = false;
+            // 5단계 — 무슨 일이 있어도 앱 재실행은 시도한다(계약 C3). 화면 전환·이벤트 준비가 실패해도 재실행은 한다.
+            try { _onRestartStage?.Invoke(); }
+            catch (Exception ex) { UpdaterLog.Warn($"4단계 화면 전환 예외 — {ex.GetType().Name}: {ex.Message}"); }
+
+            EventWaitHandle? appReady = null;
+            string? appReadyName = null;
+            try { appReady = CreateAppReadyEvent(out appReadyName); }
+            catch (Exception ex) { UpdaterLog.Warn($"새 앱 준비됨 이벤트 준비 예외 — {ex.GetType().Name}: {ex.Message}"); }
+
             try
             {
-                started = RelaunchApp();
-            }
-            catch (Exception ex)
-            {
-                UpdaterLog.Error($"앱 재실행 예외 — {ex.GetType().Name}: {ex.Message}");
-            }
+                bool started = false;
+                try
+                {
+                    started = RelaunchApp(appReadyName);
+                }
+                catch (Exception ex)
+                {
+                    UpdaterLog.Error($"앱 재실행 예외 — {ex.GetType().Name}: {ex.Message}");
+                }
 
-            if (started)
+                if (started)
+                {
+                    try { WaitForAppReady(appReady); }
+                    catch (Exception ex) { UpdaterLog.Warn($"새 앱 준비됨 확인 예외 — {ex.GetType().Name}: {ex.Message}"); }
+                }
+            }
+            finally
             {
-                try { WaitForAppMutex(); }
-                catch (Exception ex) { UpdaterLog.Warn($"새 앱 Mutex 확인 예외 — {ex.GetType().Name}: {ex.Message}"); }
+                appReady?.Dispose();
             }
         }
+    }
+
+    /// <summary>
+    /// 새 앱 준비됨 이벤트 <c>Local\KFTCTaxCAP_AppReady_&lt;이 exe PID&gt;</c>(수동 재설정, 처음 꺼짐)를 앱 실행 <b>전에</b> 만든다(계약 C13 — 새 앱이 열 때 이미 있어야 함).
+    /// 이름은 이 exe가 자기 PID로 정한다(인자로 받지 않음 — 계약 C13의 값 형식 그대로이고, 동시에 뜬 로딩창 exe끼리도 겹치지 않는다).
+    /// 만들지 못하면 null — 환경 변수를 넘기지 않고 Mutex 대체 방식으로 닫힌다.
+    /// </summary>
+    private static EventWaitHandle? CreateAppReadyEvent(out string? name)
+    {
+        string candidate = AppReadyEventPrefix + CurrentProcessId().ToString(CultureInfo.InvariantCulture);
+        try
+        {
+            var handle = new EventWaitHandle(false, EventResetMode.ManualReset, candidate, out bool createdNew);
+            if (!createdNew)
+                handle.Reset();
+            name = candidate;
+            UpdaterLog.Info($"새 앱 준비됨 이벤트 만듦 — {candidate}{(createdNew ? "" : "(이미 있어 꺼 둠)")}");
+            return handle;
+        }
+        catch (Exception ex) when (ex is IOException || ex is UnauthorizedAccessException || ex is WaitHandleCannotBeOpenedException || ex is ArgumentException)
+        {
+            UpdaterLog.Warn($"새 앱 준비됨 이벤트를 만들지 못했습니다({candidate}) — {ex.GetType().Name}: {ex.Message}. 새 앱 Mutex 뒤 {Describe(AfterMutexGrace)}에 닫습니다");
+            name = null;
+            return null;
+        }
+    }
+
+    private static int CurrentProcessId()
+    {
+        using Process p = Process.GetCurrentProcess();
+        return p.Id;
     }
 
     /// <summary>
@@ -329,7 +403,7 @@ internal sealed class UpdaterFlow
     /// 5단계 — 앱 재실행. 작업 폴더는 앱 폴더(<c>{app}</c>) — 아니면 KFTC_GIRO.dll이 작업 폴더 기준으로 엉뚱한 곳에
     /// <c>log\</c>를 만든다(설치 스크립트 주석, 실행계획서 실수 ⑤). <c>--mode tray</c>면 인자 <c>--tray</c>, normal이면 인자 없음.
     /// </summary>
-    private bool RelaunchApp()
+    private bool RelaunchApp(string? appReadyName)
     {
         string arguments = _args.TrayMode ? "--tray" : "";
         string workingDir = Path.GetDirectoryName(_args.AppPath) ?? "";
@@ -340,21 +414,36 @@ internal sealed class UpdaterFlow
             UseShellExecute = false,
             WorkingDirectory = workingDir,
         };
+        // 계약 C13 — 준비됨 이벤트 이름을 환경 변수로 넘긴다(UseShellExecute=false 경로만 가능).
+        if (appReadyName != null)
+        {
+            psi.EnvironmentVariables[AppReadyEnvironmentVariable] = appReadyName;
+            UpdaterLog.Info($"새 앱에 준비됨 이벤트 이름 전달 — 환경 변수 {AppReadyEnvironmentVariable}={appReadyName}");
+        }
 
         try
         {
             using Process? p = Process.Start(psi);
             UpdaterLog.Info($"앱 재실행됨 — PID {p?.Id.ToString(CultureInfo.InvariantCulture) ?? "?"}");
+            GrantForeground(p);
             return p != null;
         }
         catch (Win32Exception ex) when (ex.NativeErrorCode == ErrorElevationRequired)
         {
             // 이 exe가 관리자 권한 없이 떴는데(정상 경로에서는 앱에게서 이어받음) 앱이 requireAdministrator인 경우.
             // ShellExecute로 다시 시도한다 — UAC 창이 뜰 수 있지만 앱이 아예 안 뜨는 것보다 낫다.
-            UpdaterLog.Warn("앱 재실행에 관리자 권한이 필요합니다 — ShellExecute로 다시 시도합니다");
-            psi.UseShellExecute = true;
-            using Process? p = Process.Start(psi);
+            // ShellExecute는 환경 변수를 따로 줄 수 없다(.NET Framework는 EnvironmentVariables를 건드린 ProcessStartInfo로 ShellExecute하면 예외) —
+            // 그래서 새 ProcessStartInfo로 실행하고, 새 앱은 준비됨 이벤트를 모르므로 Mutex 대체 방식으로 닫힌다(계약 C13).
+            // 이 exe 자신의 환경에서는 시작할 때 같은 변수를 지워 두어(Program) 옛 이름이 상속되지 않는다.
+            UpdaterLog.Warn("앱 재실행에 관리자 권한이 필요합니다 — ShellExecute로 다시 시도합니다(준비됨 이벤트 이름은 넘기지 못함 — Mutex 대체 방식으로 닫힘)");
+            var shell = new ProcessStartInfo(_args.AppPath, arguments)
+            {
+                UseShellExecute = true,
+                WorkingDirectory = workingDir,
+            };
+            using Process? p = Process.Start(shell);
             UpdaterLog.Info($"앱 재실행됨(ShellExecute) — PID {p?.Id.ToString(CultureInfo.InvariantCulture) ?? "?"}");
+            GrantForeground(p);
             return true;
         }
         catch (Exception ex)
@@ -364,21 +453,86 @@ internal sealed class UpdaterFlow
         }
     }
 
-    /// <summary>6단계 — 새 앱의 단일 인스턴스 Mutex가 생길 때까지 최대 60초.</summary>
-    private void WaitForAppMutex()
+    /// <summary>
+    /// 새 앱에 앞으로 올 권한을 넘긴다(계약 C13·D23 — 새 앱 홈 창을 맨 앞으로). 이 exe의 로딩창이 지금 앞 창이라 넘길 수 있다.
+    /// 특정 PID로 실패하면(PID 모름·거부) <c>ASFW_ANY</c>로 한 번 더. 결과만 로그에 남기고 흐름은 막지 않는다.
+    /// </summary>
+    private static void GrantForeground(Process? process)
+    {
+        try
+        {
+            int? pid = null;
+            try { pid = process?.Id; }
+            catch (InvalidOperationException) { pid = null; }
+
+            if (pid is int id && id > 0)
+            {
+                if (NativeMethods.AllowSetForegroundWindow((uint)id))
+                {
+                    UpdaterLog.Info($"AllowSetForegroundWindow(PID {id}) 성공");
+                    return;
+                }
+                UpdaterLog.Warn($"AllowSetForegroundWindow(PID {id}) 실패 — Win32 오류 {Marshal.GetLastWin32Error()}. ASFW_ANY로 다시 시도합니다");
+            }
+            else
+            {
+                UpdaterLog.Warn("새 앱 PID를 알 수 없습니다 — AllowSetForegroundWindow(ASFW_ANY)로 시도합니다");
+            }
+
+            if (NativeMethods.AllowSetForegroundWindow(AsfwAny))
+                UpdaterLog.Info("AllowSetForegroundWindow(ASFW_ANY) 성공");
+            else
+                UpdaterLog.Warn($"AllowSetForegroundWindow(ASFW_ANY) 실패 — Win32 오류 {Marshal.GetLastWin32Error()}(새 앱 쪽 활성화에 맡깁니다)");
+        }
+        catch (Exception ex)
+        {
+            UpdaterLog.Warn($"AllowSetForegroundWindow 예외 — {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// 6단계(계약 C13) — 새 앱이 준비됨 이벤트를 Set할 때까지 최대 60초. 새 앱 Mutex가 보이면 그때부터 최대 10초만 더 기다린다
+    /// (이벤트를 모르는 옛 앱으로 하향·ShellExecute 대체 경로·이벤트를 만들지 못한 경우 — 로딩창이 오래 남지 않게).
+    /// </summary>
+    private static void WaitForAppReady(EventWaitHandle? appReady)
     {
         var sw = Stopwatch.StartNew();
-        while (sw.Elapsed < MutexTimeout)
+        TimeSpan? mutexSeenAt = null;
+        while (sw.Elapsed < AppReadyTimeout)
         {
-            string? found = FindAppMutex();
-            if (found != null)
+            if (appReady != null)
             {
-                UpdaterLog.Info($"새 앱 기동 확인({found}) — {sw.ElapsedMilliseconds}ms. 로딩창을 닫습니다");
+                if (appReady.WaitOne(MutexPollInterval))
+                {
+                    UpdaterLog.Info($"새 앱 준비됨 수신 — {sw.ElapsedMilliseconds}ms" +
+                                    (mutexSeenAt is TimeSpan m ? $"(Mutex 뒤 {(sw.Elapsed - m).TotalMilliseconds:0}ms)" : "") + ". 로딩창을 닫습니다");
+                    return;
+                }
+            }
+            else
+            {
+                Thread.Sleep(MutexPollInterval);
+            }
+
+            if (mutexSeenAt == null)
+            {
+                string? found = FindAppMutex();
+                if (found != null)
+                {
+                    mutexSeenAt = sw.Elapsed;
+                    UpdaterLog.Info($"새 앱 기동 확인({found}) — {sw.ElapsedMilliseconds}ms. 준비됨을 최대 {Describe(AfterMutexGrace)} 더 기다립니다");
+                }
+            }
+            else if (sw.Elapsed - mutexSeenAt.Value >= AfterMutexGrace)
+            {
+                UpdaterLog.Info($"새 앱 Mutex 뒤 {Describe(AfterMutexGrace)} 동안 준비됨 신호가 없습니다(신호를 모르는 앱 — 하향·대체 경로) — {sw.ElapsedMilliseconds}ms. 로딩창을 닫습니다");
                 return;
             }
-            Thread.Sleep(MutexPollInterval);
         }
-        UpdaterLog.Warn($"새 앱의 단일 인스턴스 Mutex가 {Describe(MutexTimeout)} 안에 생기지 않았습니다 — 로딩창을 닫고 종료합니다");
+
+        UpdaterLog.Warn(mutexSeenAt == null
+            ? $"새 앱의 단일 인스턴스 Mutex도 준비됨 신호도 {Describe(AppReadyTimeout)} 안에 오지 않았습니다 — 로딩창을 닫고 종료합니다"
+            : $"새 앱 준비됨 신호가 {Describe(AppReadyTimeout)} 안에 오지 않았습니다 — 로딩창을 닫고 종료합니다");
     }
 
     private static string? FindAppMutex()
@@ -407,4 +561,12 @@ internal sealed class UpdaterFlow
         span.TotalSeconds >= 60 && span.TotalSeconds % 60 == 0
             ? $"{span.TotalMinutes:0}분"
             : $"{span.TotalSeconds:0}초";
+}
+
+internal static class NativeMethods
+{
+    /// <summary>user32 <c>AllowSetForegroundWindow</c> — 지정 프로세스(또는 <c>ASFW_ANY</c>)가 앞 창을 정할 수 있게 허용한다(Win7 포함 지원).</summary>
+    [DllImport("user32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    internal static extern bool AllowSetForegroundWindow(uint dwProcessId);
 }

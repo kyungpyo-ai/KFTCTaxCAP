@@ -15,6 +15,7 @@ namespace KFTCTaxCAP.Views.Update;
 /// 내려받기 42%·설치·다시 시작)를 가짜 데이터로 한꺼번에 띄운다. 서버를 부르지 않는다 — 운영 ViewModel에
 /// 가짜 ①② 조회·엔진만 끼운다. 배포본(KFTC_DISTRIBUTION)은 App이 진단 인자를 버리므로 이 경로에 오지 않는다.
 /// 업데이트 창은 화면 왼쪽부터, 로딩창(Topmost)은 화면 오른쪽에 겹쳐 놓는다 — 캡처는 창 핸들로 하나씩.
+/// Phase 49(P49-2): 업데이트 결과 알림 성공·실패 2종을 작업 영역 오른쪽 아래에 쌓아 띄운다(자동으로 닫지 않음).
 /// </summary>
 internal static class UpdateGallery
 {
@@ -89,6 +90,27 @@ internal static class UpdateGallery
             window.Loaded += (_, _) =>
                 window.Left = Math.Max(workArea.Left, workArea.Right - window.ActualWidth - 8 - (stages.Length - 1 - index) * 40);
             window.Show();
+        }
+
+        // Phase 49(P49-2): 업데이트 결과 알림 성공·실패 — 운영과 같은 창을 작업 영역 오른쪽 아래에 쌓는다(실패가 아래, 성공이 그 위).
+        // 갤러리라 자동으로 닫지 않는다(누르면 닫힘).
+        var notices = new[]
+        {
+            UpdateResultNoticeViewModel.WithoutAutoClose(UpdateResultNoticeViewModel.ForFailure(current)),
+            UpdateResultNoticeViewModel.WithoutAutoClose(UpdateResultNoticeViewModel.ForSuccess(new RtmsVersion(1, 0, 4))),
+        };
+        double stack = 0;
+        foreach (UpdateResultNoticeViewModel notice in notices)
+        {
+            var noticeWindow = new UpdateResultNoticeWindow(notice)
+            {
+                Title = $"업데이트 결과 알림 — 갤러리 {notice.Title}",
+                StackOffset = stack,
+            };
+            noticeWindow.Show();
+            // 다음 알림은 이 알림 카드 바로 위(창 높이에서 위·아래 그림자 여백만큼 겹쳐 카드 사이 간격을 그림자 여백 위쪽 값으로).
+            Thickness margin = (Thickness)noticeWindow.FindResource("UpdateResultNoticeShadowMargin");
+            stack += noticeWindow.ActualHeight - margin.Bottom;
         }
     }
 

@@ -1,0 +1,13 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        로딩창 exe 글꼴 — 컴팩트 모드(7차 Phase 49 P49-3, 실행계획서 D25). 키 이름·값은 앱 Themes/Typography.Compact.xaml과 같다(하네스 P49-5가 비교).
+        앱처럼 키 이름(Pretendard*)은 그대로 두고 값만 맑은 고딕으로 바꾼다 — 작은 크기에서 Pretendard 획이 흐려지는 문제(앱 주석).
+        컴팩트 여부는 앱이 실제로 쓴 모드를 compact 플래그 인자로 넘긴다(규칙을 두 곳에 두지 않음 — PRD §5.6 "로딩창 exe 글꼴").
+    -->
+
+    <!-- 출처: 앱 Themes/Typography.Compact.xaml:37 PretendardFontFamily -->
+    <FontFamily x:Key="PretendardFontFamily">Malgun Gothic</FontFamily>
+    <!-- 출처: 앱 Themes/Typography.Compact.xaml:38 PretendardMediumFontFamily -->
+    <FontFamily x:Key="PretendardMediumFontFamily">Malgun Gothic</FontFamily>
+</ResourceDictionary>

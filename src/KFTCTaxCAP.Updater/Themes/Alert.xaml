@@ -1,0 +1,17 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <!--
+        로딩창 exe 그림자(7차 Phase 49 P49-3, 계약 C14). 앱 로딩창은 5차 알림창 그림자 값(Themes/Alert.xaml)을 그대로 쓴다 — 키 이름·값을
+        앱 Alert.xaml과 같게 옮겼다(하네스 P49-5가 비교). 앱 Alert.xaml은 컴팩트 판이 없으므로 일반·컴팩트 공통.
+    -->
+
+    <!-- 출처: 앱 Themes/Alert.xaml:24 AlertShadowOpacity -->
+    <sys:Double x:Key="AlertShadowOpacity">0.16</sys:Double>
+    <!-- 출처: 앱 Themes/Alert.xaml:25 AlertShadowBlurRadius -->
+    <sys:Double x:Key="AlertShadowBlurRadius">32</sys:Double>
+    <!-- 출처: 앱 Themes/Alert.xaml:26 AlertShadowDepth -->
+    <sys:Double x:Key="AlertShadowDepth">8</sys:Double>
+    <!-- 출처: 앱 Themes/Alert.xaml:29 AlertShadowMargin(그림자가 잘리지 않게 두는 투명 여백) -->
+    <Thickness x:Key="AlertShadowMargin">32,24,32,40</Thickness>
+</ResourceDictionary>

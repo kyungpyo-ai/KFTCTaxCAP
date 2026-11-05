@@ -1,7 +1,7 @@
 # 실행계획서: 프로그램 버전 업데이트 (7차 범위)
 
 > `PRD.md`(무엇을) → `ROADMAP.md`(순서) → **이 문서(Task 단위 지시·완료 조건)**. 각 Phase의 절은 그 Phase
-> **착수 직전**에 작성한다. 현재 작성된 절: **Phase 46(작성·완료 2026-11-02)**, **Phase 47(작성 2026-11-02·완료 2026-11-03)**, **Phase 48(작성 2026-11-03·완료 2026-11-04)**.
+> **착수 직전**에 작성한다. 현재 작성된 절: **Phase 46(작성·완료 2026-11-02)**, **Phase 47(작성 2026-11-02·완료 2026-11-03)**, **Phase 48(작성 2026-11-03·완료 2026-11-04)**, **Phase 49(작성·완료 2026-11-04)**.
 
 ## 공통 작업 규칙 (모든 Phase)
 
@@ -1258,3 +1258,382 @@ KFTCTaxCAP.Updater.exe --setup "<설치 파일 전체 경로>" --app "<{app}\KFT
 4. 가짜 서버 `/__mock/file` 업로드 상한 16MB(실제 zip 22.9MB) — E2E는 `--file`로 다시 띄워야 한다. 필요하면 상한을 올린다(테스트 도구).
 
 **E2E 뒤 수정(2026-11-04)**: 사용자가 이전 버전 줄이 누를 때마다 펼침이 토글돼 어색하다고 지적했다(1.0.7 → 1.0.6 → 1.0.7을 누르면 1.0.7이 접힘). 사용자 결정은 **"선택한 줄만 펼침"**이다. 에이전트 G가 `UpdateEntryViewModel.IsExpanded = IsSelected`로 바꾸고 토글 명령을 없앴다. 선택은 `Validate` 한 곳에서 정한다. 하네스 S4를 6단계 규칙으로 다시 썼고, `--update-ui-test self`·`mock`이 통과했다. 메인은 diff를 읽고 `self`를 재실행해 통과를 확인했다. 사용자가 갤러리(asInvoker 임시 빌드, manifest 원복 확인)에서 직접 눌러 확인했다. PRD §5.6 "업데이트 내역 배치" 행에 기록했다.
+
+---
+
+# Phase 49 — 자동 업데이트 + 로딩창 디자인
+
+**이 Phase가 끝나면**: 가맹점 설정 자동 업데이트가 ON이면 앱이 실행될 때(결제 서버를 열기 전) 새 버전을 확인해 스스로 최신으로 업데이트하고,
+그동안 **앱 로딩창 → 로딩창 exe → 새 앱**이 한 창처럼 끊김 없이 이어진다. 새 버전이 처음 뜨면 화면 오른쪽 아래에 업데이트 결과 알림(성공·실패)이
+수동·자동 공통으로 뜬다. 홈 화면으로 뜨는 경우 홈 창이 맨 앞에 온다.
+
+> **실수가 나기 쉬운 곳**: ① `OnStartup`은 동기 함수다 — 확인을 기다리는 동안 UI 스레드를 막으면 1초 로딩창이 그려지지 않고, 창이 하나도 없는 채
+> 로딩창을 닫으면 `ShutdownMode=OnLastWindowClose`가 앱을 끝낸다(확인 동안은 명시 종료 모드로 두고 2단계에서 되돌린다). ② 결제 소켓 서버·
+> ④ 보고기를 **확인이 끝난 뒤에** 시작하는 것(지금은 `OnStartup` 안에서 바로 시작). ③ `INSTALL_RESULT`는 ④ 보고기가 읽고 지운다 — 확인 생략 판정과 결과
+> 알림 판정은 **보고기 시작 전에** 읽어 둔 값을 쓴다. ④ 5초 시간 제한이 수동 업데이트 창·③·④로 번지는 것(자동 기동 확인 전용 클라이언트만).
+> ⑤ 앱은 **자기 설치 폴더의** 로딩창 exe를 복사해 쓰므로 앱과 로딩창 exe는 늘 같은 버전이다(새 인자는 같은 버전끼리만 오간다). 버전이 갈리는 곳은
+> "로딩창 exe → 다시 띄운 앱" 하나다 — 옛 로딩창 exe(Phase 47판)가 띄운 새 앱(환경 변수 없음)도, 새 로딩창 exe가 띄운 옛 앱(하향, 준비 신호 없음)도 동작해야 한다.
+
+## 착수 전 확정 사항 (2026-11-04 사용자 확정, PRD 반영 완료)
+
+| # | 항목 | 확정 |
+|---|---|---|
+| D18 | 대상 기동(§6.1) | 실행할 때마다 한 번 — **인자 없는 기동·`--tray`만**. 진단 인자 기동 제외(배포본은 인자 무시 → 항상 대상). OFF면 확인 안 함(INFO 한 줄) |
+| D19 | 업데이트 직후 재기동(§9 #5) | **생략** — 기동 때 `INSTALL_RESULT`가 있으면 그 기동만 확인 안 함 |
+| D20 | ①② 대기(§6.3) | **각 요청 전체 5초**(자동 기동 확인 전용). 수동 창·③·④는 그대로 |
+| D21 | 확인 로딩창(§6.4·§9 #8) | **1초**가 넘으면 1단계 "버전 확인"으로 띄움, **트레이 기동도 같음** |
+| D22 | 자동 업데이트 재실행 모드 | 원래 모드 — 직접 실행이면 홈 화면, `--tray`면 트레이 |
+| D23 | 홈 창 앞으로(Phase 48 M6) | **두 쪽 모두** — 로딩창 exe가 `AllowSetForegroundWindow`, 새 앱이 업데이트 직후 기동이면 홈 창 활성화 |
+| D24 | 결과 알림(PRD §5.6) | 홈 화면 토스트 대신 **화면 오른쪽 아래 앱 자체 카드 창**(Topmost, 포커스 안 뺏음), **5초 뒤 사라짐·누르면 닫힘**, 수동·자동·홈·트레이 **모두 같은 알림·같은 문구**. 성공 "업데이트 완료 / Ver x.y.z로 업데이트했습니다"(녹색 체크), **설치 실패(롤백)도 같은 자리**에 "업데이트에 실패했습니다 / Ver x.y.z으로 계속 사용합니다"(빨간 아이콘) |
+| D25 | 로딩창 exe 글꼴·컴팩트 | Pretendard 3개(Regular·Bold·Medium) **exe 내부 리소스**, 컴팩트는 맑은 고딕 + 컴팩트 수치, **컴팩트 여부는 앱이 인자로 넘김** |
+
+## 착수 전 전제 (코드 실측, 2026-11-04)
+
+- **기동 순서** — `App.OnStartup`(`App.xaml.cs:110~811`): 단일 인스턴스 가드 → 로그 → 설정 로그(`ShopSettings.AutoUpdate`를 이미 읽음, `:201`) → DLL 스모크·스키마 →
+  컴팩트 판정·리소스 병합(`:225~256`) → 리더기 포트 열기 → 결제 조립 → **`PosServer.Start()`(`:292`)** → ④ 보고기 `Start()`(`:297~301`, 인자 없음·`--update-apply`만) →
+  창 분기(트레이면 `HomeWindow.StartHiddenInTray()`, 아니면 `StartupUri`).
+- **엔진** — `UpdateEngine` 생성자에 클라이언트 팩토리가 있다(`UpdateEngine.cs:200~215`). `RtmsClient(baseUrl, requestTimeout, noProgressTimeout, max)`의
+  `requestTimeout`은 ①②④에만 쓰이고 ③은 무진행 시간을 쓴다(`RtmsClient.cs:243`) → **5초 클라이언트로 엔진 `Latest`를 돌리면** ①→②→③이 같은 토큰으로 이어지고 ③은 영향이 없다.
+  새 버전 없음은 `NoNewerVersion`, 내역 불일치는 `Malformed`(Phase 48 인계).
+- **로딩창** — `UpdateProgressViewModel(current, target?, …)`: 목표가 없으면 확인 중 제목, `CheckingVersion` 뒤 보고에 `TargetVerCode`가 오면 목표를 정한다(`:171`).
+  `UpdateProgressWindow`는 `CloseFromCode()`로만 닫힌다.
+- **로딩창 exe** — `src/KFTCTaxCAP.Updater/`(외부 참조·리소스 없음, 창은 기능용 440×180 맑은 고딕). 인자는 `UpdaterHandoff.cs:182`가 만든다(계약 C2).
+  새 앱 Mutex가 생기면 바로 닫힌다(`UpdaterFlow.cs:368`). Mutex는 새 앱 `OnStartup` 맨 앞에서 생기므로 **홈 창이 뜨기 전에 로딩창 exe가 사라진다**(빈 틈).
+- **설치 결과** — `UpdatePendingStore.ReadInstallResult()`. ④ 보고기가 기동 때 로그로 옮기고 지운다(`UpdateConfirmReporter.cs:162~171`).
+- **홈 창** — `ShowFromExternalRequest()`(=`RestoreFromTray`), 트레이 기동 `StartHiddenInTray()`. `App`에 `AllowSetForegroundWindow` P/Invoke가 이미 있다(`:106`).
+
+## 이 Phase에서 정하는 계약
+
+**C9. 기동 2단계** — `App.OnStartup`을 둘로 나눈다.
+1. 1단계(지금 그대로): 가드 → 로그 → 설정 → 스모크 → 리소스 병합 → 리더기 포트 → 결제 조립까지. **결제 서버·④ 보고기·창 분기는 하지 않는다.**
+2. 자동 업데이트 확인(대상 기동일 때만, D18·D19) — UI 스레드를 막지 않고 비동기로. 확인 동안 `ShutdownMode=OnExplicitShutdown`.
+   - 확인 시작 1초 뒤에도 끝나지 않았으면 로딩창(1단계 "버전 확인", 목표 없음)을 띄운다(D21).
+   - 결과가 `HandedOff` → 앱 종료(UI 스레드, `OnExit` 정리 경로 — 결제 서버는 열리지 않은 상태).
+   - 그 밖(`NoNewerVersion`·`NoKioskId`·실패 전부) → 로딩창이 있으면 닫고 **2단계로**. 알림창 없음, 로그만(PRD §6.3·§7: 고유번호 빈 값 WARN, 그 밖 ERROR, 최신 INFO).
+3. 2단계: `ShutdownMode` 원래대로 → `PosServer.Start()` → ④ 보고기 → 창 분기 → (D23·D24) 업데이트 직후면 홈 활성화·결과 알림.
+- 비대상 기동(진단 인자·OFF·`INSTALL_RESULT` 있음)은 1단계 → 곧바로 2단계(지금과 같은 동작).
+- 로그(`LogCategory.Update`): 확인 시작(대상 여부·생략 사유), 결과, 걸린 시간, 로딩창 표시 여부.
+
+**C10. 자동 업데이트 확인 서비스** — `Services/Update/AutoUpdateCheck`(WPF 없음, 이름은 제안)
+- 입력: 자동 업데이트 ON 여부, 기동 종류(대상/비대상), `INSTALL_RESULT` 유무, 재실행 모드(`--tray` 여부).
+- 실행: `UpdateEngine`을 **요청 전체 5초 클라이언트**(D20)로 만들어 `RunAsync(UpdateTarget.Latest, relaunchInTray: --tray 여부, progress, ct)`.
+- 결과: 생략(사유) / 최신(`NoNewerVersion`) / 핸드오프 / 실패(종류·메시지). 하네스가 엔진·시계를 바꿔 끼울 수 있게 생성자로 주입한다.
+- 1초 판정은 이 서비스가 한다(결과 대기 + 타이머). 하네스가 "로딩창 표시 요청 여부"를 검사할 수 있게 표시·닫기 요청을 콜백/이벤트로 낸다.
+
+**C11. 업데이트 결과 알림** — 판정 `Services/Update/UpdateResultNotice`(WPF 없음) + `ViewModels/Update/UpdateResultNoticeViewModel` + `Views/Update/UpdateResultNoticeWindow`
+- 판정(기동 때, ④ 보고기 시작 **전에** 읽은 값으로): `INSTALL_RESULT`가 있고
+  - 종료 코드 `0` **그리고** 실행 버전 = 목표 → **성공**("업데이트 완료" / "Ver {실행 버전}로 업데이트했습니다" — 조사는 `EuroParticle` 규칙)
+  - 그 밖(종료 코드 ≠ 0·`TIMEOUT`·`START_FAILED`·버전 불일치) → **실패**("업데이트에 실패했습니다" / "Ver {실행 버전}으로 계속 사용합니다")
+  - `INSTALL_RESULT` 없음·형식 오류 → 알림 없음(형식 오류는 보고기가 이미 WARN).
+- 창: 작업 영역 **오른쪽 아래 모서리**(여백은 실화면에서 확정), 흰 카드·1px 테두리·그림자(5·6차), 아이콘(성공 `AlertSuccessFg` 체크 / 실패 `AlertErrorFg`), 제목 + 본문 한 줄.
+  `Topmost`, `ShowActivated=False`, 작업표시줄 없음, **5초 뒤 페이드로 닫힘, 클릭하면 바로 닫힘**. 홈·트레이 모두 같은 창. 문구는 `UpdateMessages`에 두고 `AlertFixedPhraseSelfTest`에 등록한다.
+- 홈 창과 동시에 뜨므로 알림 창이 홈 창의 포커스를 가져가지 않아야 한다.
+
+**C12. 로딩창 exe 실행 인자 추가**(C2 확장 — 전부 **선택**, 없으면 지금 동작)
+```
+… --current <4자리>        현재(옛) 버전 — 부제 "Ver 1.0.3 → Ver 1.0.4 · …"용. 없으면 부제에서 현재 쪽 생략
+  --compact                 앱이 컴팩트 리소스로 떠 있었음(D25). 없으면 일반
+```
+- ~~`--app-ready <이벤트 이름>`~~ — **두지 않는다**(P49-3 V1, 2026-11-04): 이벤트 이름은 로딩창 exe가 자기 PID로 정한다(`Local\KFTCTaxCAP_AppReady_<로딩창 exe PID>`, C13). 앱은 로딩창 exe를 띄우기 전에 그 PID를 모르므로 이름을 한 곳(로딩창 exe)에서만 정한다.
+- `--current` 값이 4자리가 아니면 로딩창 exe는 다른 인자 오류와 같이 아무것도 하지 않고 끝난다(앱은 준비됨을 못 받아 업데이트 취소). 앱은 검증된 코드만 넘기므로 생기지 않는 경우다.
+- 앱(`UpdaterHandoff`)이 두 인자(`--current`·`--compact`)를 붙인다. 앱은 자기 설치 폴더의 로딩창 exe를 쓰므로 받는 쪽은 항상 같은 버전이다. 옛 파서(`UpdaterArguments.TryParse`)는 모르는 인자를 오류로 보지만,
+  새 인자를 옛 로딩창 exe에 보내는 조합은 생기지 않는다(2026-11-04 메인 확인). 그래도 새 파서는 두 인자가 없어도 동작해야 한다(선택 인자).
+
+**C13. 로딩창 exe ↔ 새 앱 전환**(끊김 없음, D23)
+- 로딩창 exe는 3단계 "설치"(흐르는 막대)로 시작한다. 1·2단계는 체크, 제목·부제·막대 설명·아래 안내는 앱 로딩창 3단계와 같은 문구다. 설치가 끝나 앱을 다시 실행할 때 **4단계 "다시 시작"**으로 넘긴다.
+- 앱을 실행한 직후 `AllowSetForegroundWindow(새 PID)`(실패하면 `ASFW_ANY`)를 부르고 로그를 남긴다.
+- 닫는 시점: 로딩창 exe가 앱을 실행하기 전에 이벤트를 만들고, **새 앱이 그 이벤트를 Set할 때까지**(최대 60초 — 지금 Mutex 대기와 같은 상한) 기다린다.
+  Mutex를 확인한 뒤로는 이벤트를 **최대 10초**만 더 기다리고 닫는다(이벤트를 모르는 옛 앱으로 하향했을 때 로딩창이 오래 남지 않게).
+- 이벤트 이름 전달: 배포본은 실행 인자를 무시하므로 인자로는 넘길 수 없다 → 로딩창 exe가 새 앱을 실행할 때 **환경 변수 `KFTCTAXCAP_APP_READY_EVENT`**(값 `Local\KFTCTaxCAP_AppReady_<로딩창 exe PID>`)로 넘긴다
+  (`UseShellExecute=false` 경로만. ShellExecute 대체 경로에서는 넘기지 못하므로 Mutex 대체 방식으로 닫힌다). 새 앱은 이 값이 정해진 형식(`Local\KFTCTaxCAP_AppReady_<숫자>`)일 때만 열어 Set한다. 진단 인자가 아니므로 배포본도 읽는다.
+- 새 앱은 2단계에서 홈 창이 실제로 그려진 뒤(트레이면 트레이 아이콘 준비 뒤) Set한다.
+- 새 앱 홈 활성화: 업데이트 직후 기동(`INSTALL_RESULT` 있음)이고 홈 화면으로 뜨면 `Activate()`를 부르고, 필요하면 잠깐 `Topmost`를 켰다 끈다(실화면으로 확인).
+
+**C14. 로딩창 exe 디자인**
+- 앱 `UpdateProgressWindow` A안과 **같은 크기·위치·요소·글꼴·색·애니메이션**(맥박 1.0초·흐르는 막대 1.2초). 화면 중앙, Topmost, 작업표시줄 없음, 닫기 없음.
+- 외부 참조 금지는 그대로다. 앱 XAML·코드를 **링크 컴파일하지 않고** 로딩창 exe 안에 값을 옮겨 둔다. 그 대신 **일치 검사**를 둔다: 하네스가 앱의 `Colors.xaml`·`Layout(.Compact).xaml`·`Typography(.Compact).xaml`의 로딩창 관련 키 값과
+  로딩창 exe 리소스 값을 키별로 비교한다(P49-5). 문구도 같은 방식으로 비교한다.
+- 글꼴: `src/KFTCTaxCAP/Assets/Fonts/Pretendard-*.ttf`를 로딩창 exe 프로젝트에 **링크된 Resource**로 넣는다(파일 복사본을 두지 않음 — 빌드 결과는 exe 내부 리소스라 단일 exe 유지). `--compact`면 맑은 고딕 + 컴팩트 수치.
+- 개발용 표시 인자 `--demo [compact] [3|4]` — 아무것도 설치·실행하지 않고 창만 띄운다(클릭하면 닫힘). 실화면 대조용이며 준비됨 이벤트 없이 뜬다.
+
+## 이 Phase에서 손대지 않는 것
+
+- 통신 계층(`Protocol/Rtms/`)·엔진 내부 순서(C5)·④ 재전송 규칙 — 버그가 아니면 바꾸지 않는다. 업데이트 창·전체 내역 창(Phase 48 확정)도 그대로 둔다.
+- 설치 스크립트 동작(로딩창 exe 크기 변화 외). 결제 흐름.
+
+## 위험 · 미확정
+
+| # | 항목 | 대응 |
+|---|---|---|
+| 1 | ~~옛 로딩창 exe가 모르는 인자(C12)를 오류로 처리~~ | 해당 없음(2026-11-04 메인 확인) — 앱은 같은 버전 로딩창 exe만 쓴다. 버전이 갈리는 "로딩창 exe → 새 앱" 두 조합은 C13 대체 경로로 다루고 E2E A7·(현재 설치본 1.0.3 → 새 코드) 업그레이드로 확인 |
+| 2 | 두 카드 창이 겹치는 순간 그림자가 겹쳐 진해지거나 1px 어긋남 | 연속 캡처(100ms 간격)로 확인. 위치가 어긋나면 앱이 창 위치를 인자로 넘기는 방안을 사용자에게 제안 |
+| 3 | `AllowSetForegroundWindow`를 써도 활성화가 막힘(포그라운드 잠금) | 새 앱 쪽 활성화(Topmost 잠깐)로 보완. E2E에서 다른 창을 앞에 둔 채 확인 |
+| 4 | 기동 2단계로 바꾸며 기존 진단 인자 경로가 깨짐 | 비대상 기동은 "1단계 → 즉시 2단계"로 지금 순서와 같게. 회귀 하네스 전부 재실행 |
+| 5 | 로딩창 exe가 약 8MB가 되어 `%TEMP%` 복사 시간이 늘어남 | 핸드오프 로그의 복사 시간 확인(준비됨 대기 10초 안) |
+| 6 | 결과 알림이 결제 알림창(Topmost)을 가림 | 5초로 짧고 기동 직후라 거래 전. 관찰만 |
+
+## 체크포인트
+
+| 구간 | Task | 성격 |
+|---|---|---|
+| S1 → V1 | P49-1 → P49-2 | **에이전트 I**(새로) — 기동 2단계·자동 확인·결과 알림·홈 활성화. Task마다 V1 |
+| S1 → V1 (병행) | P49-3 | **에이전트 J**(새로) — 로딩창 exe 디자인·인자·전환. P49-1과 파일이 겹치지 않음(`App.xaml.cs`는 I만, `UpdaterHandoff.cs`·`src/KFTCTaxCAP.Updater/`는 J만) |
+| **V2 = CP1** | P49-1 ~ P49-3 | 계약 C9~C14, PRD §4.3·§5.6·§6·§7, 기존 경로 회귀 |
+| 메인 + 사용자 | P49-4 | 실화면 확정(갤러리·로딩창 exe `--demo`, 일반·컴팩트) → PRD §5.6 기록 |
+| S1 → V1 | P49-5 | **에이전트 K**(새로) — 하네스 `--update-auto-test`, PRD 기대값 + C9~C14 공개 API 요약만 |
+| **V2 = CP2** | P49-4 ~ P49-5 + 전체 | 하네스 기대값 출처, CP1 반영, 회귀 |
+| V3 | P49-6 | 메인 + 사용자(UAC) — E2E, 연속 캡처, 문서, 보고 → **S4** |
+
+## Task별 담당 · 모델
+
+| Task | 담당 | 모델 | 맥락 | 넘겨줄 근거 |
+|---|---|---|---|---|
+| P49-1 기동 2단계·자동 확인 | `csharp-wpf-developer` = **에이전트 I** | Opus | S1 새로 | PRD §4.2·§6·§7, 이 문서 공통 규칙 + Phase 49 확정·계약 C9·C10 + P49-1, "Phase 48 → 49 인계" |
+| P49-2 결과 알림·홈 활성화·갤러리 | 에이전트 I (이어서) | Opus | 이어서 | PRD §5.5·§5.6, C11·C13(새 앱 쪽), P49-2 |
+| P49-3 로딩창 exe | `csharp-wpf-developer` = **에이전트 J** | Opus | S1 새로 | PRD §4.3·§5.5·§5.6, 계약 C2·C3·C12~C14, P49-3, 앱 `UpdateProgressWindow.xaml(.cs)`·`Themes/*` |
+| CP1 | `checkpoint-reviewer` | Opus | S3 새로 | 중립 프롬프트: diff 범위, PRD §4.3·§5.6·§6·§7, 이 문서 Phase 49 계약·CP1 항목 |
+| P49-4 실화면 확정 | 메인 + 사용자, 수정은 I·J | Opus | 이어서 | — |
+| P49-5 하네스 | `csharp-wpf-developer` = **에이전트 K** | Opus | S1 새로 | PRD §6·§7·§5.6, P49-5, C9~C14 **공개 API 요약**(메인 작성), 가짜 서버 제어 주소 |
+| CP2 | `checkpoint-reviewer` | Opus | S3 새로 | 중립 프롬프트: diff 범위, PRD §6·§5.6, CP2 항목 |
+| P49-6 E2E·마무리 | 메인 + 사용자(UAC) | Opus | — | — |
+
+---
+
+## P49-1. 기동 2단계 · 자동 업데이트 확인 (에이전트 I)
+
+| 파일(제안) | 내용 |
+|---|---|
+| `App.xaml.cs` | C9. `OnStartup` 1단계 / 확인 / `ContinueStartup()` 2단계. 비대상 기동은 지금 순서 그대로. 확인 중 `ShutdownMode=OnExplicitShutdown`, 2단계에서 복원. `HandedOff` → UI 스레드 `Shutdown()`. 앱이 실제로 고른 컴팩트 여부를 리소스 병합 때 `Services.Update.UpdaterDisplay.IsCompact`에 기록한다(메인이 만든 정적 값 — P49-3의 핸드오프가 읽음) |
+| `Services/Update/AutoUpdateCheck.cs` | C10. 5초 클라이언트 엔진, 생략 판정(OFF·`INSTALL_RESULT`), 1초 표시 요청, 결과 로그 |
+| `Services/Update/UpdatePendingStore.cs` 등 | 필요하면 `INSTALL_RESULT`를 지우지 않고 읽기만 하는 진입점(보고기 전에 읽어 둠) |
+
+**완료 조건**
+- [ ] `dotnet build` 경고 증가 0(일반·`-p:KftcDistribution=true`)
+- [ ] 에이전트 자체 확인(가짜 서버, asInvoker 임시 → 즉시 원복): ON + 새 버전 없음 → 결제 서버 열림(999999 탐침), ON + `delay`(2초) → 확인 로딩창 표시 후 닫힘·정상 기동, ON + 연결 거부/`token-text-error` → 알림창 없이 정상 기동, 5초 넘는 지연 → 약 5초에 포기(②까지 합쳐 10초 이내), OFF → 요청 0건, `INSTALL_RESULT`를 넣어 둠 → 요청 0건. 실제 핸드오프는 하지 않는다(`--versions`를 현재 버전만)
+- [ ] 회귀: `--update-test self`·`--update-ui-test self`·`--rtms-test self`, `--home` 등 진단 기동이 지금처럼 뜸
+
+### Opus 확인 포인트 (P49-1, V1)
+- 결제 서버·④ 보고기가 확인 **뒤에만** 시작하는지(모든 경로), `HandedOff` 때 결제 서버를 열지 않은 채 종료하는지.
+- `ShutdownMode` 복원 누락, 확인 중 예외 → 정상 기동으로 이어지는지(`finally`).
+- 5초 클라이언트가 자동 확인에만 쓰이는지(`RtmsClient` 생성 위치 grep).
+
+## P49-2. 결과 알림 · 홈 활성화 · 갤러리 (에이전트 I, 이어서)
+
+| 파일(제안) | 내용 |
+|---|---|
+| `Services/Update/UpdateResultNotice.cs` | C11 판정(WPF 없음) |
+| `ViewModels/Update/UpdateResultNoticeViewModel.cs`, `UpdateMessages.cs` | 성공·실패 문구(조사), `AlertFixedPhraseSelfTest` 등록 |
+| `Views/Update/UpdateResultNoticeWindow.xaml(.cs)` | C11 창 — 작업 영역 오른쪽 아래, 5초·클릭 닫기, 페이드, `ShowActivated=False` |
+| `App.xaml.cs` / `HomeWindow.xaml.cs` | 2단계에서 판정 → 알림 표시, 업데이트 직후 홈 활성화(C13 새 앱 쪽), 화면 준비 뒤 `AppReady` 이벤트 Set(환경 변수 이름 검사) |
+| `Views/Update/UpdateGallery.cs` | 결과 알림 성공·실패 추가(일반·컴팩트) |
+
+**완료 조건**
+- [ ] 빌드 경고 증가 0, `AlertFixedPhraseSelfTest` 통과
+- [ ] `--update-gallery`·`compact`에 알림 2종이 오른쪽 아래에 뜸(캡처 경로 보고, manifest 원복)
+- [ ] `INSTALL_RESULT`를 직접 넣고 인자 없이 기동(asInvoker 임시) → 성공·실패 알림, 홈 활성화 로그
+
+### Opus 확인 포인트 (P49-2, V1)
+- 판정이 보고기 시작 전 값인지, 형식 오류·없음이면 알림이 없는지.
+- 알림이 홈의 포커스를 뺏지 않는지, 5초 타이머·애니메이션이 닫힐 때 정리되는지.
+- 환경 변수 이벤트 이름 검사(형식 밖이면 무시), 배포본에서도 동작하는지.
+
+## P49-3. 로딩창 exe 디자인 · 인자 · 전환 (에이전트 J)
+
+| 파일(제안) | 내용 |
+|---|---|
+| `src/KFTCTaxCAP.Updater/*` | C12~C14. 리소스 사전(값 옮김), 글꼴 링크 Resource, 3·4단계 표시·맥박·흐르는 막대, `--current`·`--compact`(`--app-ready`는 두지 않음 — C12), `--demo`, `AllowSetForegroundWindow`, 닫는 시점(C13), 환경 변수 전달, 로그 |
+| `src/KFTCTaxCAP/Services/Update/UpdaterHandoff.cs` | 두 인자(`--current`·`--compact`) 추가(C12). 컴팩트 여부는 `UpdaterDisplay.IsCompact`(P49-1의 `App`이 기록) — 엔진·핸드오프가 WPF를 모르게 |
+
+**완료 조건**
+- [ ] 로딩창 exe 빌드 경고 0, 외부 참조 0(`bin`에 dll 없음), exe 크기 보고
+- [ ] `--demo 3`·`--demo 4`·`--demo compact 3` 캡처와 앱 `--update-gallery`(로딩창 3·4단계) 캡처를 나란히 보고(같은 크기·요소)
+- [ ] 자체 검사 빌드(`-p:UpdaterSelfTest=true`)로 이벤트 대기·대체(Mutex) 경로, 인자 없음·옛 인자 조합 확인
+
+### Opus 확인 포인트 (P49-3, V1)
+- 링크 컴파일·참조 없음(csproj), 옮긴 값의 출처 주석, 애니메이션 정리.
+- 이벤트 대기 상한(60초 / Mutex 뒤 10초), 예외가 나도 재실행(`finally`)이 그대로인지(C3).
+
+## V1 기록 (P49-1 ~ P49-3, 2026-11-04)
+
+- **준비**: 사용자가 설치본 1.0.3을 종료해 인자 없는 기동을 확인할 수 있게 했다. 컴팩트 전달용 `Services/Update/UpdaterDisplay`는 두 에이전트가 겹치지 않게 메인이 먼저 만들었다.
+- **P49-1(에이전트 I)**: 기동 2단계, `AutoUpdateCheck`.
+  - 메인 확인: diff를 직접 읽었다. 엔진 생성은 `UpdateEngine.CreateDefault`와 같고 클라이언트만 5초다. 결제 서버 `Start`는 2단계로 옮겨졌고, `ShutdownMode`는 finally에서 복원되며, 핸드오프면 서버를 열지 않고 종료한다. 일반·배포 빌드 경고 0을 재실행으로 확인했다.
+  - 에이전트 실측: 새 버전 없음 0.1초 / ① 2초 지연이면 로딩창 표시 후 닫힘 / 연결 거부·text 오류는 정상 기동 / 8초 지연이면 5초에 포기 / OFF·`INSTALL_RESULT`는 요청 0건.
+  - 보탠 점: 엔진이 내려받기 단계에 들어서면 1초 전이라도 로딩창을 띄운다(PRD §6.2-3).
+  - 미실행: 실제 `HandedOff`, 확인 중 예외.
+- **P49-3(에이전트 J)**: 로딩창 exe 디자인·인자·전환.
+  - 메인 확인: 앱 갤러리 3단계와 `--demo 3` 캡처를 직접 나란히 보았다. 524×402로 같고, 다른 곳은 흐르는 막대 위치뿐이다. 전환 diff(C13 순서·상한·`finally`)도 읽었다.
+  - 결과: exe 8,325,632바이트, dll 0. 자체 검사 T1~T5 통과, `--update-test self` 94건 통과.
+  - 계약과 다르게 한 점: `--app-ready` 인자를 두지 않았다 → C12를 고쳤다.
+  - 메인 시행착오: "스크래치 출력 빌드"(`BaseIntermediateOutputPath` 변경)는 프로젝트 안 `obj\` 생성 파일이 다시 컴파일돼 CS0111이 난다. 쓰지 않는다.
+- **P49-2(에이전트 I)**: `UpdateResultNotice`, `AppReadySignal`(환경 변수는 읽은 즉시 지움 — J 제안), 알림 창, 홈 활성화, 갤러리.
+  - 메인 확인: diff를 읽었다. 홈 활성화 → 신호 → 알림 순서이고, 판정은 보고기 전에 읽은 값이다. 갤러리 모서리 캡처도 확인했다.
+  - 바뀐 점: 인자 없는 기동은 언제나 홈을 직접 생성한다(`StartupUri` 대신) — `ContentRendered`를 걸기 위함.
+  - 조사: 실패 문구도 `EuroParticle`을 쓴다("Ver 1.0.1로 계속 사용합니다").
+  - 미실행: `Topmost` 보조 경로(모두 `Activate`로 전경이 됨), 트레이 기동에서 알림이 닫힌 뒤 프로세스가 사는지 → CP1·E2E A2에서 확인.
+
+## CP1 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+
+1. 빌드(일반 + 배포 + 로딩창 exe), `AlertFixedPhraseSelfTest`·`--update-test self`·`--update-ui-test self`·`--rtms-test self` 직접 재실행.
+2. 계층: `Services/Update`·`Protocol/Rtms` → ViewModels·Views 0건, `ViewModels/Update` → `System.Windows` 0건, 로딩창 exe 참조 0.
+3. 기동 순서(C9): 결제 서버·④ 보고기가 확인 뒤에만 시작하는지, 비대상 기동은 지금과 같은 순서인지, `ShutdownMode` 복원.
+4. D18~D21: 대상·생략 판정, 5초 클라이언트 범위, 1초 표시.
+5. 결과 알림 판정(C11)과 `INSTALL_RESULT` 읽는 시점.
+6. 옛·새 로딩창 exe ↔ 옛·새 앱 조합(C12·C13)이 모두 동작하는지(코드로).
+7. 로딩창 exe 디자인 값이 앱 값과 같은지(C14), `--demo`가 아무것도 설치·실행하지 않는지.
+
+## CP1 결과 (2026-11-04, `checkpoint-reviewer` 독립 검증)
+
+판정: **통과**(H 0 · M 0 · L 4).
+- 리뷰어가 직접 재실행한 것: 일반(`--no-incremental`)·배포·로딩창 exe·로딩창 exe 자체 검사 빌드(모두 경고 0), `--alert-dialog-test self`, `--update-test self` 94, `--update-ui-test self` 136, `--rtms-test self`.
+- 로딩창 exe `Themes/*.xaml` 95개 키를 앱과 키별로 비교 → 전부 같음. `--demo`는 로그·레지스트리를 건드리지 않음.
+- 트레이 기동 + `INSTALL_RESULT` → 알림이 닫힌 뒤(12초)에도 프로세스가 살아 있음을 **실행으로** 확인(숨긴 홈 창이 `Application.Windows`에 남음).
+
+| # | 지적 | 조치 |
+|---|---|---|
+| L-1 | 결과 알림 문구 폭을 알림창 한도(272/271)로 검사 — 카드 글자 영역은 일반 약 246·컴팩트 약 222 | 에이전트 I — 카드 기준으로 |
+| L-2 | P49-3 표에 폐기된 `--app-ready` | 메인이 고침 |
+| L-3 | 하향 → 다시 상향 때 옛 앱·옛 로딩창 exe가 환경 변수를 지우지 않아 사라진 이벤트 이름이 새 앱까지 감 — 새 앱은 WARN 한 줄, 동작 정상 | 기록만(옛 판은 고칠 수 없음) |
+| L-4 | `AutoUpdateCheck.cs:156` 주석 "①②④ 5초" — ④는 보고기(15초) | 에이전트 I |
+
+실측 미확인(리뷰어 → P49-4·P49-6): 알림 클릭 닫기·포커스, 업데이트 뒤 홈 맨 앞, 실제 핸드오프 전환, 5초 제한 실측.
+
+## P49-4. 실화면 확정 (메인 + 사용자)
+
+메인이 asInvoker 임시 빌드(스크래치 폴더)로 `--update-gallery`·`compact`, 로딩창 exe `--demo`를 띄워 캡처한다 → 사용자 확인 → 수정(I·J) → 확정 수치·문구를
+**PRD §5.6**에 기록한다(결과 알림 위치·여백·크기·문구, 로딩창 exe 일치). manifest 원복을 확인한다.
+
+**실행 기록(2026-11-04)**:
+- 메인이 asInvoker 사본(스크래치 `p494\`)으로 `--update-gallery`를 띄웠다. 내장 manifest는 저장소 빌드 `requireAdministrator` / 사본 `asInvoker`로 확인했고, 저장소 `app.manifest`의 diff는 0이다.
+- 사용자가 일반(1920×1080), 컴팩트 강제, **실제 1024×768**(인자 없이 컴팩트 자동 선택)을 차례로 보고 결과 알림을 **그대로 확정**했다. 수치는 PRD §5.6에 기록했다.
+- 로딩창 exe 일치는 V1(메인 캡처 대조)과 CP1(95개 키 비교)로 확정했다.
+
+## P49-5. 하네스 `--update-auto-test self|mock [포트]` (에이전트 K)
+
+운영 서비스(`AutoUpdateCheck`·`UpdateResultNotice`)를 그대로 쓰고 엔진은 핸드오프 기록만 한다(`RecordedOnly`). 기대값은 PRD에서 가져온다.
+
+| # | 시나리오 | 기대 |
+|---|---|---|
+| 1 | self — 생략 판정 표(OFF / 진단 기동 / `INSTALL_RESULT` 있음 / 대상) | D18·D19 |
+| 2 | self — 결과 알림 판정(코드 0+버전 같음 / 코드 1 / `TIMEOUT` / `START_FAILED` / 버전 불일치 / 없음 / 형식 오류) + 문구 조사 | C11 |
+| 3 | normal, 현재 = 최신 | 요청 ①②, 결과 최신, 로딩창 표시 요청 없음 |
+| 4 | normal, 새 버전 | ①②③ 같은 토큰, 핸드오프 기록 `Latest` 최신 코드, 재실행 모드가 입력(일반/트레이)과 같음 |
+| 5 | `delay` 2초(①) | 1초 시점 로딩창 표시 요청 1회, 결과 뒤 닫기 요청 |
+| 6 | `delay` 8초 | 약 5초에 `Timeout`, ③ 없음, 정상 진행 |
+| 7 | 연결 거부 / `token-text-error` / `version-list-missing-latest` / `token-900` | 실패 종류, 알림창 요청 0, 정상 진행 |
+| 8 | 고유번호 빈 값(주입) | 요청 0건, WARN |
+| 9 | 로딩창 exe·앱 값 일치(C14) | 키별 비교 전부 같음 |
+
+**완료 조건**: `self`·`mock` 전부 통과, 실행 뒤 `UPDATE` 레지스트리 값·`update\` 폴더 정리.
+
+**V1 기록(2026-11-04)**:
+- 에이전트 K(새로)가 `Services/Diagnostics/UpdateAutoTestScenarios.cs`를 만들고 `App.xaml.cs`에 분기를 추가했다. 결과는 `self` 4개 시나리오 62건, `mock` 7개 시나리오 76건 전부 통과다(mock 약 25초).
+- 메인 확인: 운영 `AutoUpdateCheck`·`CreateAutoClient`를 그대로 쓰고 핸드오프만 `RecordOnly`인 것을 diff에서 확인했다. `--update-auto-test self`를 직접 재실행해 **62/62 통과**했다.
+- 알아 둘 것:
+  - Windows에서 닫힌 루프백 포트로의 연결 거부는 약 2초가 걸린다 → 1초 규칙대로 로딩창이 잠깐 뜨는 것이 정상이다(E2E A3에서도 같음).
+  - S4(디자인 값 일치)는 저장소 원본 XAML을 읽는다. 실행 폴더 상위에 저장소가 없으면 `KFTCTAXCAP_SRC_ROOT`로 위치를 준다. 원본을 고친 사본으로 돌리면 실패로 잡는 것도 확인했다.
+
+## CP2 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+
+1. 하네스 기대값이 PRD·이 문서 C9~C14·D18~D25에서 왔는지, 운영 코드 경로를 쓰는지.
+2. CP1 지적 반영 확인.
+3. 회귀: `--update-test self|mock`, `--update-ui-test self|mock`, `--rtms-test self|mock`, `AlertFixedPhraseSelfTest` 직접 재실행.
+4. PRD §5.6 기록이 실화면 결과와 맞는지.
+
+## CP2 결과 (2026-11-04, `checkpoint-reviewer` 독립 검증)
+
+판정: **통과**(H 0 · M 0 · L 4).
+- 리뷰어가 직접 재실행한 것(전부 통과): `--update-auto-test self` 62 / `mock` 76, `--update-test` 94 / 123, `--update-ui-test` 136 / 74, `--rtms-test self` / `mock` 101, `--alert-dialog-test self`. 빌드는 일반·배포·로딩창 exe 자체 검사 모두 경고 0이다.
+- 갤러리 실측: 알림 창 폭 404 / 374(카드 + 그림자 여백), 작업 영역 오른쪽 아래 모서리, `WS_EX_NOACTIVATE`·`WS_EX_TOOLWINDOW`·Topmost.
+
+| # | 지적 | 조치 |
+|---|---|---|
+| L-1 | `Layout(.Compact).xaml` 결과 알림 주석이 "P49-4에서 확정"·"폭·글자만" 그대로 | 메인이 고침 |
+| L-2 | PRD §5.4-5·§5.6에 "토스트" 표현이 남음 | 메인이 고침 |
+| L-3 | C12·P49-3 표에 "세 인자" | 메인이 고침("두 인자") |
+| L-4 | 하네스가 닿지 않는 범위 — `CreateDefaultEngine` 자체, `App` 연결(대상 판정·`INSTALL_RESULT` 읽는 시점·`ShutdownMode`·핸드오프 `Shutdown`) | P49-6 E2E A1~A5로 확인 |
+
+## P49-6. E2E · 마무리 (메인 + 사용자, V3)
+
+**준비**: `make_installer.ps1 -Dev -Version 1.0.4`(새 코드 설치본), `-Dev -Version 1.0.5 -UpdatePackage`, 가짜 서버 `--file <1.0.5 zip> --start`, `RTMS_BASE_URL`, 자동 업데이트 ON.
+화면 전환은 메인이 100ms 간격 연속 캡처(스크래치 폴더)로 기록한다.
+
+| # | 흐름 | 사용자 | 판정 |
+|---|---|---|---|
+| A1 | ON, 직접 실행, 가짜 서버 `delay` 2초 + 새 버전 | 실행·관찰 | 확인 로딩창 → 내려받기 → 로딩창 exe(같은 자리) → 새 앱 **홈이 맨 앞**(다른 창을 앞에 둔 채) + 오른쪽 아래 성공 알림, ①②③/①④, 결제 서버는 새 버전에서 열림 |
+| A2 | ON, `--tray` 실행(작업 스케줄러와 같은 인자) | 관찰 | 로딩창 표시 → 새 앱 트레이 + 성공 알림 |
+| A3 | ON, 서버 오류(연결 거부·text 오류·8초 지연) | 관찰 | 수 초(지연은 약 5~10초) 안에 현재 버전 정상 기동, 알림창 없음, 999999 정상 |
+| A4 | OFF | — | 요청 0건, 정상 기동 |
+| A5 | ON, 설치 실패(가짜 설치 파일 종료 코드 1, Phase 47 E5 방식) | 관찰 | 이전 버전 재실행 + 실패 알림, 다음 기동 때 다시 확인(`INSTALL_RESULT` 없어짐) |
+| A6 | 수동 업데이트(회귀) | 클릭 | 홈 맨 앞 + 성공 알림 |
+| A7 | 하향 — 새 앱에서 이전(Phase 48판) 버전으로 수동 하향 | 클릭 | 옛 앱이 정상 기동(새 로딩창 exe의 대체 경로), 옛 앱은 알림 없음(기대) |
+
+**마무리**: ROADMAP Phase 49 체크·상태, 이 문서 검증 기록, PRD §5.6 반영, "Phase 49 → 50 인계" → 사용자 보고 → 확인 후 커밋 → **S4**.
+
+**실행 기록(2026-11-04, V3 — 진행 중)**
+
+| # | 결과 | 근거 |
+|---|---|---|
+| A0(추가) 옛 1.0.3 → 새 코드 1.0.4 수동 업데이트(옛 로딩창 exe → 새 앱 조합) | ⚠️ 업데이트 성공, **결함 발견** | 요청 ①②/①③(0104)/①④, 옛 로딩창 exe(Phase 47판 기능용 화면 — 업데이트를 시작한 앱 폴더의 exe라 정상)가 Mutex 250ms에 닫힘. 새 앱: 홈 활성화 `Activate=True, 전경=True`, 성공 알림 표시, ④ 성공·정리. **그러나 `8002 포트 리스닝 실패(AddressAlreadyInUse)`** — 8002 소유자가 이미 끝난 옛 앱 PID |
+
+**A0 결함 — 업데이트 뒤 새 앱이 결제 포트를 못 엶(Phase 47부터 있던 결함)**
+- 원인: 앱 → 로딩창 exe와 로딩창 exe → 새 앱이 모두 `UseShellExecute=false`(= `CreateProcess` 핸들 상속)였다. .NET Framework 소켓은 상속 가능 핸들이라 옛 앱의 8002 리스닝 소켓이 로딩창 exe를 거쳐 새 앱에 남았다. Phase 47·48 E2E는 업데이트 뒤 8002로 결제를 넣어 보지 않아 드러나지 않았다.
+- 사용자 결정(2026-11-04): **두 곳 모두 막는다.**
+  - ① 앱 → 로딩창 exe를 ShellExecute로 실행한다(`UpdaterHandoff`). 로딩창 exe → 새 앱은 환경 변수 전달 때문에 그대로 둔다. 로딩창 exe 자신의 핸들은 상속 불가임을 점검했다.
+  - ② `PosSocketServer` 리스닝·수락 소켓에 `SetHandleInformation(HANDLE_FLAG_INHERIT, 0)`을 건다.
+- 에이전트 J가 수정했다. 빌드 경고 0, `--update-test self` 94, `--update-auto-test self` 62 통과. 메인이 diff를 읽었다.
+- 남은 확인: 상속 실측(사용자 실기 테스트가 끝난 뒤), ShellExecute로 띄운 로딩창 exe의 관리자 권한(로딩창 exe 시작 로그 줄로 E2E에서 확인). 패키지를 다시 만들어 A1부터 진행한다.
+- 참고: 사용자 실기 테스트 중 에이전트 J의 하네스 사본 두 개가 13:08:56~13:11경 8002를 잠깐 열었다(보류 지시 전달 전). 그 구간에 POS 연결·거래는 없었다.
+
+**A0 결함 수정 뒤 E2E(2026-11-04 오후)** — 패키지 1.0.4~1.0.6을 다시 만들어 새 1.0.4를 설치(`/SILENT`, 종료 코드 0)하고 진행.
+
+| # | 결과 | 근거 |
+|---|---|---|
+| A1 ON·직접 실행·① 2초 지연 → 1.0.5 | ✅ 약 12초 | ①②③ / ①④(0105). 확인 로딩창 1초 표시 → 내려받기 → 로딩창 exe(**관리자 권한 있음**, 일반 Pretendard, "Ver 1.0.4 → Ver 1.0.5") → 앱 종료 188ms → 설치 5.4초 → 새 앱 `AllowSetForegroundWindow` 성공 → 새 앱 준비 신호 수신(Mutex 뒤 449ms) → 로딩창 exe 닫힘. 새 앱: **8002 리스닝 정상**(A0 결함 수정 확인), 홈 `Activate=True, 전경=True`, 성공 알림, 알림은 약 5.3초 뒤 사라짐. 100ms 연속 캡처(`cap_A1`, 몽타주 `A1_montage.png`): 앱 로딩창 → 로딩창 exe → 4단계 → 홈이 같은 자리에서 끊김 없이 이어짐 |
+| A2 ON·`--tray` → 1.0.6 | ✅ | 트레이 기동에서도 확인 로딩창 1초 표시, 새 앱 `--tray` 재실행, "트레이 아이콘 준비 뒤" 신호 Set, 성공 알림 "Ver 1.0.6으로 업데이트했습니다", 새 앱 확인 생략(D19), 8002 정상, 알림이 닫힌 뒤에도 프로세스가 살아 있음 |
+| A3 ON·① 8초 지연(서버엔 1.0.7) | ✅ | 1초에 로딩창 → **5073ms에 ① Timeout** → 로딩창 닫힘 → 알림창 없이 정상 기동, 8002 정상 |
+| A4 OFF | ✅ | 요청 0건, "확인 안 함 — 자동 업데이트 OFF", 바로 8002 |
+| A5 ON·가짜 설치 파일(종료 코드 1, 0107) | ✅ | 로딩창 exe: 종료 코드 1 ERROR, `INSTALL_RESULT=0107\|1\|…`, 1.0.6 재실행·신호 수신. 새 앱: 확인 생략, 8002 정상, 설치 실패 ERROR·④ 없음·대기 삭제, 홈 활성화, **실패 알림 "업데이트에 실패했습니다 / Ver 1.0.6으로 계속 사용합니다"**. 뒤에 `UPDATE` 키에 `INSTALL_RESULT` 없음(다음 기동부터 다시 확인). 참고: 가짜 설치 파일 로그 내용이 updater 로그에 비어 붙음(시험 도구 쪽 — 확인 안 함) |
+| A6 수동 하향 1.0.6 → 1.0.5(새 코드끼리) | ✅ | 창 열기 ①② / 버튼 때 새 ①③(0105) / 새 앱 ①④, 로딩창 exe "Ver 1.0.6 → Ver 1.0.5", 신호 수신, 8002 정상, 홈 맨 앞, 성공 알림 |
+| A7 수동 하향 1.0.5 → 옛 Phase 48 코드 1.0.3 | ❌ **백신 차단** | ③·검증·압축 해제·대기 기록까지 정상. 앱 → 로딩창 exe ShellExecute에서 `Win32Exception: 파일에 바이러스 또는 기타 사용자 동의 없이 설치된 소프트웨어가 있기 때문에…` → `HandoffFailed` → 대기 원복·현재 버전 유지(D5대로) |
+
+**Defender 탐지(A7 원인 조사)**: `Get-MpThreatDetection` 기준.
+- `Behavior:Win32/Execution.A!ml`(심각, 의심스러운 동작)로 `%TEMP%` 사본 `KFTCTaxCAP.Updater.exe`가 3번 탐지됐다: 14:13:23(A1·1.0.4판), 14:16:09(A2·1.0.5판), 14:24:39(A7·1.0.5판 — 실행 차단).
+- A5·A6(1.0.6판)과 A0(옛 Phase 47판), 그리고 오늘 오전·지난 Phase 47·48 E2E에서는 탐지가 없었다.
+- 해석: 탐지는 확률적이다(새 판 4번 중 2번). 한 번 탐지된 파일(같은 해시)은 다음 실행이 막힌다(A2 → A7). Phase 49 변경 중 무엇이 계기인지 모른다 → 사용자 결정(2026-11-04): **원인을 실험으로 찾는다**(에이전트 J, 관리자 PowerShell 한 번 승인 + 변형별 반복).
+
+**Defender 원인 실험(2026-11-04 15:15~, 에이전트 J 설계 · 사용자가 관리자 PowerShell 한 번 승인)**
+- 방법: 가짜 부모 → `%TEMP%` 사본 로딩창 exe → 가짜 설치 파일 → 가짜 새 앱 체인을 관리자 권한으로 돌렸다. 변형 8종(기준 A 지금 코드, 기준 B `cd43fd6`판, A1~A5 Phase 49 변경 ①~⑤를 하나씩 끔, A0 모두 끔) × 6번 = 48번, 실행마다 다른 해시.
+- 위험 고지: Microsoft 표본 자동 제출(`SubmitSamplesConsent=1`, MAPS 고급), 보안 관제 경보 가능성. 사용자 승인을 받았다.
+- 결과: **48번 모두 탐지 0**, 체인 정상(준비 신호·재실행·환경 변수), 실험 시간대 Defender 이벤트 없음. 결과 파일은 스크래치 `agentJ\defender\results_20261104_151536\`.
+- 결론: 실제 탐지는 진짜 체인(실제 앱이 내려받아 압축 해제 → Inno Setup이 `Program Files` 교체·`taskkill` → 재실행)에서만 났다. 흉내 체인으로는 재현되지 않아 Phase 49 변경 중 특정 항목을 원인으로 볼 근거가 없다.
+- **사용자 결정: 열린 위험으로 기록하고 마무리**(PRD §9 #12).
+
+**V3 마무리(2026-11-04)**
+- 솔루션(`--no-incremental`) 경고 0, 배포 빌드 오류 0, 의존 방향 grep 0건(`Services/Update`·`Protocol/Rtms` → ViewModels·Views·`System.Windows`, `ViewModels/Update` → `System.Windows`), manifest diff 0, 로딩창 exe 출력 dll 0.
+- 정리: 가짜 서버 종료, `UPDATE`·자체 검사 레지스트리 키 없음, `AUTO_UPDATE`=1(원래 OFF), `%TEMP%\KFTCTaxCAP_update` 0개. 설치본은 개발용 1.0.5(새 코드, 실행 중).
+- **작업 트리 주의**: 15:05~15:14에 Phase 49 밖에서 다음 변경이 생겼다(다른 세션 작업으로 보임). 내용은 ③④ 쿼리 문자열·`pos_unique_no` 반영 — Phase 50 성격이다. Phase 49 E2E 패키지(14:08)와 CP2는 이 변경 전 코드로 했다. 위 V3 빌드는 이 변경을 포함한 트리 기준이다.
+  - `RtmsMock/MockConstants.cs`, `RtmsHandler.cs`
+  - `Protocol/Rtms/RtmsJson.cs`, `RtmsModels.cs`
+  - `Services/Update/RtmsClient.cs`, `UpdateIdentity.cs`
+  - `Diagnostics/Rtms*` 3개
+  - `scripts/rtms_api_test.*`
+
+## Phase 49 → 50 인계
+
+**Phase 50이 알아야 할 것**
+1. **실서버 계약 차이**(PRD §10 S12, 2026-11-04 tbiz 실측): ③④는 쿼리 문자열, ④ 필드명 `term_unique_no`(pos_unique_no도 300 — 서버팀 확인 2026-11-04), ③ `Accept`. 위 "작업 트리 주의"의 미커밋 변경이 이를 반영하기 시작한 상태다 — Phase 50 착수 때 PRD를 먼저 확정하고, 그 변경을 검증 구간(V1~V3)으로 다시 본다.
+   - ④ 응답 JSON이 깨져 옴(`"300,`) → 서버팀에 수정 요청. 그대로면 앱은 "응답 없음"으로 보고 끝없이 재전송한다.
+2. **백신 탐지**(PRD §9 #12): 열린 위험. 현장 배포 전에 코드 서명·오탐 신고·현장 정책을 결정해야 한다.
+3. **공개 API**(Phase 49)
+   - `Services/Update`: `AutoUpdateCheck`(`Evaluate`, `RunAsync`, `CreateAutoClient` 5초, 표시·닫기 이벤트), `UpdateResultNotice.Evaluate`, `AppReadySignal`(환경 변수 `KFTCTAXCAP_APP_READY_EVENT`, 읽고 지움), `UpdaterDisplay.IsCompact`
+   - 결과 알림: `ViewModels/Update/UpdateResultNoticeViewModel`, `Views/Update/UpdateResultNoticeWindow`
+   - 하네스 `--update-auto-test self|mock [포트]`
+   - 로딩창 exe `--demo [compact] [3|4]`
+4. **로딩창 exe 계약**: C2 + C12(`--current`·`--compact`). 앱 → 로딩창 exe는 ShellExecute(핸들 상속 없음), 로딩창 exe → 새 앱은 `UseShellExecute=false` + 환경 변수. 결제 소켓은 상속 불가.
+5. **가짜 서버 사용 주의**: `--versions`는 기본 표(0102~0104) 중 고르는 인자다. 0105 이상은 `POST /__mock/versions?set=…`로 넣는다. `/__mock/reset`은 시나리오도 normal로 되돌린다.
+
+**알려진 한계**
+- A7(새 → 옛 Phase 48판 하향)은 백신 차단으로 미완료. 대체 경로(Mutex 뒤 10초)는 자체 검사 T2로만 확인했다.
+- 결제 진행 중 Warning은 실제 진행 중 거래로 확인하지 못했다(Phase 48부터).
+- Win7 미확인.

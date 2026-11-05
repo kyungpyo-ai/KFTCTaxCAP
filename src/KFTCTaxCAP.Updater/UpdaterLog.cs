@@ -13,7 +13,12 @@ namespace KFTCTaxCAP.Updater;
 /// </summary>
 internal static class UpdaterLog
 {
+#if UPDATER_SELFTEST
+    // 자체 검사 빌드(-p:UpdaterSelfTest=true)는 운영 로그 폴더에 섞이지 않게 %TEMP% 아래에 쓴다(E2E 때 읽는 updater 로그를 흐리지 않게).
+    private static readonly string LogDirectory = Path.Combine(Path.GetTempPath(), "KFTCTaxCAP_UpdaterSelfTest", "log");
+#else
     private const string LogDirectory = @"C:\KFTC_PosAgent\KFTCTaxLog";
+#endif
     private static readonly object Gate = new object();
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);
 

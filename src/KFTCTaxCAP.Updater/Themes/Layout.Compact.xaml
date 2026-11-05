@@ -1,0 +1,70 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+    <!--
+        로딩창 exe 치수 — 컴팩트 모드(화면 높이 ≤ 800, 앱이 컴팩트 인자로 알림)(7차 Phase 49 P49-3, 실행계획서 계약 C14). 외부 참조 금지라 앱 리소스를 링크하지 않고 값을 옮겨 둔다.
+        키 이름은 앱 키와 같다 — 하네스(P49-5)가 앱 src/KFTCTaxCAP/Themes/Layout.Compact.xaml의 같은 키와 값을 비교한다.
+        앱 로딩창(UpdateProgressWindow.xaml)이 쓰는 키만 옮겼다. 주석의 줄 번호는 옮길 때(2026-11-04) 앱 파일 기준.
+        Program이 컴팩트 인자(compact 플래그) 여부로 이 파일과 짝 파일 중 하나만 병합한다(앱 App.OnStartup과 같은 방식).
+    -->
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:324 UpdateProgressCardWidth -->
+    <sys:Double x:Key="UpdateProgressCardWidth">420</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:325 UpdateProgressCardCornerRadius -->
+    <CornerRadius x:Key="UpdateProgressCardCornerRadius">14</CornerRadius>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:326 UpdateProgressCardPadding -->
+    <Thickness x:Key="UpdateProgressCardPadding">26,22,26,20</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:327 UpdateProgressLogoBoxSize -->
+    <sys:Double x:Key="UpdateProgressLogoBoxSize">32</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:328 UpdateProgressLogoCornerRadius -->
+    <CornerRadius x:Key="UpdateProgressLogoCornerRadius">9</CornerRadius>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:329 UpdateProgressLogoGlyphSize -->
+    <sys:Double x:Key="UpdateProgressLogoGlyphSize">18</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:330 UpdateProgressLogoFontSize -->
+    <sys:Double x:Key="UpdateProgressLogoFontSize">11.5</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:331 UpdateProgressLogoMargin -->
+    <Thickness x:Key="UpdateProgressLogoMargin">0,0,0,12</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:304 UpdateFieldGapMargin -->
+    <Thickness x:Key="UpdateFieldGapMargin">8,0,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:332 UpdateProgressTitleFontSize -->
+    <sys:Double x:Key="UpdateProgressTitleFontSize">17</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:333 UpdateProgressSubtitleFontSize -->
+    <sys:Double x:Key="UpdateProgressSubtitleFontSize">12</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:334 UpdateProgressSubtitleMargin -->
+    <Thickness x:Key="UpdateProgressSubtitleMargin">0,4,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:335 UpdateStepsMargin -->
+    <Thickness x:Key="UpdateStepsMargin">0,18,0,16</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:336 UpdateStepDotSize -->
+    <sys:Double x:Key="UpdateStepDotSize">24</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:337 UpdateStepDotSlotGridLength -->
+    <GridLength x:Key="UpdateStepDotSlotGridLength">30</GridLength>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:338 UpdateStepPulseMargin -->
+    <Thickness x:Key="UpdateStepPulseMargin">-6</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:339 UpdateStepDotFontSize -->
+    <sys:Double x:Key="UpdateStepDotFontSize">11</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:340 UpdateStepCheckSize -->
+    <sys:Double x:Key="UpdateStepCheckSize">11</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:341 UpdateStepLineMargin -->
+    <Thickness x:Key="UpdateStepLineMargin">0,11,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:342 UpdateStepLabelFontSize -->
+    <sys:Double x:Key="UpdateStepLabelFontSize">11</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:343 UpdateStepLabelMargin -->
+    <Thickness x:Key="UpdateStepLabelMargin">0,6,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:344 UpdateBarHeight -->
+    <sys:Double x:Key="UpdateBarHeight">7</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:345 UpdateBarCornerRadius -->
+    <CornerRadius x:Key="UpdateBarCornerRadius">3.5</CornerRadius>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:346 UpdateBarInfoFontSize -->
+    <sys:Double x:Key="UpdateBarInfoFontSize">11</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:347 UpdateBarInfoMargin -->
+    <Thickness x:Key="UpdateBarInfoMargin">0,7,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:348 UpdateProgressFooterFontSize -->
+    <sys:Double x:Key="UpdateProgressFooterFontSize">11</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:349 UpdateProgressFooterMargin -->
+    <Thickness x:Key="UpdateProgressFooterMargin">0,12,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:350 UpdateProgressFooterPadding -->
+    <Thickness x:Key="UpdateProgressFooterPadding">0,10,0,0</Thickness>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:351 UpdateProgressFooterIconSize -->
+    <sys:Double x:Key="UpdateProgressFooterIconSize">11</sys:Double>
+    <!-- 출처: 앱 Themes/Layout.Compact.xaml:365 UpdateMessageIconMargin -->
+    <Thickness x:Key="UpdateMessageIconMargin">0,0,4,0</Thickness>
+</ResourceDictionary>

@@ -18,10 +18,13 @@
 #   -UpdatePackage  만든 설치 파일 하나를 루트에 담은 업데이트 zip KFTCTaxCAP_Update_<4자리>.zip(RTMS 서버 등록용,
 #                   PRD §4.1·실행계획서 계약 C4)을 설치 파일과 같은 폴더에 만들고 크기·SHA-256(소문자)을 출력한다.
 #                   zip 안 이름은 항상 KFTCTaxCAP_Setup_<x.y.z>.exe(-Dev여도 _dev를 붙이지 않음).
+#   -DisableUpdate  업데이트 기능을 끈 빌드(-p:KftcUpdateDisabled=true, 2026-11-04 외부 업체 1.0.1 제공용) — 홈 "최신 버전 업데이트"
+#                   버튼은 "준비 중" 안내만, 기동 시 자동 업데이트 확인 안 함. 결과 설치 파일 이름은 같다.
 param(
     [string]$Version = "",
     [switch]$Dev,
-    [switch]$UpdatePackage
+    [switch]$UpdatePackage,
+    [switch]$DisableUpdate
 )
 
 $ErrorActionPreference = "Stop"
@@ -60,11 +63,13 @@ $sourceRev = $rev + $(if ($dirty) { "-dirty" } else { "" })
 
 # 1) Release 빌드. 이전 빌드에서 남은 파일이 섞이지 않게 출력 폴더를 비운다.
 if (Test-Path $binDir) { Remove-Item -Recurse -Force $binDir }
+$updateFlag = if ($DisableUpdate) { "-p:KftcUpdateDisabled=true" } else { "-p:KftcUpdateDisabled=false" }
+if ($DisableUpdate) { Write-Host "업데이트 기능을 끈 빌드(-DisableUpdate)" }
 if ($Dev) {
     # 배포 플래그 없이(KFTC_DISTRIBUTION 미정의) — 진단 인자·RTMS_BASE_URL을 읽는 개발 빌드
-    dotnet build (Join-Path $repo "src\KFTCTaxCAP\KFTCTaxCAP.csproj") -c Release -nologo -v q "-p:OutputPath=$binDir\" "-p:Version=$Version" "-p:SourceRevisionId=$sourceRev"
+    dotnet build (Join-Path $repo "src\KFTCTaxCAP\KFTCTaxCAP.csproj") -c Release -nologo -v q "-p:OutputPath=$binDir\" "-p:Version=$Version" "-p:SourceRevisionId=$sourceRev" $updateFlag
 } else {
-    dotnet build (Join-Path $repo "src\KFTCTaxCAP\KFTCTaxCAP.csproj") -c Release -nologo -v q "-p:OutputPath=$binDir\" -p:KftcDistribution=true "-p:SourceRevisionId=$sourceRev"
+    dotnet build (Join-Path $repo "src\KFTCTaxCAP\KFTCTaxCAP.csproj") -c Release -nologo -v q "-p:OutputPath=$binDir\" -p:KftcDistribution=true "-p:SourceRevisionId=$sourceRev" $updateFlag
 }
 if ($LASTEXITCODE -ne 0) { throw "Release 빌드 실패" }
 # KFTCTaxCAP.Updater.exe: 업데이트 로딩창(7차 Phase 47) — 앱 프로젝트가 빌드 출력에 같이 복사한다.

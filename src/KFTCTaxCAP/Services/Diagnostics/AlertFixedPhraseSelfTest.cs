@@ -208,6 +208,64 @@ internal static class AlertFixedPhraseSelfTest
 
         ok &= RunDetectionPowerCase();
 
+        ok &= RunUpdateResultNoticeCases();
+
+        return ok;
+    }
+
+    /// <summary>
+    /// 업데이트 결과 알림(7차 Phase 49, PRD §5.6·계약 C11, CP1 L-1) — 제목·본문이 각각 한 줄(TextTrimming)이라 <b>카드 글자 영역 폭</b> 안에 들어가야 한다.
+    /// 한도·글자 크기는 <c>Themes/Layout.xaml</c>(일반, Pretendard)·<c>Themes/Layout.Compact.xaml</c>(컴팩트, 맑은 고딕)의 <c>UpdateResultNotice*</c> 키에서 계산한다:
+    /// 글자 영역 = <c>UpdateResultNoticeCardWidth</c> − 테두리 2(<c>UpdateResultNoticeWindow.xaml</c> Card <c>BorderThickness="1"</c> 양쪽)
+    /// − <c>UpdateResultNoticeCardPadding</c> 좌우 − 아이콘 <c>AlertIconSize</c>(<c>Themes/Alert.xaml</c>) − <c>UpdateResultNoticeTextMargin</c> 왼쪽.
+    /// 버전 자리는 가장 긴 표기(99.9.0 — 조사 "으로"가 더 넓다).
+    /// </summary>
+    private static bool RunUpdateResultNoticeCases()
+    {
+        const double CardBorderTotal = 2; // UpdateResultNoticeWindow.xaml: Card BorderThickness="1" × 좌우
+        var widest = new RtmsVersion(99, 9, 0);
+        var lines = new (string Source, LineRole Role, string Text)[]
+        {
+            ("UpdateMessages.ResultSuccessTitle", LineRole.Title, UpdateMessages.ResultSuccessTitle),
+            ("UpdateMessages.ResultSuccessBody(99.9.0)", LineRole.Body, UpdateMessages.ResultSuccessBody(widest)),
+            ("UpdateMessages.ResultFailureTitle", LineRole.Title, UpdateMessages.ResultFailureTitle),
+            ("UpdateMessages.ResultFailureBody(99.9.0)", LineRole.Body, UpdateMessages.ResultFailureBody(widest)),
+        };
+
+        bool ok = true;
+        RunOnUiThread(() =>
+        {
+            double iconSize = (double)Application.Current.FindResource("AlertIconSize");
+            var modes = new (string Label, string LayoutFile, Func<FontFamily> Family)[]
+            {
+                ("결과 알림 일반/Pretendard", "Themes/Layout.xaml", GetPretendardFontFamily),
+                ("결과 알림 컴팩트/Malgun Gothic", "Themes/Layout.Compact.xaml", () => new FontFamily("Malgun Gothic")),
+            };
+
+            foreach (var mode in modes)
+            {
+                var layout = new ResourceDictionary { Source = new Uri("pack://application:,,,/KFTCTaxCAP;component/" + mode.LayoutFile) };
+                double cardWidth = (double)layout["UpdateResultNoticeCardWidth"];
+                var padding = (Thickness)layout["UpdateResultNoticeCardPadding"];
+                var textMargin = (Thickness)layout["UpdateResultNoticeTextMargin"];
+                double titleSize = (double)layout["UpdateResultNoticeTitleFontSize"];
+                double bodySize = (double)layout["UpdateResultNoticeBodyFontSize"];
+                double maxWidth = cardWidth - CardBorderTotal - padding.Left - padding.Right - iconSize - textMargin.Left;
+
+                FileLogger.Info(
+                    $"[alert-dialog-test self] [P49 {mode.Label}] 글자 영역 = {cardWidth} − {CardBorderTotal} − {padding.Left + padding.Right} − {iconSize} − {textMargin.Left} = {maxWidth}" +
+                    $" (제목 {titleSize}pt Bold, 본문 {bodySize}pt)");
+
+                FontFamily family = mode.Family();
+                foreach (var line in lines)
+                {
+                    double width = line.Role == LineRole.Title
+                        ? Measure(line.Text, family, FontWeights.Bold, titleSize)
+                        : Measure(line.Text, family, FontWeights.Normal, bodySize);
+                    ok &= CheckLine(line.Source, mode.Label, line.Role, line.Text, width, maxWidth, lengthUnknown: false, new List<string>());
+                }
+            }
+        });
         return ok;
     }
 
@@ -320,6 +378,7 @@ internal static class AlertFixedPhraseSelfTest
             new() { Source = "UpdateMessages.ConfirmQuestion(상향 99.9.0)", Text = UpdateMessages.ConfirmQuestion(new RtmsVersion(99, 9, 0), isDowngrade: false) },
             new() { Source = "UpdateMessages.ConfirmQuestion(하향 99.9.9)", Text = UpdateMessages.ConfirmQuestion(new RtmsVersion(99, 9, 9), isDowngrade: true) },
             new() { Source = "UpdateMessages.RejectedWithoutMessage(320)", Text = UpdateMessages.RejectedWithoutMessage("320") },
+            // Phase 49 업데이트 결과 알림 문구는 알림창이 아니라 결과 알림 카드에 뜬다 — 한도가 달라 RunUpdateResultNoticeCases가 따로 잰다(CP1 L-1).
             // 거절 respMessage(서버 값 — 한 줄·200자 정리) — 길이 미정.
             new() { Source = "UpdateMessages.ForRejected(서버 respMessage 대표값)", Text = "프로그램 버전 정보 없음", LengthUnknown = true },
         };

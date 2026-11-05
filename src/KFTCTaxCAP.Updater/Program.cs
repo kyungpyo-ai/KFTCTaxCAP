@@ -6,13 +6,14 @@ using System.Windows;
 namespace KFTCTaxCAP.Updater;
 
 /// <summary>
-/// 업데이트 로딩창 exe 진입점(7차 Phase 47 P47-4, PRD §4.3, 실행계획서 계약 C1~C3).
-/// 1단계: 인자 검사 → 창 표시 → (창이 화면에 그려진 뒤) 준비됨 이벤트 Set. 이후 2~6단계는 <see cref="UpdaterFlow"/>가
-/// 백그라운드 스레드에서 돌고, 끝나면 창을 닫고 종료한다.
+/// 업데이트 로딩창 exe 진입점(7차 Phase 47 P47-4·Phase 49 P49-3, PRD §4.3, 실행계획서 계약 C1~C3·C12~C14).
+/// 1단계: 인자 검사 → 창 표시(3단계 "설치") → (창이 화면에 그려진 뒤) 준비됨 이벤트 Set. 이후 2~6단계는 <see cref="UpdaterFlow"/>가
+/// 백그라운드 스레드에서 돌고(앱 재실행 직전에 창을 4단계 "다시 시작"으로), 끝나면 창을 닫고 종료한다.
 /// <para>
 /// 인자 검사·준비됨 이벤트 열기에서 실패하면 창을 띄우지 않고 아무것도 설치·실행하지 않는다 — 앱은 준비됨을 받지 못해
 /// 업데이트를 취소하고 현재 버전으로 계속 동작한다(실행계획서 D5·계약 C2).
 /// </para>
+/// <para>개발용 <c>--demo [compact] [3|4]</c>(계약 C14): 아무것도 설치·실행하지 않고 창만 띄운다(클릭하면 닫힘, 준비됨 이벤트·로그 없음). 실화면 대조용.</para>
 /// </summary>
 internal static class Program
 {
@@ -20,10 +21,24 @@ internal static class Program
     private const int ExitBadArguments = 2;
     private const int ExitReadyFailed = 3;
 
+    private const string DemoName = "--demo";
+
+    /// <summary>개발용 <c>--demo</c>의 버전 — 앱 <c>--update-gallery</c> 로딩창과 같은 값(현재 1.0.1 → 목표 1.0.4, 앱 Views/Update/UpdateGallery.cs).</summary>
+    private const string DemoCurrent = "0101";
+    private const string DemoTarget = "0104";
+
     [STAThread]
     private static int Main(string[] args)
     {
-        UpdaterLog.Info($"로딩창 exe 시작 — PID {CurrentProcessId()}, 인자 {args.Length}개");
+        // 계약 C13 — 이 exe가 이전 업데이트 체인에서 물려받은 준비됨 이벤트 이름이 있으면 지운다. ShellExecute 대체 경로로 앱을 띄울 때
+        // (환경 변수를 따로 줄 수 없어 이 exe의 환경이 그대로 넘어감) 옛 이름이 새 앱에 가지 않게.
+        try { Environment.SetEnvironmentVariable(UpdaterFlow.AppReadyEnvironmentVariable, null); }
+        catch (Exception) { /* 환경 변수 정리 실패는 무시 — 이름은 PID별이라 옛 이벤트는 이미 없다 */ }
+
+        if (args.Length > 0 && args[0] == DemoName)
+            return RunDemo(args);
+
+        UpdaterLog.Info($"로딩창 exe 시작 — PID {CurrentProcessId()}, 인자 {args.Length}개, 관리자 권한 {(IsElevated() ? "있음" : "없음")}");
 
         UpdaterArguments? parsed = UpdaterArguments.TryParse(args, out string error);
         if (parsed == null)
@@ -56,7 +71,23 @@ internal static class Program
                 e.Handled = true;
             };
 
-            var window = new UpdaterWindow();
+            UpdaterWindow window;
+            UpdaterViewModel viewModel;
+            try
+            {
+                UpdaterTheme.Merge(app, parsed.Compact);
+                viewModel = new UpdaterViewModel(parsed.Target, parsed.Current);
+                window = new UpdaterWindow(viewModel);
+            }
+            catch (Exception ex)
+            {
+                // 창을 만들지 못하면(리소스·글꼴 로드 실패 등) 준비됨을 보내지 않는다 — 앱은 10초 뒤 업데이트를 취소하고 계속 동작한다(D5).
+                // 이 시점에는 아무것도 설치하지 않았으므로 앱을 다시 띄울 필요가 없다(앱이 살아 있음).
+                UpdaterLog.Error($"창을 만들지 못했습니다 — {ex.GetType().Name}: {ex.Message}. 설치·재실행 없이 종료합니다");
+                return ExitReadyFailed;
+            }
+            UpdaterLog.Info($"창 준비 — {(parsed.Compact ? "컴팩트(맑은 고딕)" : "일반(Pretendard)")}, 부제 \"{viewModel.CurrentPrefixText}{viewModel.TargetVersionText}{viewModel.SubtitleSuffix}\"");
+
             bool started = false;
             window.ContentRendered += (_, _) =>
             {
@@ -78,11 +109,14 @@ internal static class Program
                     return;
                 }
 
+                // 앱 재실행 직전 4단계 "다시 시작"(계약 C13) — 흐름은 백그라운드 스레드라 UI 스레드로 넘긴다(기다리지 않음).
+                Action onRestartStage = () => app.Dispatcher.BeginInvoke(new Action(viewModel.EnterRestartStage));
+
                 Task.Run(() =>
                 {
                     try
                     {
-                        new UpdaterFlow(parsed).Run();
+                        new UpdaterFlow(parsed, onRestartStage).Run();
                     }
                     catch (Exception ex)
                     {
@@ -107,9 +141,80 @@ internal static class Program
         return exitCode;
     }
 
+    /// <summary>
+    /// <c>--demo [compact] [3|4]</c> — 창만 띄운다(설치·앱 실행·레지스트리·준비됨 이벤트·로그 없음). 클릭하면 닫히고 끝난다.
+    /// 단계 기본값 3. 모르는 토큰이 있으면 아무것도 띄우지 않고 종료 코드 2.
+    /// </summary>
+    private static int RunDemo(string[] args)
+    {
+        bool compact = false;
+        int step = 3;
+        for (int i = 1; i < args.Length; i++)
+        {
+            switch (args[i])
+            {
+                case "compact": compact = true; break;
+                case "3": step = 3; break;
+                case "4": step = 4; break;
+                default: return ExitBadArguments;
+            }
+        }
+
+        var app = new Application { ShutdownMode = ShutdownMode.OnExplicitShutdown };
+        UpdaterTheme.Merge(app, compact);
+        var viewModel = new UpdaterViewModel(DemoTarget, DemoCurrent);
+        viewModel.ApplyStep(step);
+        var window = new UpdaterWindow(viewModel);
+        window.Title = $"{UpdaterTexts.WindowTitle} — 데모 {(compact ? "컴팩트 " : "")}{step}단계";
+        window.CloseOnClick(() => app.Shutdown(ExitOk));
+        window.Show();
+        app.Run();
+        return ExitOk;
+    }
+
+    /// <summary>
+    /// 관리자 권한으로 떠 있는지(로그용). 앱은 ShellExecute로 이 exe를 띄운다(P49-6 A0 — 핸들 상속 방지). 이 exe는 asInvoker라 관리자 앱이
+    /// 띄우면 관리자 토큰을 그대로 받아야 정상이다 — 설치 파일·새 앱도 그 권한을 이어받아 UAC 창이 뜨지 않는다(PRD §4.2).
+    /// </summary>
+    private static bool IsElevated()
+    {
+        try
+        {
+            using var identity = System.Security.Principal.WindowsIdentity.GetCurrent();
+            return new System.Security.Principal.WindowsPrincipal(identity).IsInRole(System.Security.Principal.WindowsBuiltInRole.Administrator);
+        }
+        catch (Exception)
+        {
+            return false;
+        }
+    }
+
     private static int CurrentProcessId()
     {
         using var p = System.Diagnostics.Process.GetCurrentProcess();
         return p.Id;
+    }
+}
+
+/// <summary>
+/// 로딩창 exe 리소스 병합(계약 C14·D25). 앱 <c>App.OnStartup</c>과 같은 순서로 Colors → Typography(일반/컴팩트) → Layout(일반/컴팩트) → Alert → Update를
+/// 병합한다(뒤 사전이 앞 사전 키를 StaticResource로 참조할 수 있게). 컴팩트 여부는 앱이 실제로 쓴 모드(<c>--compact</c>) — 이 exe는 화면 높이로 판정하지 않는다.
+/// </summary>
+internal static class UpdaterTheme
+{
+    private const string ThemeRoot = "pack://application:,,,/KFTCTaxCAP.Updater;component/Themes/";
+
+    internal static void Merge(Application app, bool compact)
+    {
+        string[] files =
+        {
+            "Colors.xaml",
+            compact ? "Typography.Compact.xaml" : "Typography.xaml",
+            compact ? "Layout.Compact.xaml" : "Layout.xaml",
+            "Alert.xaml",
+            "Update.xaml",
+        };
+        foreach (string file in files)
+            app.Resources.MergedDictionaries.Add(new ResourceDictionary { Source = new Uri(ThemeRoot + file, UriKind.Absolute) });
     }
 }

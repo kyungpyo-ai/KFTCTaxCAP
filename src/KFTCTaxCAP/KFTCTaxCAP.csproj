@@ -38,7 +38,7 @@
       이름(scripts/make_installer.ps1이 여기서 읽는다)이 모두 이 값을 쓴다. 주.부.수정 세 자리로 올린다.
       KftcReleaseLabel이 비어 있지 않으면 화면 버전 뒤에 "(값)"으로 붙는다 — 정식 배포 때 비운다.
     -->
-    <Version>1.0.1</Version>
+    <Version>1.0.2</Version>
     <KftcReleaseLabel>테스트</KftcReleaseLabel>
   </PropertyGroup>
 
@@ -55,6 +55,14 @@
   -->
   <PropertyGroup Condition="'$(KftcDistribution)' == 'true'">
     <DefineConstants>$(DefineConstants);KFTC_DISTRIBUTION</DefineConstants>
+  </PropertyGroup>
+
+  <!--
+    2026-11-04: 업데이트 기능 끄기(외부 업체 1.0.1 제공용). scripts/make_installer.ps1 -DisableUpdate가 -p:KftcUpdateDisabled=true로 켠다.
+    켜지면 홈 "최신 버전 업데이트" 버튼은 "준비 중" 안내만(1.0.0과 같음), 기동 시 자동 업데이트 확인을 하지 않는다(가맹점 설정 값은 저장만).
+  -->
+  <PropertyGroup Condition="'$(KftcUpdateDisabled)' == 'true'">
+    <DefineConstants>$(DefineConstants);KFTC_UPDATE_DISABLED</DefineConstants>
   </PropertyGroup>
 
   <ItemGroup>

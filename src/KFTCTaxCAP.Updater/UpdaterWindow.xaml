@@ -1,28 +1,185 @@
 <!--
-  업데이트 로딩창 exe의 창(7차 Phase 47 P47-4, 계약 C3 1단계). 기능용 — 문구 "업데이트를 설치하고 있습니다" + 흐르는 막대,
-  Topmost, 화면 중앙, 닫기·취소 없음. 앱 로딩창과 같은 디자인(PRD §4.3·§5.5)은 Phase 49에서 입힌다.
+  업데이트 로딩창 exe의 창(7차 Phase 49 P49-3, 실행계획서 계약 C13·C14, PRD §4.3·§5.6 "로딩창 모양" A안).
+  앱 로딩창 src/KFTCTaxCAP/Views/Update/UpdateProgressWindow.xaml과 같은 크기·위치·요소·글꼴·색·애니메이션이다 — 그 파일의 요소 트리를
+  그대로 옮기고, 로딩창 exe에서 보이지 않는 요소(확정 진행 막대 · % · 용량 · 목표 없는 부제)만 뺐다(3·4단계에서는 앱도 접혀 있어 크기가 같다).
+  값은 이 exe 안의 Themes/*.xaml(앱 키 이름 그대로 옮긴 사본)에서 온다. 앱 XAML·코드를 링크하지 않는다(외부 참조 금지).
+
+  투명 창 + 그림자 여백(AlertShadowMargin) + 흰 카드(1px 테두리, 둥근 모서리), 화면 중앙, Topmost, 작업표시줄 없음, 닫기 없음.
+  반복 애니메이션 두 가지(현재 단계 맥박 1.0초 · 흐르는 막대 1.2초)는 코드비하인드가 시작·정지한다(앱과 같은 키프레임).
 -->
 <Window x:Class="KFTCTaxCAP.Updater.UpdaterWindow"
         xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
         xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:local="clr-namespace:KFTCTaxCAP.Updater"
         Title="KFTCTaxCAP 업데이트"
-        Width="440" Height="180"
-        WindowStyle="None" ResizeMode="NoResize"
-        WindowStartupLocation="CenterScreen" Topmost="True"
-        Background="#FFFFFF" BorderBrush="#E8ECF2" BorderThickness="1"
-        FontFamily="Malgun Gothic">
-    <Grid Margin="32,28">
-        <Grid.RowDefinitions>
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="Auto" />
-            <RowDefinition Height="*" />
-            <RowDefinition Height="Auto" />
-        </Grid.RowDefinitions>
-        <TextBlock Grid.Row="0" Text="업데이트를 설치하고 있습니다"
-                   FontSize="18" FontWeight="Bold" Foreground="#191F28" />
-        <TextBlock Grid.Row="1" Margin="0,8,0,0" Text="잠시 후 프로그램이 자동으로 다시 시작됩니다"
-                   FontSize="13" Foreground="#8B95A1" />
-        <ProgressBar Grid.Row="3" Height="6" IsIndeterminate="True"
-                     Foreground="#0064DD" Background="#E8ECF2" BorderThickness="0" />
+        WindowStyle="None"
+        AllowsTransparency="True"
+        Background="Transparent"
+        ResizeMode="NoResize"
+        SizeToContent="WidthAndHeight"
+        Topmost="True"
+        ShowInTaskbar="False"
+        ShowActivated="True"
+        WindowStartupLocation="CenterScreen"
+        UseLayoutRounding="True"
+        SnapsToDevicePixels="True">
+    <Window.Resources>
+        <!-- 출처: 앱 Views/Update/UpdateProgressWindow.xaml:37 UpdateInfoGlyph(앱도 창 리소스) -->
+        <Geometry x:Key="UpdateInfoGlyph">M12,2.5 A9.5,9.5 0 1 1 11.99,2.5 Z M12,11 L12,16.5 M12,7.5 L12,7.51</Geometry>
+
+        <!-- 출처: 앱 UpdateProgressWindow.xaml:59~63 UpdateProgressTextStyle -->
+        <Style x:Key="UpdateProgressTextStyle" TargetType="TextBlock">
+            <Setter Property="FontFamily" Value="{StaticResource PretendardFontFamily}"/>
+            <Setter Property="Foreground" Value="{StaticResource AlertBodyTextBrush}"/>
+            <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
+        </Style>
+    </Window.Resources>
+
+    <Grid Margin="{StaticResource AlertShadowMargin}">
+        <!-- 그림자 전용 배경(텍스트 없음) -->
+        <Border CornerRadius="{StaticResource UpdateProgressCardCornerRadius}" Background="{StaticResource CardBgBrush}">
+            <Border.Effect>
+                <DropShadowEffect Color="{StaticResource AlertShadowColor}" Opacity="{StaticResource AlertShadowOpacity}"
+                                  BlurRadius="{StaticResource AlertShadowBlurRadius}" ShadowDepth="{StaticResource AlertShadowDepth}" Direction="270"/>
+            </Border.Effect>
+        </Border>
+
+        <Border x:Name="Card" Width="{StaticResource UpdateProgressCardWidth}"
+                RenderOptions.ClearTypeHint="Enabled"
+                CornerRadius="{StaticResource UpdateProgressCardCornerRadius}"
+                Background="{StaticResource CardBgBrush}"
+                BorderBrush="{StaticResource UpdateNoticeBorderBrush}" BorderThickness="1"
+                Padding="{StaticResource UpdateProgressCardPadding}">
+            <StackPanel>
+                <!-- 로고 줄 -->
+                <StackPanel Orientation="Horizontal" Margin="{StaticResource UpdateProgressLogoMargin}">
+                    <Border Width="{StaticResource UpdateProgressLogoBoxSize}" Height="{StaticResource UpdateProgressLogoBoxSize}"
+                            CornerRadius="{StaticResource UpdateProgressLogoCornerRadius}" Background="{StaticResource Blue500Brush}">
+                        <Viewbox Width="{StaticResource UpdateProgressLogoGlyphSize}" Height="{StaticResource UpdateProgressLogoGlyphSize}">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource UpdateRefreshGlyph}" Stroke="{StaticResource CardBgBrush}" StrokeThickness="2.4"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                            </Canvas>
+                        </Viewbox>
+                    </Border>
+                    <TextBlock Text="{x:Static local:UpdaterTexts.LogoText}" Margin="{StaticResource UpdateFieldGapMargin}" VerticalAlignment="Center"
+                               Style="{StaticResource UpdateProgressTextStyle}" FontFamily="{StaticResource PretendardMediumFontFamily}"
+                               FontSize="{StaticResource UpdateProgressLogoFontSize}" Foreground="{StaticResource SubTextBrush}"/>
+                </StackPanel>
+
+                <!-- 제목·부제(앱 HasTarget=true 쪽 — 로딩창 exe는 목표를 항상 안다) -->
+                <TextBlock Text="{Binding Title, Mode=OneTime}" Style="{StaticResource UpdateProgressTextStyle}" FontWeight="Bold"
+                           FontSize="{StaticResource UpdateProgressTitleFontSize}" Foreground="{StaticResource TitleTextBrush}"/>
+                <TextBlock Margin="{StaticResource UpdateProgressSubtitleMargin}" Style="{StaticResource UpdateProgressTextStyle}"
+                           FontSize="{StaticResource UpdateProgressSubtitleFontSize}" TextWrapping="Wrap">
+                    <Run Text="{Binding CurrentVersionText, Mode=OneTime}"/><Run Text="{Binding ArrowText, Mode=OneTime}"/><Run Text="{Binding TargetVersionText, Mode=OneTime}" FontWeight="Bold" Foreground="{StaticResource Blue500Brush}"/><Run Text="{Binding SubtitleSuffix, Mode=OneTime}"/>
+                </TextBlock>
+
+                <!-- 4단계 표시기(앱 UpdateProgressWindow.xaml:111~181과 같은 템플릿·트리거) -->
+                <ItemsControl ItemsSource="{Binding Steps}" Margin="{StaticResource UpdateStepsMargin}" Focusable="False">
+                    <ItemsControl.ItemsPanel>
+                        <ItemsPanelTemplate>
+                            <UniformGrid Rows="1"/>
+                        </ItemsPanelTemplate>
+                    </ItemsControl.ItemsPanel>
+                    <ItemsControl.ItemTemplate>
+                        <DataTemplate DataType="{x:Type local:UpdaterStep}">
+                            <StackPanel>
+                                <Grid>
+                                    <Grid.ColumnDefinitions>
+                                        <ColumnDefinition Width="*"/>
+                                        <ColumnDefinition Width="{StaticResource UpdateStepDotSlotGridLength}"/>
+                                        <ColumnDefinition Width="*"/>
+                                    </Grid.ColumnDefinitions>
+                                    <Border x:Name="LeftLine" Grid.Column="0" Height="2" VerticalAlignment="Top" Margin="{StaticResource UpdateStepLineMargin}"
+                                            Background="{StaticResource UpdateTrackLineBrush}" CornerRadius="1"/>
+                                    <Border x:Name="RightLine" Grid.Column="2" Height="2" VerticalAlignment="Top" Margin="{StaticResource UpdateStepLineMargin}"
+                                            Background="{StaticResource UpdateTrackLineBrush}" CornerRadius="1"/>
+                                    <Grid Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Top"
+                                          Width="{StaticResource UpdateStepDotSize}" Height="{StaticResource UpdateStepDotSize}">
+                                        <Ellipse x:Name="Pulse" Margin="{StaticResource UpdateStepPulseMargin}" Visibility="Collapsed"
+                                                 StrokeThickness="2"
+                                                 RenderTransformOrigin="0.5,0.5"/>
+                                        <Ellipse x:Name="DotCircle" Fill="{StaticResource CardBgBrush}"
+                                                 Stroke="{StaticResource UpdateStepDotBorderBrush}" StrokeThickness="2"/>
+                                        <TextBlock x:Name="DotNumber" Text="{Binding Number}" HorizontalAlignment="Center" VerticalAlignment="Center"
+                                                   FontFamily="{StaticResource PretendardFontFamily}" FontWeight="Bold"
+                                                   FontSize="{StaticResource UpdateStepDotFontSize}" Foreground="{StaticResource UpdateMutedGlyphBrush}"/>
+                                        <Viewbox x:Name="DotCheck" Width="{StaticResource UpdateStepCheckSize}" Height="{StaticResource UpdateStepCheckSize}"
+                                                 Visibility="Collapsed">
+                                            <Canvas Width="24" Height="24">
+                                                <Path Data="{StaticResource UpdateCheckGlyph}" Stroke="{StaticResource CardBgBrush}" StrokeThickness="3.4"
+                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                                            </Canvas>
+                                        </Viewbox>
+                                    </Grid>
+                                </Grid>
+                                <TextBlock x:Name="StepLabel" Text="{Binding Label}" HorizontalAlignment="Center" Margin="{StaticResource UpdateStepLabelMargin}"
+                                           FontFamily="{StaticResource PretendardMediumFontFamily}" FontSize="{StaticResource UpdateStepLabelFontSize}"
+                                           Foreground="{StaticResource SubTextBrush}"/>
+                            </StackPanel>
+                            <DataTemplate.Triggers>
+                                <DataTrigger Binding="{Binding Number}" Value="1">
+                                    <Setter TargetName="LeftLine" Property="Visibility" Value="Hidden"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding Number}" Value="4">
+                                    <Setter TargetName="RightLine" Property="Visibility" Value="Hidden"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
+                                    <Setter TargetName="LeftLine" Property="Background" Value="{StaticResource Blue500Brush}"/>
+                                    <Setter TargetName="DotCircle" Property="Stroke" Value="{StaticResource Blue500Brush}"/>
+                                    <Setter TargetName="DotNumber" Property="Foreground" Value="{StaticResource Blue500Brush}"/>
+                                    <Setter TargetName="Pulse" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="StepLabel" Property="Foreground" Value="{StaticResource Blue500Brush}"/>
+                                    <Setter TargetName="StepLabel" Property="FontWeight" Value="Bold"/>
+                                </DataTrigger>
+                                <DataTrigger Binding="{Binding IsDone}" Value="True">
+                                    <Setter TargetName="LeftLine" Property="Background" Value="{StaticResource Blue500Brush}"/>
+                                    <Setter TargetName="RightLine" Property="Background" Value="{StaticResource Blue500Brush}"/>
+                                    <Setter TargetName="DotCircle" Property="Fill" Value="{StaticResource Blue500Brush}"/>
+                                    <Setter TargetName="DotCircle" Property="Stroke" Value="{StaticResource Blue500Brush}"/>
+                                    <Setter TargetName="DotNumber" Property="Visibility" Value="Collapsed"/>
+                                    <Setter TargetName="DotCheck" Property="Visibility" Value="Visible"/>
+                                    <Setter TargetName="StepLabel" Property="Foreground" Value="{StaticResource CardTitleTextBrush}"/>
+                                </DataTrigger>
+                            </DataTemplate.Triggers>
+                        </DataTemplate>
+                    </ItemsControl.ItemTemplate>
+                </ItemsControl>
+
+                <!-- 진행 막대(로딩창 exe 구간은 진행률을 모르므로 흐르는 막대만 — 앱 3·4단계와 같음) -->
+                <Grid x:Name="BarTrack" Height="{StaticResource UpdateBarHeight}" ClipToBounds="True">
+                    <Border Background="{StaticResource UpdateProgressTrackBrush}" CornerRadius="{StaticResource UpdateBarCornerRadius}"/>
+                    <Border x:Name="FlowFill" HorizontalAlignment="Left" Background="{StaticResource Blue500Brush}"
+                            CornerRadius="{StaticResource UpdateBarCornerRadius}">
+                        <Border.RenderTransform>
+                            <TranslateTransform x:Name="FlowShift"/>
+                        </Border.RenderTransform>
+                    </Border>
+                </Grid>
+
+                <!-- 막대 설명(%·용량은 3·4단계에서 앱도 접혀 있음) -->
+                <DockPanel Margin="{StaticResource UpdateBarInfoMargin}" LastChildFill="False">
+                    <TextBlock DockPanel.Dock="Left" Text="{Binding Caption}" Style="{StaticResource UpdateProgressTextStyle}"
+                               FontSize="{StaticResource UpdateBarInfoFontSize}"/>
+                </DockPanel>
+
+                <!-- 아래 안내 -->
+                <Border Margin="{StaticResource UpdateProgressFooterMargin}" Padding="{StaticResource UpdateProgressFooterPadding}"
+                        BorderBrush="{StaticResource UpdateSoftDividerBrush}" BorderThickness="0,1,0,0">
+                    <StackPanel Orientation="Horizontal">
+                        <Viewbox Width="{StaticResource UpdateProgressFooterIconSize}" Height="{StaticResource UpdateProgressFooterIconSize}"
+                                 Margin="{StaticResource UpdateMessageIconMargin}" VerticalAlignment="Center">
+                            <Canvas Width="24" Height="24">
+                                <Path Data="{StaticResource UpdateInfoGlyph}" Stroke="{StaticResource SubTextBrush}" StrokeThickness="2"
+                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
+                            </Canvas>
+                        </Viewbox>
+                        <TextBlock Text="{Binding Footer, Mode=OneTime}" Style="{StaticResource UpdateProgressTextStyle}" VerticalAlignment="Center"
+                                   FontSize="{StaticResource UpdateProgressFooterFontSize}" Foreground="{StaticResource SubTextBrush}"/>
+                    </StackPanel>
+                </Border>
+            </StackPanel>
+        </Border>
     </Grid>
 </Window>

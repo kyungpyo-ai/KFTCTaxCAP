@@ -95,6 +95,10 @@ internal sealed class PosSocketServer
         try
         {
             _listener = new TcpListener(IPAddress.Loopback, Port);
+            // Phase 49 P49-6 E2E A0 결함: .NET Framework 소켓 핸들은 상속 가능이라, 이 앱이 UseShellExecute=false로 띄운 자식
+            // (로딩창 exe → 새 앱)에게 리스닝 소켓이 넘어가 옛 앱이 끝난 뒤에도 8002가 열린 채 남았다(새 앱 AddressAlreadyInUse).
+            // Bind 전에 상속을 끈다.
+            MakeNonInheritable(_listener.Server, "리스닝 소켓");
             _listener.Start();
         }
         catch (SocketException ex)
@@ -116,6 +120,32 @@ internal sealed class PosSocketServer
         _acceptThread = new Thread(() => AcceptLoop(_cts.Token)) { IsBackground = true, Name = "PosSocketAccept" };
         _acceptThread.Start();
         FileLogger.Info(LogCategory.Pos, $"[PosSocketServer] {Port} 포트 리스닝 시작");
+    }
+
+    private const uint HandleFlagInherit = 0x00000001; // HANDLE_FLAG_INHERIT
+
+    [System.Runtime.InteropServices.DllImport("kernel32.dll", SetLastError = true)]
+    [return: System.Runtime.InteropServices.MarshalAs(System.Runtime.InteropServices.UnmanagedType.Bool)]
+    private static extern bool SetHandleInformation(IntPtr hObject, uint dwMask, uint dwFlags);
+
+    /// <summary>
+    /// 소켓 핸들의 상속 플래그를 끈다(<c>SetHandleInformation(h, HANDLE_FLAG_INHERIT, 0)</c>, Win7 포함). 실패하면 WARN만 남기고 계속한다 —
+    /// 결제 흐름을 막지 않는다. 이 앱이 띄우는 자식 프로세스가 결제 소켓을 물려받아 앱 종료 뒤에도 8002를 붙드는 것을 막는다(P49-6 A0).
+    /// </summary>
+    internal static bool MakeNonInheritable(Socket socket, string what)
+    {
+        try
+        {
+            if (SetHandleInformation(socket.Handle, HandleFlagInherit, 0))
+                return true;
+            FileLogger.Warn(LogCategory.Pos,
+                $"[PosSocketServer] {what} 상속 끄기 실패(Win32 오류 {System.Runtime.InteropServices.Marshal.GetLastWin32Error()}) — 그대로 계속");
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.Pos, $"[PosSocketServer] {what} 상속 끄기 예외({ex.GetType().Name}: {ex.Message}) — 그대로 계속");
+        }
+        return false;
     }
 
     /// <summary>앱 종료 시 호출(App.xaml.cs OnExit, PRD §9 리소스 정리).</summary>
@@ -152,6 +182,9 @@ internal sealed class PosSocketServer
             try
             {
                 client = _listener!.AcceptTcpClient();
+                // 수락한 소켓도 새 핸들이고 기본이 상속 가능이다 — 연결 중에 자식 프로세스가 생기면(업데이트 핸드오프 등)
+                // 그 자식이 연결을 붙든 채 남지 않게 같은 처리를 한다(P49-6 A0).
+                MakeNonInheritable(client.Client, "수락 소켓");
             }
             catch (Exception ex)
             {

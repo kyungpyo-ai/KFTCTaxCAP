@@ -1,0 +1,60 @@
+<ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+                    xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml">
+    <!--
+        로딩창 exe 색(7차 Phase 49 P49-3, 실행계획서 계약 C14). 외부 참조 금지라 앱 리소스를 링크하지 않고 값을 옮겨 둔다.
+        키 이름은 앱 키와 같다 — 하네스(P49-5)가 앱 src/KFTCTaxCAP/Themes/Colors.xaml의 같은 키와 값을 비교한다.
+        앱 값을 바꾸면 여기도 같이 바꾼다(하네스가 어긋남을 잡는다). 주석의 "앱 Colors.xaml:N"은 옮길 때(2026-11-04) 줄 번호.
+        로딩창(UpdateProgressWindow.xaml)이 쓰는 키만 옮겼다.
+    -->
+
+    <!-- 출처: 앱 Themes/Colors.xaml:8~9 CardBgColor / CardBgBrush -->
+    <Color x:Key="CardBgColor">#FFFFFF</Color>
+    <SolidColorBrush x:Key="CardBgBrush" Color="{StaticResource CardBgColor}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:20~21 TitleTextColor / TitleTextBrush -->
+    <Color x:Key="TitleTextColor">#191F28</Color>
+    <SolidColorBrush x:Key="TitleTextBrush" Color="{StaticResource TitleTextColor}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:23~24 CardTitleTextColor / CardTitleTextBrush -->
+    <Color x:Key="CardTitleTextColor">#333D4B</Color>
+    <SolidColorBrush x:Key="CardTitleTextBrush" Color="{StaticResource CardTitleTextColor}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:26~27 SubTextColor / SubTextBrush -->
+    <Color x:Key="SubTextColor">#8B95A1</Color>
+    <SolidColorBrush x:Key="SubTextBrush" Color="{StaticResource SubTextColor}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:32~33 Blue500Color / Blue500Brush -->
+    <Color x:Key="Blue500Color">#0064DD</Color>
+    <SolidColorBrush x:Key="Blue500Brush" Color="{StaticResource Blue500Color}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:146 AlertShadowColor -->
+    <Color x:Key="AlertShadowColor">#1A202C</Color>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:149~150 AlertBodyTextColor / AlertBodyTextBrush -->
+    <Color x:Key="AlertBodyTextColor">#4E5968</Color>
+    <SolidColorBrush x:Key="AlertBodyTextBrush" Color="{StaticResource AlertBodyTextColor}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:174~175 UpdateTrackLineColor / UpdateTrackLineBrush -->
+    <Color x:Key="UpdateTrackLineColor">#E3E8EF</Color>
+    <SolidColorBrush x:Key="UpdateTrackLineBrush" Color="{StaticResource UpdateTrackLineColor}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:177~178 UpdateStepDotBorderColor / UpdateStepDotBorderBrush -->
+    <Color x:Key="UpdateStepDotBorderColor">#D5DCE6</Color>
+    <SolidColorBrush x:Key="UpdateStepDotBorderBrush" Color="{StaticResource UpdateStepDotBorderColor}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:180~181 UpdateMutedGlyphColor / UpdateMutedGlyphBrush -->
+    <Color x:Key="UpdateMutedGlyphColor">#B0B8C1</Color>
+    <SolidColorBrush x:Key="UpdateMutedGlyphBrush" Color="{StaticResource UpdateMutedGlyphColor}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:195~196 UpdateProgressTrackColor / UpdateProgressTrackBrush -->
+    <Color x:Key="UpdateProgressTrackColor">#EDF1F6</Color>
+    <SolidColorBrush x:Key="UpdateProgressTrackBrush" Color="{StaticResource UpdateProgressTrackColor}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:201~202 UpdateNoticeBorderColor / UpdateNoticeBorderBrush -->
+    <Color x:Key="UpdateNoticeBorderColor">#DCE0E4</Color>
+    <SolidColorBrush x:Key="UpdateNoticeBorderBrush" Color="{StaticResource UpdateNoticeBorderColor}"/>
+
+    <!-- 출처: 앱 Themes/Colors.xaml:203~204 UpdateSoftDividerColor / UpdateSoftDividerBrush -->
+    <Color x:Key="UpdateSoftDividerColor">#EEF1F5</Color>
+    <SolidColorBrush x:Key="UpdateSoftDividerBrush" Color="{StaticResource UpdateSoftDividerColor}"/>
+</ResourceDictionary>

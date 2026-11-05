@@ -44,23 +44,30 @@ internal enum HandoffFailure
     ReadyTimeout,
 }
 
-/// <summary>핸드오프 요청 값(계약 C2).</summary>
+/// <summary>핸드오프 요청 값(계약 C2, Phase 49 C12).</summary>
 internal sealed class HandoffRequest
 {
-    internal HandoffRequest(string setupPath, string targetVerCode, bool relaunchInTray)
+    /// <param name="currentVerCode">현재(옛) 버전 4자리 — 로딩창 exe 부제용 <c>--current</c>(계약 C12). null이면 붙이지 않는다(로딩창 exe는 부제에서 현재 쪽 생략).</param>
+    internal HandoffRequest(string setupPath, string targetVerCode, bool relaunchInTray, string? currentVerCode = null)
     {
         if (string.IsNullOrWhiteSpace(setupPath))
             throw new ArgumentException("설치 파일 경로가 비어 있음", nameof(setupPath));
         if (!RtmsVersion.TryParseCode(targetVerCode, out _))
             throw new ArgumentException($"버전 코드가 숫자 4자리가 아님: \"{targetVerCode}\"", nameof(targetVerCode));
+        if (currentVerCode is not null && !RtmsVersion.TryParseCode(currentVerCode, out _))
+            throw new ArgumentException($"현재 버전 코드가 숫자 4자리가 아님: \"{currentVerCode}\"", nameof(currentVerCode));
         SetupPath = setupPath;
         TargetVerCode = targetVerCode;
         RelaunchInTray = relaunchInTray;
+        CurrentVerCode = currentVerCode;
     }
 
     internal string SetupPath { get; }
     internal string TargetVerCode { get; }
     internal bool RelaunchInTray { get; }
+
+    /// <summary>현재(옛) 버전 4자리(<c>--current</c>, 계약 C12). 없으면 null.</summary>
+    internal string? CurrentVerCode { get; }
 }
 
 /// <summary>핸드오프 결과.</summary>
@@ -112,7 +119,7 @@ internal sealed class HandoffResult
 ///
 /// <para>순서: <c>{앱 폴더}\KFTCTaxCAP.Updater.exe</c> 존재 확인 → <c>%TEMP%\KFTCTaxCAP_update\&lt;yyyyMMddHHmmss&gt;\</c>로 복사(<c>{app}</c>에서 바로
 /// 실행하면 설치 파일이 그 exe를 교체하지 못한다) → 이름 있는 이벤트 <c>Local\KFTCTaxCAP_UpdaterReady_&lt;앱 PID&gt;</c> 생성 → 계약 C2 인자로
-/// 실행(<c>UseShellExecute=false</c>) → 준비됨 최대 10초 대기. 어느 단계든 실패하면 실패 결과(D5 — 호출자는 앱을 종료하지 않는다).
+/// ShellExecute로 실행(핸들 상속 없음 — P49-6 A0) → 준비됨 최대 10초 대기. 어느 단계든 실패하면 실패 결과(D5 — 호출자는 앱을 종료하지 않는다).
 /// 대기 시간 초과면 이미 뜬 로딩창 exe를 강제 종료한다 — 앱이 살아 있는데 설치가 시작되면 안 되므로(설치는 앱 PID 종료 뒤라 아직 시작 전).</para>
 /// WPF를 참조하지 않는다. 완료 보고 대기(<c>PENDING_VER</c>)는 다루지 않는다 — 엔진이 쓰고 지운다.
 /// </summary>
@@ -173,10 +180,15 @@ internal sealed class UpdaterHandoff
     internal string ReadyEventName => ReadyEventPrefix + AppPid.ToString(CultureInfo.InvariantCulture);
 
     /// <summary>
-    /// 계약 C2 인자 문자열. 경로 값은 항상 큰따옴표로 감싼다(사용자 폴더에 공백이 흔함 — 계약 표기 그대로).
+    /// 계약 C2 인자 문자열 + Phase 49 선택 인자(계약 C12). 경로 값은 항상 큰따옴표로 감싼다(사용자 폴더에 공백이 흔함 — 계약 표기 그대로).
     /// 경로에 큰따옴표가 들어 있으면(Windows 경로에는 올 수 없음) <see cref="ArgumentException"/>.
+    /// <para>선택 인자는 C2 인자 뒤에 붙인다 — <c>--current &lt;4자리&gt;</c>(<paramref name="currentVerCode"/>가 있을 때), <c>--compact</c>(<paramref name="compact"/>).
+    /// 둘 다 없으면 Phase 47과 같은 문자열이다. 새 앱 준비됨 이벤트 이름(C12 초안의 <c>--app-ready</c>)은 넘기지 않는다 — 로딩창 exe가 자기 PID로
+    /// 정해 새 앱에 환경 변수로 넘긴다(계약 C13).</para>
     /// </summary>
-    internal static string BuildArguments(string setupPath, string appExePath, int appPid, bool relaunchInTray, string targetVerCode, string readyEventName)
+    internal static string BuildArguments(
+        string setupPath, string appExePath, int appPid, bool relaunchInTray, string targetVerCode, string readyEventName,
+        string? currentVerCode = null, bool compact = false)
     {
         var builder = new StringBuilder();
         builder.Append("--setup ").Append(QuotePath(setupPath, nameof(setupPath)))
@@ -185,6 +197,10 @@ internal sealed class UpdaterHandoff
             .Append(" --mode ").Append(relaunchInTray ? "tray" : "normal")
             .Append(" --target ").Append(targetVerCode)
             .Append(" --ready ").Append(readyEventName);
+        if (currentVerCode is not null)
+            builder.Append(" --current ").Append(currentVerCode);
+        if (compact)
+            builder.Append(" --compact");
         return builder.ToString();
     }
 
@@ -197,7 +213,9 @@ internal sealed class UpdaterHandoff
             throw new ArgumentNullException(nameof(request));
         cancellationToken.ThrowIfCancellationRequested();
 
-        string arguments = BuildArguments(request.SetupPath, AppExePath, AppPid, request.RelaunchInTray, request.TargetVerCode, ReadyEventName);
+        // 컴팩트 여부는 앱이 기동 때 실제로 고른 모드(App이 UpdaterDisplay에 기록, D25) — 이 클래스는 WPF를 모른다.
+        string arguments = BuildArguments(request.SetupPath, AppExePath, AppPid, request.RelaunchInTray, request.TargetVerCode, ReadyEventName,
+            request.CurrentVerCode, UpdaterDisplay.IsCompact);
         string source = Path.Combine(UpdaterSourceDirectory, UpdaterExeName);
         string copyDirectory = Path.Combine(TempRoot, _clock().ToString("yyyyMMddHHmmss", CultureInfo.InvariantCulture));
         string copyPath = Path.Combine(copyDirectory, UpdaterExeName);
@@ -246,18 +264,30 @@ internal sealed class UpdaterHandoff
         using (readyEvent)
         {
             // 4) 실행
+            // ShellExecute로 실행한다(Phase 49 P49-6 E2E A0 결함 수정). UseShellExecute=false는 CreateProcess(bInheritHandles=TRUE)라
+            // 이 앱의 상속 가능 핸들(.NET Framework 소켓 — 결제 서버 8002 리스닝 소켓 등)이 로딩창 exe로, 다시 새 앱으로 넘어가
+            // 옛 앱이 끝난 뒤에도 8002가 열려 새 앱이 리스닝에 실패했다. ShellExecuteEx는 핸들을 물려주지 않는다.
+            // 관리자 권한: 로딩창 exe는 asInvoker라 ShellExecute(동사 없음 = open)로도 이 앱의 토큰(관리자)을 그대로 받는다 — 로딩창 exe가 시작 로그에 권한을 남긴다.
+            // 인자 문자열·작업 폴더·준비됨 이벤트(이름으로 엶)는 이전과 같다.
             Process? process;
             try
             {
                 var startInfo = new ProcessStartInfo(copyPath, arguments)
                 {
-                    UseShellExecute = false,
+                    UseShellExecute = true,
                     WorkingDirectory = copyDirectory,
                 };
-                FileLogger.Info(LogCategory.Update, $"[핸드오프] 로딩창 exe 실행 — {copyPath} {arguments}");
+                FileLogger.Info(LogCategory.Update, $"[핸드오프] 로딩창 exe 실행(ShellExecute — 핸들 상속 없음) — {copyPath} {arguments}");
                 process = Process.Start(startInfo);
                 if (process is null)
-                    return Fail(HandoffFailure.StartFailed, "로딩창 exe 실행 실패(프로세스 없음)", arguments, copyPath, null, copyDirectory);
+                {
+                    // ShellExecute는 새 프로세스 핸들을 못 받으면 null을 준다(exe 실행에서는 드묾). 떠 있는데 놓치면 앱이 살아 있는 채 설치가
+                    // 시작될 수 있으므로 사본 경로로 찾아 본다. 못 찾으면 실행 실패로 본다.
+                    process = FindProcessByPath(copyPath);
+                    if (process is null)
+                        return Fail(HandoffFailure.StartFailed, "로딩창 exe 실행 실패(ShellExecute가 프로세스를 돌려주지 않았고 사본 경로로도 찾지 못함)", arguments, copyPath, null, copyDirectory);
+                    FileLogger.Warn(LogCategory.Update, $"[핸드오프] ShellExecute가 프로세스를 돌려주지 않아 사본 경로로 찾음 — PID {process.Id}");
+                }
             }
             catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException
                                        || ex is IOException || ex is UnauthorizedAccessException)
@@ -374,6 +404,26 @@ internal sealed class UpdaterHandoff
             // 강제 종료 직후 사본이 아직 잠겨 있을 수 있다 — ④ 종료 뒤 정리(UpdateConfirmReporter)가 다시 지운다.
             FileLogger.Warn(LogCategory.Update, $"[핸드오프] 임시 사본 정리 실패(무시): {directory} — {ex.GetType().Name}");
         }
+    }
+
+    /// <summary>실행 파일 경로가 <paramref name="exePath"/>인 프로세스(로딩창 exe 사본 — 사본 폴더는 매번 새로 만들어 겹치지 않음). 없으면 null.</summary>
+    private static Process? FindProcessByPath(string exePath)
+    {
+        string name = Path.GetFileNameWithoutExtension(exePath);
+        foreach (Process candidate in Process.GetProcessesByName(name))
+        {
+            try
+            {
+                if (string.Equals(candidate.MainModule?.FileName, exePath, StringComparison.OrdinalIgnoreCase))
+                    return candidate;
+            }
+            catch (Exception ex) when (ex is System.ComponentModel.Win32Exception || ex is InvalidOperationException)
+            {
+                // 다른 권한의 프로세스 등 — 건너뛴다.
+            }
+            candidate.Dispose();
+        }
+        return null;
     }
 
     private static string SafeExitCode(Process process)

@@ -62,6 +62,22 @@ public static class UpdateMessages
     internal static string EuroParticle(RtmsVersion version) =>
         version.Patch is 0 or 3 or 6 ? "으로" : "로";
 
+    // ===================== 업데이트 결과 알림 (PRD §5.6, 계약 C11 — 수동·자동·홈·트레이 공통) =====================
+
+    /// <summary>성공 제목.</summary>
+    public const string ResultSuccessTitle = "업데이트 완료";
+
+    /// <summary>실패(설치 실패·롤백) 제목.</summary>
+    public const string ResultFailureTitle = "업데이트에 실패했습니다";
+
+    /// <summary>성공 본문 — "Ver 1.0.4로 업데이트했습니다"(조사 <see cref="EuroParticle"/>).</summary>
+    internal static string ResultSuccessBody(RtmsVersion running) =>
+        $"Ver {running.ToDisplay()}{EuroParticle(running)} 업데이트했습니다";
+
+    /// <summary>실패 본문 — "Ver 1.0.3으로 계속 사용합니다"(조사 <see cref="EuroParticle"/>).</summary>
+    internal static string ResultFailureBody(RtmsVersion running) =>
+        $"Ver {running.ToDisplay()}{EuroParticle(running)} 계속 사용합니다";
+
     // ===================== 알림창 고정 문구 (PRD §5.1·§5.4·§7) =====================
 
     /// <summary>엔진 최신 모드가 "받을 새 버전 없음"으로 끝났을 때(화면 검증이 막는 상황이라 드묾, Phase 48 CP2 L-5).</summary>

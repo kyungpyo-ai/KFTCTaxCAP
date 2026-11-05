@@ -102,6 +102,29 @@ public partial class App : Application
     /// <summary><c>--update-apply</c> 엔진 실행 취소(앱 종료 시).</summary>
     private CancellationTokenSource? _updateApplyCts;
 
+    /// <summary>
+    /// 기동 때 ④ 보고기 시작 <b>전에</b> 읽어 둔 <c>INSTALL_RESULT</c>(Phase 49 P49-1). 없으면 null, 형식 오류도 값은 있음(<see cref="Services.Update.InstallResultRecord.IsWellFormed"/>).
+    /// 자동 업데이트 생략 판정(D19)과 결과 알림 판정(P49-2, 계약 C11)이 쓴다. 보고기를 돌리지 않는 진단 기동에서는 읽지 않아 null.
+    /// </summary>
+    private Services.Update.InstallResultRecord? _startupInstallResult;
+
+    /// <summary>자동 업데이트 기동 확인 취소(앱 종료 시, Phase 49 P49-1).</summary>
+    private CancellationTokenSource? _autoCheckCts;
+
+    /// <summary>자동 업데이트 확인 로딩창 ViewModel(UI 스레드에서 만든다)과 창. 1초가 지나야 창을 만든다(D21).</summary>
+    private ViewModels.Update.UpdateProgressViewModel? _autoCheckProgress;
+
+    private Views.Update.UpdateProgressWindow? _autoCheckWindow;
+
+    /// <summary>
+    /// 로딩창 exe가 환경 변수로 넘긴 화면 준비 이벤트 이름(Phase 49 P49-2, 계약 C13). 기동 직후 읽고 환경 변수는 지운다. 화면 준비 뒤 Set하고 비운다.
+    /// 없거나 형식 밖이면 null.
+    /// </summary>
+    private string? _appReadyEventName;
+
+    /// <summary>확인 결과를 처리했음 — 늦게 도착한 표시 요청을 무시한다.</summary>
+    private bool _autoCheckFinished;
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int dwProcessId);
 
@@ -182,6 +205,10 @@ public partial class App : Application
             $"[버전] KFTCTaxCAP {AppVersionInfo.InformationalVersion}" +
             (AppVersionInfo.ReleaseLabel.Length > 0 ? $" ({AppVersionInfo.ReleaseLabel})" : string.Empty) +
             $" | ReaderSerial.dll {AppVersionInfo.ReaderModuleFileVersion}");
+        // Phase 49(P49-2, 계약 C13): 로딩창 exe가 넘긴 "화면 준비" 이벤트 이름 — 기동 직후 읽고 이 프로세스 환경에서 바로 지운다(이 앱이 띄우는
+        // 자식 프로세스 — 다음 업데이트의 로딩창 exe 등 — 가 지난 이름을 물려받지 않게). 진단 인자가 아니므로 배포본도 읽는다. Set은 화면 준비 뒤.
+        _appReadyEventName = Services.Update.AppReadySignal.TakeFromEnvironment();
+
 #if KFTC_DISTRIBUTION
         if (ignoredArgs.Length > 0)
             FileLogger.Warn(LogCategory.App, $"배포본이라 실행 인자를 무시함: {string.Join(" ", ignoredArgs)}", code: null, transactionId: null);
@@ -231,6 +258,9 @@ public partial class App : Application
         // Phase 48(docs/app_update/development_plan.md P48-2): `--update-gallery compact`도 같은 이유로 컴팩트 리소스를 강제한다.
         if (args.Length > 1 && args[0].ToLowerInvariant() == "--update-gallery" && args[1].ToLowerInvariant() == "compact")
             isCompact = true;
+
+        // Phase 49(docs/app_update/development_plan.md P49-1·계약 C12·D25): 앱이 실제로 고른 모드를 로딩창 exe 인자(--compact)용으로 기록한다.
+        Services.Update.UpdaterDisplay.IsCompact = isCompact;
 
         var typographySource = isCompact
             ? new Uri("Themes/Typography.Compact.xaml", UriKind.Relative)
@@ -287,9 +317,53 @@ public partial class App : Application
 
         // Phase 14(P14-2/P14-3): 소켓 서버 + 단일 워커 Queue 기동. 8002 포트가 이미 사용 중이어도
         // (PRD §9) 앱 기동은 막지 않는다 — PosServer.Start()가 실패를 로그로만 남기고 넘어간다.
+        // Phase 49(P49-1, 계약 C9): 여기까지가 기동 1단계다. 리스닝 시작(PosServer.Start)은 자동 업데이트 확인이 끝난 뒤 2단계(ContinueStartup)에서 한다.
         PaymentQueue = new TransactionQueue(Orchestrator.ProcessAsync);
         PosServer = new PosSocketServer(PaymentQueue);
-        PosServer.Start();
+
+        // Phase 49(P49-1, 계약 C9·C11): INSTALL_RESULT는 2단계의 ④ 보고기가 읽고 지운다 — 자동 업데이트 생략 판정(D19)과 결과 알림(P49-2)은
+        // 보고기 시작 전에 여기서 읽어 둔 값을 쓴다(보고기를 돌리는 기동에서만 읽는다 — 하네스 기동은 실제 값을 건드리지 않음).
+        bool runsConfirmReporter = args.Length == 0 || isUpdateApply;
+        _startupInstallResult = runsConfirmReporter ? new Services.Update.UpdatePendingStore().ReadInstallResult() : null;
+
+        // 자동 업데이트 확인(PRD §6, D18~D21). 대상 = 인자 없는 기동·--tray(배포본은 인자를 버리므로 늘 대상).
+#if KFTC_UPDATE_DISABLED
+        // 업데이트 기능을 끈 빌드(make_installer.ps1 -DisableUpdate, 2026-11-04 외부 업체 1.0.1 제공용) — 설정과 관계없이 확인하지 않는다.
+        bool autoUpdateOn = false;
+        FileLogger.Info(LogCategory.Update, $"[자동 업데이트] 업데이트 기능을 끈 빌드 — 가맹점 설정 값({shopSettings.AutoUpdate})과 관계없이 확인하지 않음");
+#else
+        bool autoUpdateOn = shopSettings.AutoUpdate;
+#endif
+        var autoInput = new Services.Update.AutoUpdateCheckInput(
+            isTargetLaunch: args.Length == 0,
+            autoUpdateOn: autoUpdateOn,
+            installResultPresent: _startupInstallResult is not null,
+            relaunchInTray: startInTray);
+        Services.Update.AutoUpdateSkipReason autoSkip = Services.Update.AutoUpdateCheck.Evaluate(autoInput);
+        if (autoSkip == Services.Update.AutoUpdateSkipReason.None && BeginAutoUpdateCheck(autoInput, args, startInTray, isUpdateApply))
+        {
+            // 확인이 끝나면 FinishAutoUpdateCheck가 2단계로 잇는다(OnStartup이 돌아간 뒤라 StartupUri 대신 창을 직접 만든다).
+            base.OnStartup(e);
+            return;
+        }
+
+        // 비대상 기동(진단 인자·OFF·INSTALL_RESULT 있음)·확인 시작 실패 — 지금과 같은 순서로 곧바로 2단계.
+        if (autoSkip != Services.Update.AutoUpdateSkipReason.None)
+            Services.Update.AutoUpdateCheck.LogSkipped(autoSkip, autoInput);
+        ContinueStartup(args, startInTray, isUpdateApply);
+        base.OnStartup(e);
+    }
+
+    /// <summary>
+    /// 기동 2단계(Phase 49 P49-1, 계약 C9) — 결제 소켓 서버 리스닝 → ④ 보고기 → 창 분기. 비대상 기동은 <see cref="OnStartup"/> 안에서 곧바로,
+    /// 자동 업데이트 확인을 한 기동은 확인이 끝난 뒤(<see cref="FinishAutoUpdateCheck"/>) UI 스레드에서 부른다.
+    /// 대상 기동(인자 없음·<c>--tray</c>)의 홈 창은 언제 불려도 같게 직접 만든다(<see cref="Application.StartupUri"/>는 <c>OnStartup</c> 뒤에는 쓰이지 않음).
+    /// </summary>
+    private void ContinueStartup(string[] args, bool startInTray, bool isUpdateApply)
+    {
+        // Phase 14(P14-2/P14-3): 소켓 서버 리스닝 시작. 8002 포트가 이미 사용 중이어도(PRD §9) 앱 기동은 막지 않는다 —
+        // PosServer.Start()가 실패를 로그로만 남기고 넘어간다.
+        PosServer!.Start();
 
         // Phase 47(docs/app_update/development_plan.md P47-3, PRD §4.2 8단계): 새 버전 첫 기동이면 ④ 완료 보고를 백그라운드로 보낸다.
         // Start()는 바로 돌아오고 레지스트리 읽기부터 전부 백그라운드라 결제 서버 시작·화면 표시를 기다리게 하지 않는다. 진단 인자
@@ -539,6 +613,32 @@ public partial class App : Application
             {
                 // 인자 누락·잘못된 모드·잘못된 포트 — 예외 없이 사용법만 로그로 남기고 정상 진행.
                 FileLogger.Info("[update-ui-test] 사용법: --update-ui-test self | --update-ui-test mock [포트(1~65535, 기본 18080)]");
+            }
+        }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--update-auto-test")
+        {
+            // 개발/회귀 검증용(docs/app_update/development_plan.md P49-5 완료 조건, 최종 산출물 아님): 자동 업데이트 기동 확인(AutoUpdateCheck)·결과 알림
+            // 판정·문구·로딩창 exe 디자인 값 일치(C14)를 운영 코드 그대로 검증한다. self(오프라인) / mock [포트](가짜 서버 KFTCTaxCAP.RtmsMock 대상 — 가짜 서버를
+            // 먼저 실행해 둬야 한다, 실행 방법은 UpdateAutoTestScenarios 주석). 엔진은 운영 UpdateEngine(5초 클라이언트) + 핸드오프 기록만. 진단 인자라 이 기동 자체는
+            // 자동 업데이트 확인 대상이 아니다(D18). 실제 UPDATE 레지스트리 값·가맹점 설정·업데이트 폴더는 건드리지 않는다. UI는 홈 화면을 그대로 띄운다.
+            StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
+
+            string updateAutoTestMode = args.Length > 1 ? args[1].ToLowerInvariant() : string.Empty;
+            if (updateAutoTestMode == "self")
+            {
+                System.Threading.Tasks.Task.Run(UpdateAutoTestScenarios.RunSelf);
+            }
+            else if (updateAutoTestMode == "mock"
+                     && (args.Length < 3 || (int.TryParse(args[2], System.Globalization.NumberStyles.None,
+                             System.Globalization.CultureInfo.InvariantCulture, out int parsedUpdateAutoPort) && parsedUpdateAutoPort is > 0 and <= 65535)))
+            {
+                int updateAutoMockPort = args.Length >= 3 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 18080;
+                System.Threading.Tasks.Task.Run(() => UpdateAutoTestScenarios.RunMock(updateAutoMockPort));
+            }
+            else
+            {
+                // 인자 누락·잘못된 모드·잘못된 포트 — 예외 없이 사용법만 로그로 남기고 정상 진행.
+                FileLogger.Info("[update-auto-test] 사용법: --update-auto-test self | --update-auto-test mock [포트(1~65535, 기본 18080)]");
             }
         }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--repeat-transactions-test")
@@ -800,14 +900,249 @@ public partial class App : Application
             MainWindow = home;
             home.StartHiddenInTray();
             FileLogger.Info(LogCategory.App, "자동 실행(--tray) — 트레이로 시작");
+            // Phase 49(P49-2, 계약 C11·C13): 트레이 아이콘은 HomeWindow 생성자에서 이미 표시됐다 — 화면 준비 신호·결과 알림.
+            AfterTargetHomeReady(home, inTray: true);
+        }
+        else if (args.Length == 0)
+        {
+            // 기본 실행: 홈 화면(원본 앱 정상 동작과 일치 — 1차 범위 완료 문서 참고). Phase 49부터 StartupUri 대신 직접 만든다 —
+            // ① 자동 업데이트 확인 뒤(OnStartup이 돌아간 뒤)에는 StartupUri가 쓰이지 않고, ② 업데이트 직후 기동의 홈 활성화·화면 준비 신호·결과 알림이
+            // 홈 창 ContentRendered에 걸려야 하기 때문(P49-1·P49-2). 확인 로딩창이 먼저 떠 MainWindow를 차지했을 수 있으므로 MainWindow를 명시한다
+            // (창 표시 신호 ShowFromExternalRequest가 이 값을 본다).
+            var home = new HomeWindow();
+            MainWindow = home;
+            PrepareTargetHomeRendered(home);
+            home.Show();
         }
         else
         {
-            // 기본 실행: 홈 화면(원본 앱 정상 동작과 일치 — 1차 범위 완료 문서 참고).
+            // 모르는 진단 인자(개발 빌드) — 예전처럼 홈 화면.
             StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
         }
+    }
 
-        base.OnStartup(e);
+    /// <summary>
+    /// 대상 기동 홈 창(화면으로 뜨는 경우) — 첫 렌더(<see cref="Window.ContentRendered"/>) 뒤에 업데이트 직후 홈 활성화 → 화면 준비 신호 → 결과 알림
+    /// (Phase 49 P49-2, 계약 C11·C13). <see cref="Window.Show"/> 전에 불러야 한다.
+    /// </summary>
+    private void PrepareTargetHomeRendered(HomeWindow home)
+    {
+        EventHandler? handler = null;
+        handler = (_, _) =>
+        {
+            home.ContentRendered -= handler;
+            AfterTargetHomeReady(home, inTray: false);
+        };
+        home.ContentRendered += handler;
+    }
+
+    /// <summary>
+    /// 대상 기동의 화면이 준비된 뒤(홈 창이 그려진 뒤 / 트레이 아이콘 준비 뒤) 한 번 — Phase 49 P49-2.
+    /// ① 업데이트 직후 기동(<see cref="_startupInstallResult"/> 있음)이고 홈 화면이면 홈 창을 맨 앞으로(D23, 계약 C13) ② 로딩창 exe가 환경 변수로 넘긴
+    /// 이벤트 Set(계약 C13) ③ 결과 알림(계약 C11 — 홈·트레이 같은 창). 어느 단계가 실패해도 다음 단계는 한다.
+    /// </summary>
+    private void AfterTargetHomeReady(HomeWindow home, bool inTray)
+    {
+        if (!inTray && _startupInstallResult is not null)
+        {
+            try
+            {
+                ActivateHomeAfterUpdate(home);
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Warn(LogCategory.Update, $"[업데이트 뒤 홈 활성화] 실패(무시): {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        // 이름은 기동 직후 읽어 둔 값(_appReadyEventName — 환경 변수는 그때 이미 지웠다). 한 번만 Set한다.
+        string? readyEvent = _appReadyEventName;
+        _appReadyEventName = null;
+        if (readyEvent is not null)
+            Services.Update.AppReadySignal.Signal(readyEvent, inTray ? "트레이 아이콘 준비 뒤" : "홈 창을 그린 뒤");
+
+        ShowUpdateResultNoticeIfAny();
+    }
+
+    /// <summary>
+    /// 업데이트 직후 홈 창을 맨 앞으로(D23 — 로딩창 exe의 <c>AllowSetForegroundWindow</c>와 함께). <see cref="Window.Activate"/> 뒤에도 전경이 아니면
+    /// (포그라운드 잠금) 잠깐 <c>Topmost</c>를 켰다 꺼 Z 순서만이라도 맨 위로 올린다.
+    /// </summary>
+    private static void ActivateHomeAfterUpdate(HomeWindow home)
+    {
+        IntPtr hwnd = new System.Windows.Interop.WindowInteropHelper(home).Handle;
+        bool activateResult = home.Activate();
+        bool foreground = GetForegroundWindow() == hwnd;
+        bool topmostToggled = false;
+        if (!foreground)
+        {
+            home.Topmost = true;
+            home.Topmost = false;
+            topmostToggled = true;
+        }
+        FileLogger.Info(LogCategory.Update,
+            $"[업데이트 뒤 홈 활성화] Activate={activateResult}, 전경={foreground}{(topmostToggled ? ", Topmost 잠깐 켰다 끔" : string.Empty)}" +
+            $" → 지금 전경={GetForegroundWindow() == hwnd}");
+    }
+
+    /// <summary>결과 알림(계약 C11) — 기동 때 읽어 둔 <c>INSTALL_RESULT</c>로 판정. 없음·형식 오류면 아무것도 안 한다.</summary>
+    private void ShowUpdateResultNoticeIfAny()
+    {
+        if (_startupInstallResult is null)
+            return;
+        try
+        {
+            string? runningCode = Protocol.Rtms.RtmsVersion.TryFromAppVersion(AppVersionInfo.AppVersion, out Protocol.Rtms.RtmsVersion running)
+                ? running.ToCode()
+                : null;
+            Services.Update.UpdateResultNoticeDecision decision = Services.Update.UpdateResultNotice.Evaluate(_startupInstallResult, runningCode);
+            if (decision.Kind == Services.Update.UpdateResultNoticeKind.None || decision.RunningVersion is null)
+            {
+                FileLogger.Info(LogCategory.Update, $"[업데이트 결과 알림] 표시 안 함 — {decision.Reason}");
+                return;
+            }
+
+            ViewModels.Update.UpdateResultNoticeViewModel viewModel = decision.Kind == Services.Update.UpdateResultNoticeKind.Success
+                ? ViewModels.Update.UpdateResultNoticeViewModel.ForSuccess(decision.RunningVersion.Value)
+                : ViewModels.Update.UpdateResultNoticeViewModel.ForFailure(decision.RunningVersion.Value);
+            new Views.Update.UpdateResultNoticeWindow(viewModel).Show();
+            FileLogger.Info(LogCategory.Update,
+                $"[업데이트 결과 알림] 표시 — {(decision.Kind == Services.Update.UpdateResultNoticeKind.Success ? "성공" : "실패")} " +
+                $"\"{viewModel.Title} / {viewModel.Body}\" ({decision.Reason})");
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.Update, $"[업데이트 결과 알림] 표시 실패(무시): {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    [System.Runtime.InteropServices.DllImport("user32.dll")]
+    private static extern IntPtr GetForegroundWindow();
+
+    /// <summary>
+    /// 자동 업데이트 기동 확인 시작(Phase 49 P49-1, 계약 C9·C10). UI 스레드를 막지 않고 비동기로 돌리며, 확인하는 동안
+    /// <see cref="ShutdownMode.OnExplicitShutdown"/>으로 둔다(창이 하나도 없거나 확인 로딩창만 닫혀도 앱이 끝나지 않게). 1초가 지나면 확인 로딩창
+    /// (<see cref="Views.Update.UpdateProgressWindow"/>, 목표 없음 = "버전 확인" 단계)을 띄운다(D21 — 트레이 기동도 같음).
+    /// </summary>
+    /// <returns>확인을 시작했으면 true(2단계는 <see cref="FinishAutoUpdateCheck"/>가 잇는다). 시작하지 못했으면 false — 호출자가 곧바로 2단계로 간다.</returns>
+    private bool BeginAutoUpdateCheck(Services.Update.AutoUpdateCheckInput input, string[] args, bool startInTray, bool isUpdateApply)
+    {
+        ShutdownMode modeBeforeCheck = ShutdownMode;
+        try
+        {
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+
+            // 확인 로딩창 ViewModel은 UI 스레드에서 미리 만든다(엔진 진행률을 이 문맥으로 넘긴다). 앱 버전을 4자리로 못 바꾸면 엔진도 못 만드므로
+            // 확인 자체가 실패 결과로 끝난다(로딩창 없음).
+            if (Protocol.Rtms.RtmsVersion.TryFromAppVersion(AppVersionInfo.AppVersion, out Protocol.Rtms.RtmsVersion current))
+                _autoCheckProgress = new ViewModels.Update.UpdateProgressViewModel(current, null, new System.Windows.Threading.DispatcherSynchronizationContext(Dispatcher));
+
+            var check = Services.Update.AutoUpdateCheck.CreateDefault();
+            check.ShowLoadingRequested += (_, _) => Dispatcher.BeginInvoke(new Action(ShowAutoCheckLoadingWindow));
+            check.CloseLoadingRequested += (_, _) => Dispatcher.BeginInvoke(new Action(CloseAutoCheckLoadingWindow));
+
+            _autoCheckCts = new CancellationTokenSource();
+            System.Threading.Tasks.Task<Services.Update.AutoUpdateCheckResult> task =
+                check.RunAsync(input, _autoCheckProgress?.ProgressSink, _autoCheckCts.Token);
+            task.ContinueWith(
+                t => Dispatcher.BeginInvoke(new Action(() => FinishAutoUpdateCheck(t, modeBeforeCheck, args, startInTray, isUpdateApply))),
+                CancellationToken.None, System.Threading.Tasks.TaskContinuationOptions.None, System.Threading.Tasks.TaskScheduler.Default);
+            return true;
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Error(LogCategory.Update, $"[자동 업데이트] 확인을 시작하지 못함 — 현재 버전으로 정상 기동: {ex.GetType().Name}: {ex.Message}");
+            _autoCheckProgress = null;
+            ShutdownMode = modeBeforeCheck;
+            return false;
+        }
+    }
+
+    /// <summary>
+    /// 자동 업데이트 확인 끝(UI 스레드). 핸드오프면 결제 서버를 연 적 없는 채로 앱을 끝낸다(<c>OnExit</c> 정리 경로). 그 밖의 결과·예외는 전부
+    /// 확인 로딩창을 닫고 <see cref="ShutdownMode"/>를 되돌린 뒤 2단계로 간다 — 알림창 없음, 로그만(PRD §6.3·§7).
+    /// </summary>
+    private void FinishAutoUpdateCheck(
+        System.Threading.Tasks.Task<Services.Update.AutoUpdateCheckResult> task, ShutdownMode modeBeforeCheck,
+        string[] args, bool startInTray, bool isUpdateApply)
+    {
+        _autoCheckFinished = true;
+        bool handedOff = false;
+        try
+        {
+            if (task.Status == System.Threading.Tasks.TaskStatus.RanToCompletion)
+            {
+                handedOff = task.Result.IsHandedOff;
+            }
+            else
+            {
+                // RunAsync는 던지지 않게 만들었지만, 만일을 위해 — 무엇이든 정상 기동으로 잇는다.
+                FileLogger.Error(LogCategory.Update,
+                    $"[자동 업데이트] 확인 작업이 {task.Status}로 끝남 — 현재 버전으로 정상 기동: {task.Exception?.GetBaseException().Message ?? "-"}");
+            }
+
+            if (handedOff)
+            {
+                // 엔진은 앱을 끄지 않는다(계약 C5) — 결제 서버·④ 보고기를 시작하지 않은 채 끝낸다. 확인 로딩창은 Shutdown이 닫는다.
+                FileLogger.Info(LogCategory.Update, "[자동 업데이트] 로딩창 exe로 넘김 — 결제 서버를 열지 않고 앱 종료");
+                Shutdown();
+                return;
+            }
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Error(LogCategory.Update, $"[자동 업데이트] 결과 처리 중 예외 — 현재 버전으로 정상 기동: {ex.GetType().Name}: {ex.Message}");
+            handedOff = false;
+        }
+        finally
+        {
+            if (!handedOff)
+            {
+                CloseAutoCheckLoadingWindow();
+                ShutdownMode = modeBeforeCheck;
+            }
+        }
+
+        ContinueStartup(args, startInTray, isUpdateApply);
+    }
+
+    /// <summary>확인 로딩창 표시(서비스의 표시 요청 — UI 스레드). 확인이 이미 끝났거나 이미 떠 있으면 아무것도 안 한다.</summary>
+    private void ShowAutoCheckLoadingWindow()
+    {
+        if (_autoCheckFinished || _autoCheckWindow is not null || _autoCheckProgress is null)
+            return;
+        try
+        {
+            _autoCheckWindow = new Views.Update.UpdateProgressWindow(_autoCheckProgress);
+            _autoCheckWindow.Show();
+            FileLogger.Info(LogCategory.Update, $"[자동 업데이트] 확인 로딩창 표시 — {_autoCheckProgress.Title}");
+        }
+        catch (Exception ex)
+        {
+            // 창을 못 띄워도 확인·기동은 계속한다.
+            FileLogger.Warn(LogCategory.Update, $"[자동 업데이트] 확인 로딩창 표시 실패(무시): {ex.GetType().Name}: {ex.Message}");
+            _autoCheckWindow = null;
+        }
+    }
+
+    /// <summary>확인 로딩창 닫기(UI 스레드). 없으면 아무것도 안 한다. 두 번 불려도 된다.</summary>
+    private void CloseAutoCheckLoadingWindow()
+    {
+        Views.Update.UpdateProgressWindow? window = _autoCheckWindow;
+        _autoCheckWindow = null;
+        if (window is null)
+            return;
+        try
+        {
+            window.CloseFromCode();
+            FileLogger.Info(LogCategory.Update, "[자동 업데이트] 확인 로딩창 닫음");
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.Update, $"[자동 업데이트] 확인 로딩창 닫기 실패(무시): {ex.GetType().Name}: {ex.Message}");
+        }
+        if (ReferenceEquals(MainWindow, window))
+            MainWindow = null;
     }
 
     /// <summary>
@@ -914,6 +1249,7 @@ public partial class App : Application
         // P47-3: ④ 재전송 대기·--update-apply 엔진을 멈춘다(기다리지 않음 — 백그라운드라 프로세스 종료를 막지 않는다).
         _confirmReporter?.Stop();
         _updateApplyCts?.Cancel();
+        _autoCheckCts?.Cancel();
         PosServer?.Stop();
         PaymentQueue?.Stop(TimeSpan.FromSeconds(5));
         ReaderConnections?.CloseAll();
