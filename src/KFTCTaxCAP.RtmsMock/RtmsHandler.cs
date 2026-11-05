@@ -213,15 +213,15 @@ namespace KFTCTaxCAP.RtmsMock
                 (listEmpty ? " (version-list-empty)" : missingLatest ? " (version-list-missing-latest)" : ""));
         }
 
-        /// <summary>③ POST /tmstransfer/program/download — JSON 본문 {model_code, prog_type_code, prog_ver_code}</summary>
+        /// <summary>③ POST /tmstransfer/program/download — 쿼리 {model_code, prog_type_code, prog_ver_code}</summary>
         private string HandleDownload(HttpExchange ex, ScenarioSetting sc)
         {
             string? tokenFail = CheckToken(ex, sc, MockConstants.ApiDownload);
             if (tokenFail != null) return tokenFail;
 
-            var body = ParseJsonBody(ex.Request.Body);
-            if (body == null || !Has(body, MockConstants.FModelCode) || !Has(body, MockConstants.FProgTypeCode) || !Has(body, MockConstants.FProgVerCode))
-                return TextError(ex, "본문 JSON 오류 또는 필드 누락(model_code/prog_type_code/prog_ver_code)");
+            var body = ex.Request.QueryParams();
+            if (!Has(body, MockConstants.FModelCode) || !Has(body, MockConstants.FProgTypeCode) || !Has(body, MockConstants.FProgVerCode))
+                return TextError(ex, "쿼리 필드 누락(model_code/prog_type_code/prog_ver_code)");
 
             string ver = body[MockConstants.FProgVerCode];
             bool known = _state.Versions.Any(v => v.VerCode == ver);
@@ -270,20 +270,17 @@ namespace KFTCTaxCAP.RtmsMock
             return "multipart respCode=000 " + fileName + " 파일 " + file.Bytes.Length + "바이트" + note + " (응답 " + multipart.Length + "바이트)";
         }
 
-        /// <summary>④ POST /tmstransfer/program/download/confirm — JSON 본문 6필드(PRD §3.5)</summary>
+        /// <summary>④ POST /tmstransfer/program/download/confirm — 쿼리 6필드(PRD §3.5)</summary>
         private string HandleConfirm(HttpExchange ex, ScenarioSetting sc)
         {
             string? tokenFail = CheckToken(ex, sc, MockConstants.ApiConfirm);
             if (tokenFail != null) return tokenFail;
 
-            var body = ParseJsonBody(ex.Request.Body);
+            var body = ex.Request.QueryParams();
             string[] required = { MockConstants.FPosUniqueNo, MockConstants.FModelCode, MockConstants.FProgTypeCode,
                                   MockConstants.FProgVerCode, MockConstants.FRegNo, MockConstants.FTermNo };
-            if (body == null || required.Any(f => !Has(body, f)))
-            {
-                var missing = body == null ? "본문 JSON 오류" : "필드 누락(" + string.Join("/", required.Where(f => !Has(body, f))) + ")";
-                return TextError(ex, missing);
-            }
+            if (required.Any(f => !Has(body, f)))
+                return TextError(ex, "쿼리 필드 누락(" + string.Join("/", required.Where(f => !Has(body, f))) + ")");
             return SendJson(ex, 200, RespOnly(MockConstants.RespOk, MockConstants.MsgOk), "respCode=000 완료 보고 " + body[MockConstants.FProgVerCode]);
         }
 

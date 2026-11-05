@@ -30,11 +30,19 @@ $VERSION_SEND_MODE = "query"                # query = 쿼리 문자열 / body = 
 # 3번 다운로드 · 4번 완료: 받을(설치한) 버전
 $TARGET_VER = "0102"
 
+# 3·4번 파라미터 전달 방식: query = 쿼리 문자열(서버팀 안내, 본문 없음) / body = JSON 본문(설계서)
+$SEND_MODE_34 = "query"
+
+# 3번 다운로드 요청의 Accept 헤더 — 응답이 multipart/form-data라서 application/json이 아닌 값을 보낸다.
+#   "multipart/form-data" / "*/*" / "application/json"(이전 동작) 중 골라 비교해 본다.
+$ACCEPT_DOWNLOAD = "multipart/form-data"
+
 # 4번 완료 보고
-$POS_UNIQUE_NO    = "1234567890B"           # 키오스크 고유번호 앞 11자리
-$REG_NO           = "1234567890"
-$TERM_NO          = "010000160000GIRO"
-$POS_UNIQUE_FIELD = "pos_uniqure_no"        # 설계서 철자. 서버가 고쳤으면 pos_unique_no
+$POS_UNIQUE_NO    = "12345123451"           # 키오스크 고유번호(12자리) 앞 10자리 + 12번째 자리
+$REG_NO           = "1048145690"
+$TERM_NO          = "KO97111399"
+$REG_NO_FIELD     = "reg_no"                # 사업자번호 필드명(설계서 그대로)
+$POS_UNIQUE_FIELD = "term_unique_no"         # 서버 필드명(설계서의 pos_uniqure_no는 틀림 — 서버팀 확인 2026-11-04)
 
 # 실행할 단계($true = 실행, $false = 건너뜀). 1번은 2~4번의 토큰을 위해 항상 실행된다.
 $RUN_VERSION  = $true
@@ -64,7 +72,7 @@ function Get-JsonField([string]$text, [string]$name) {
 }
 
 # 한 단계 실행. 응답 본문 문자열을 돌려준다(연결 실패면 $null).
-function Invoke-Step([string]$name, [string]$prefix, [string]$method, [string]$url, [string]$token, [string]$body) {
+function Invoke-Step([string]$name, [string]$prefix, [string]$method, [string]$url, [string]$token, [string]$body, [string]$accept = "application/json") {
     Write-Host ""
     Write-Host "=================================================================="
     Write-Host " $name"
@@ -75,9 +83,17 @@ function Invoke-Step([string]$name, [string]$prefix, [string]$method, [string]$u
         Write-Host "요청 본문: $body"
     }
 
+    # 같은 요청을 cmd에서 curl로 재현할 수 있게 명령어를 그대로 보여 준다(토큰 포함, 결과 폴더에도 저장).
+    $curl = "curl -i -X $method `"$url`" -H `"Accept: $accept`" -H `"User-Agent: TMSTRANSFER`""
+    if ($token) { $curl += " -H `"Authorization: Bearer $token`"" }
+    if ($body) { $curl += " -H `"Content-Type: application/json`" -d `"" + $body.Replace('"', '\"') + "`"" }
+    Write-Host "--- 동일 요청 curl (cmd 용) ---"
+    Write-Host $curl
+    [IO.File]::WriteAllText((Join-Path $OUT_DIR "${prefix}_curl.txt"), $curl, $utf8)
+
     $req = [Net.HttpWebRequest]::Create($url)
     $req.Method = $method
-    $req.Accept = "application/json"
+    $req.Accept = $accept
     $req.UserAgent = "TMSTRANSFER"
     $req.Timeout = $TIMEOUT_SEC * 1000
     $req.ReadWriteTimeout = $TIMEOUT_SEC * 1000
@@ -170,14 +186,26 @@ if ($RUN_VERSION) {
 
 # ---------- 3. 다운로드 ----------
 if ($RUN_DOWNLOAD) {
-    $body = "{`"model_code`":`"$MODEL_CODE`",`"prog_type_code`":`"$PROG_TYPE_CODE`",`"prog_ver_code`":`"$TARGET_VER`"}"
-    Invoke-Step "3. 펌웨어 업데이트(다운로드)" "3_download" "POST" "$HOST_URL$URI_DOWNLOAD" $TOKEN $body | Out-Null
+    if ($SEND_MODE_34 -eq "query") {
+        $qs = "model_code=$MODEL_CODE&prog_type_code=$PROG_TYPE_CODE&prog_ver_code=$TARGET_VER"
+        Invoke-Step "3. 펌웨어 업데이트(다운로드) (쿼리 문자열)" "3_download" "POST" "$HOST_URL$URI_DOWNLOAD`?$qs" $TOKEN "" $ACCEPT_DOWNLOAD | Out-Null
+    }
+    else {
+        $body = "{`"model_code`":`"$MODEL_CODE`",`"prog_type_code`":`"$PROG_TYPE_CODE`",`"prog_ver_code`":`"$TARGET_VER`"}"
+        Invoke-Step "3. 펌웨어 업데이트(다운로드) (JSON 본문)" "3_download" "POST" "$HOST_URL$URI_DOWNLOAD" $TOKEN $body $ACCEPT_DOWNLOAD | Out-Null
+    }
 }
 
 # ---------- 4. 완료 보고 ----------
 if ($RUN_CONFIRM) {
-    $body = "{`"$POS_UNIQUE_FIELD`":`"$POS_UNIQUE_NO`",`"model_code`":`"$MODEL_CODE`",`"prog_type_code`":`"$PROG_TYPE_CODE`",`"prog_ver_code`":`"$TARGET_VER`",`"reg_no`":`"$REG_NO`",`"term_no`":`"$TERM_NO`"}"
-    Invoke-Step "4. 펌웨어 업데이트 완료" "4_confirm" "POST" "$HOST_URL$URI_CONFIRM" $TOKEN $body | Out-Null
+    if ($SEND_MODE_34 -eq "query") {
+        $qs = "${POS_UNIQUE_FIELD}=$POS_UNIQUE_NO&model_code=$MODEL_CODE&prog_type_code=$PROG_TYPE_CODE&prog_ver_code=$TARGET_VER&${REG_NO_FIELD}=$REG_NO&term_no=$TERM_NO"
+        Invoke-Step "4. 펌웨어 업데이트 완료 (쿼리 문자열)" "4_confirm" "POST" "$HOST_URL$URI_CONFIRM`?$qs" $TOKEN "" | Out-Null
+    }
+    else {
+        $body = "{`"$POS_UNIQUE_FIELD`":`"$POS_UNIQUE_NO`",`"model_code`":`"$MODEL_CODE`",`"prog_type_code`":`"$PROG_TYPE_CODE`",`"prog_ver_code`":`"$TARGET_VER`",`"$REG_NO_FIELD`":`"$REG_NO`",`"term_no`":`"$TERM_NO`"}"
+        Invoke-Step "4. 펌웨어 업데이트 완료 (JSON 본문)" "4_confirm" "POST" "$HOST_URL$URI_CONFIRM" $TOKEN $body | Out-Null
+    }
 }
 
 Write-Host ""

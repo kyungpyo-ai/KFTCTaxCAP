@@ -47,7 +47,7 @@ internal static class RtmsMockTestScenarios
 {
     private const string Prefix = "[rtms-test mock]";
 
-    /// <summary>④ 요청에 쓰는 시험용 키오스크 고유번호 — 실제 레지스트리는 읽지 않는다(12자리 → 앞 11자리 규칙 확인용).</summary>
+    /// <summary>④ 요청에 쓰는 시험용 키오스크 고유번호 — 실제 레지스트리는 읽지 않는다(12자리 → 앞 10자리 + 12번째 자리 규칙 확인용).</summary>
     private const string TestKioskId = "123456789012";
 
     /// <summary>②에 보내는 "현재 버전" — 가짜 서버 기본 버전 표(0102·0103·0104)가 전부 이보다 높다.</summary>
@@ -244,34 +244,29 @@ internal static class RtmsMockTestScenarios
             $"model_code=P92&prog_type_code=1100&prog_ver_code={CurrentVerCode}", r2.Query, "§3.1·§3.3");
 
         RecordedRequest r3 = requests[2];
-        Dictionary<string, object>? b3 = TryParseObject(r3.Body);
+        Dictionary<string, string> q3 = ParseQuery(r3.Query);
         Expect(n, "③ 메서드·경로", r3.Method == "POST" && r3.Path == "/tmstransfer/program/download",
             "POST /tmstransfer/program/download", $"{r3.Method} {r3.Path}", "§3.4");
-        Expect(n, "③ Content-Type", (r3.Header("Content-Type") ?? "").StartsWith("application/json", StringComparison.OrdinalIgnoreCase),
-            "application/json", r3.Header("Content-Type") ?? "없음", "§3.1");
-        Expect(n, "③ JSON 필드 이름·값", b3 is not null && SameKeys(b3, "model_code", "prog_type_code", "prog_ver_code")
-                && Str(b3, "model_code") == "P92" && Str(b3, "prog_type_code") == "1100" && Str(b3, "prog_ver_code") == "0104",
-            "{model_code:P92, prog_type_code:1100, prog_ver_code:0104(받을 버전)}", r3.Body, "§3.4");
+        Expect(n, "③ 본문 없음(쿼리로 전달)", string.IsNullOrEmpty(r3.Body), "본문 없음", r3.Body.Length + "바이트", "§3.4");
+        Expect(n, "③ 쿼리 이름·값", SameKeys(q3, "model_code", "prog_type_code", "prog_ver_code")
+                && q3["model_code"] == "P92" && q3["prog_type_code"] == "1100" && q3["prog_ver_code"] == "0104",
+            "model_code=P92&prog_type_code=1100&prog_ver_code=0104(받을 버전)", r3.Query, "§3.4");
 
         RecordedRequest r4 = requests[3];
-        Dictionary<string, object>? b4 = TryParseObject(r4.Body);
+        Dictionary<string, string> q4 = ParseQuery(r4.Query);
         Expect(n, "④ 메서드·경로", r4.Method == "POST" && r4.Path == "/tmstransfer/program/download/confirm",
             "POST /tmstransfer/program/download/confirm", $"{r4.Method} {r4.Path}", "§3.5");
-        Expect(n, "④ Content-Type", (r4.Header("Content-Type") ?? "").StartsWith("application/json", StringComparison.OrdinalIgnoreCase),
-            "application/json", r4.Header("Content-Type") ?? "없음", "§3.1");
-        Expect(n, "④ JSON 필드 이름(pos_uniqure_no 철자 포함)",
-            b4 is not null && SameKeys(b4, "pos_uniqure_no", "model_code", "prog_type_code", "prog_ver_code", "reg_no", "term_no"),
-            "pos_uniqure_no·model_code·prog_type_code·prog_ver_code·reg_no·term_no 6개", r4.Body, "§3.5");
-        if (b4 is not null)
-        {
-            string? pos = Str(b4, "pos_uniqure_no");
-            Expect(n, "④ pos_uniqure_no 앞 11자리", pos == "12345678901" && pos.Length == 11,
-                $"12345678901(11자, '{TestKioskId}'의 앞 11자리)", $"{pos ?? "null"}({pos?.Length ?? 0}자)", "§3.5");
-            Expect(n, "④ 고정값·버전",
-                Str(b4, "model_code") == "P92" && Str(b4, "prog_type_code") == "1100" && Str(b4, "prog_ver_code") == "0104"
-                && Str(b4, "reg_no") == "1234567890" && Str(b4, "term_no") == "010000160000GIRO",
-                "P92·1100·0104·1234567890·010000160000GIRO", r4.Body, "§3.5");
-        }
+        Expect(n, "④ 본문 없음(쿼리로 전달)", string.IsNullOrEmpty(r4.Body), "본문 없음", r4.Body.Length + "바이트", "§3.5");
+        Expect(n, "④ 쿼리 이름(term_unique_no 철자)",
+            SameKeys(q4, "term_unique_no", "model_code", "prog_type_code", "prog_ver_code", "reg_no", "term_no"),
+            "term_unique_no·model_code·prog_type_code·prog_ver_code·reg_no·term_no 6개", r4.Query, "§3.5");
+        string? pos = q4.TryGetValue("term_unique_no", out string? posValue) ? posValue : null;
+        Expect(n, "④ term_unique_no 앞 10자리 + 12번째 자리", pos == "12345678902" && pos.Length == 11,
+            $"12345678902(11자, '{TestKioskId}'의 앞 10자리 + 12번째 자리)", $"{pos ?? "null"}({pos?.Length ?? 0}자)", "§3.5");
+        Expect(n, "④ 고정값·버전",
+            QueryValue(q4, "model_code") == "P92" && QueryValue(q4, "prog_type_code") == "1100" && QueryValue(q4, "prog_ver_code") == "0104"
+            && QueryValue(q4, "reg_no") == "1048145690" && QueryValue(q4, "term_no") == "KO97111399",
+            "P92·1100·0104·1048145690·KO97111399", r4.Query, "§3.5");
     }
 
     /// <summary>#2 token-900 — ① Rejected 900 + 클라이언트가 ①을 다시 보내지 않음(서버 요청 1건). PRD §3.2 응답코드, §3.1.1.
@@ -738,6 +733,8 @@ internal static class RtmsMockTestScenarios
         }
         return result;
     }
+
+    private static string? QueryValue(Dictionary<string, string> q, string key) => q.TryGetValue(key, out string? v) ? v : null;
 
     /// <summary>키 집합이 정확히 같은지(이름 철자·대소문자까지, 빠짐·남음 없음).</summary>
     private static bool SameKeys<T>(Dictionary<string, T> d, params string[] keys) =>

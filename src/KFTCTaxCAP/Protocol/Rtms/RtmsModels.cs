@@ -28,10 +28,10 @@ internal static class RtmsConstants
     /// <summary>② 펌웨어 버전 확인 — GET(PRD §3.3).</summary>
     internal const string VersionPath = "/tmstransfer/program/version";
 
-    /// <summary>③ 펌웨어 업데이트(다운로드) — POST JSON(PRD §3.4).</summary>
+    /// <summary>③ 펌웨어 업데이트(다운로드) — POST, 파라미터는 쿼리 문자열(PRD §3.4).</summary>
     internal const string DownloadPath = "/tmstransfer/program/download";
 
-    /// <summary>④ 펌웨어 업데이트 완료 — POST JSON(PRD §3.5).</summary>
+    /// <summary>④ 펌웨어 업데이트 완료 — POST, 파라미터는 쿼리 문자열(PRD §3.5).</summary>
     internal const string ConfirmPath = "/tmstransfer/program/download/confirm";
 
     /// <summary>
@@ -48,6 +48,40 @@ internal static class RtmsConstants
         + "?model_code=" + Uri.EscapeDataString(ModelCode)
         + "&prog_type_code=" + Uri.EscapeDataString(ProgTypeCode)
         + "&prog_ver_code=" + Uri.EscapeDataString(currentProgVerCode);
+
+    /// <summary>
+    /// ③ 경로 + 쿼리. POST이지만 값은 본문이 아니라 쿼리 문자열로 보낸다 — 서버팀 확인(2026-11-04, 설계서의 JSON 본문 표기는 틀림).
+    /// <paramref name="targetProgVerCode"/> = 받을 버전 4자리.
+    /// </summary>
+    internal static string BuildDownloadPathAndQuery(string targetProgVerCode)
+    {
+        if (!RtmsVersion.TryParseCode(targetProgVerCode, out _))
+            throw new ArgumentException($"버전 코드가 숫자 4자리가 아님: \"{targetProgVerCode}\"", nameof(targetProgVerCode));
+
+        return DownloadPath
+            + "?model_code=" + Uri.EscapeDataString(ModelCode)
+            + "&prog_type_code=" + Uri.EscapeDataString(ProgTypeCode)
+            + "&prog_ver_code=" + Uri.EscapeDataString(targetProgVerCode);
+    }
+
+    /// <summary>④ 경로 + 쿼리(PRD §3.5, 서버팀 확인 2026-11-04 — 본문 없음). 파라미터 순서는 설계서 표 순서, 철자 <c>term_unique_no</c> 그대로.</summary>
+    internal static string BuildConfirmPathAndQuery(ConfirmRequest request)
+    {
+        if (request is null)
+            throw new ArgumentNullException(nameof(request));
+        if (string.IsNullOrEmpty(request.PosUniqueNo))
+            throw new ArgumentException("term_unique_no가 비어 있음 — 호출 전에 중단해야 한다(PRD §3.5).", nameof(request));
+        if (!RtmsVersion.TryParseCode(request.ProgVerCode, out _))
+            throw new ArgumentException($"버전 코드가 숫자 4자리가 아님: \"{request.ProgVerCode}\"", nameof(request));
+
+        return ConfirmPath
+            + "?term_unique_no=" + Uri.EscapeDataString(request.PosUniqueNo)
+            + "&model_code=" + Uri.EscapeDataString(ModelCode)
+            + "&prog_type_code=" + Uri.EscapeDataString(ProgTypeCode)
+            + "&prog_ver_code=" + Uri.EscapeDataString(request.ProgVerCode)
+            + "&reg_no=" + Uri.EscapeDataString(request.RegNo)
+            + "&term_no=" + Uri.EscapeDataString(request.TermNo);
+    }
 }
 
 /// <summary>① 토큰 발급 응답(PRD §3.2). 토큰은 메모리로만 쓰고 저장하지 않는다.</summary>
@@ -159,7 +193,7 @@ internal sealed class ConfirmRequest
         TermNo = termNo;
     }
 
-    /// <summary><c>pos_uniqure_no</c>(설계서 철자 그대로) — 키오스크 고유번호 앞 11자리(산출은 Services).</summary>
+    /// <summary><c>term_unique_no</c>(서버 필드명 — 설계서의 pos_uniqure_no는 틀림) — 키오스크 고유번호 앞 10자리 + 12번째 자리(11자리)(산출은 Services).</summary>
     internal string PosUniqueNo { get; }
 
     /// <summary><c>prog_ver_code</c> — 설치를 마친(지금 실행 중인) 버전 4자리.</summary>

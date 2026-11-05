@@ -32,7 +32,7 @@ namespace KFTCTaxCAP.Services.Update;
 /// 돌려준다. 던지는 예외는 두 가지뿐이다: ① 호출자가 넘긴 취소 토큰으로 취소했을 때의 <see cref="OperationCanceledException"/> —
 /// 사용자·앱이 스스로 그만둔 것은 PRD §7의 어느 오류(네트워크 오류·시간 초과 → "다시 시도" 안내 + ERROR 로그)에도 해당하지 않으므로 오류
 /// 결과로 만들지 않는다. ② 호출 전 인자 검증의 <see cref="ArgumentException"/>(빈 기준 주소·빈 토큰·4자리가 아닌 버전 코드·빈
-/// <c>pos_uniqure_no</c>) — 호출자 코드의 잘못이라 결과로 감추지 않는다.</item>
+/// <c>term_unique_no</c>) — 호출자 코드의 잘못이라 결과로 감추지 않는다.</item>
 /// <item>토큰은 인자로만 받고 저장하지 않는다. 로그에는 앞 10자 + <c>…</c>만, <c>Authorization</c> 헤더 원문은 남기지 않는다(PRD §7).
 /// 서버가 준 문자열은 <see cref="RtmsLogText.Sanitize"/>를 거쳐 남긴다(토큰 가림·한 줄·길이 상한, CP1 M-1·L-2).</item>
 /// <item>이 Phase는 로그 <c>code</c> 슬롯을 비운다(장애 알림 연결은 PRD §9 #7).</item>
@@ -151,7 +151,7 @@ internal sealed class RtmsClient
     }
 
     /// <summary>
-    /// ③ 펌웨어 업데이트(다운로드) — <c>POST /tmstransfer/program/download</c> JSON(PRD §3.4). 헤더만 먼저 받고(<c>ResponseHeadersRead</c>)
+    /// ③ 펌웨어 업데이트(다운로드) — <c>POST /tmstransfer/program/download?…</c> 쿼리 문자열(PRD §3.4). 헤더만 먼저 받고(<c>ResponseHeadersRead</c>)
     /// 본문을 조각으로 읽으며 <paramref name="progress"/>에 (받은 바이트, 전체 바이트 — 서버가 안 알려 주면 null)를 보고한다.
     /// 크기·해시 검증은 하지 않는다 — 호출자가 <see cref="DownloadVerifier.Verify"/>로 한다.
     /// </summary>
@@ -162,8 +162,8 @@ internal sealed class RtmsClient
         const string api = "③";
         RequireToken(token);
         RequireVersionCode(targetProgVerCode, nameof(targetProgVerCode));
-        string json = RtmsJson.WriteDownloadRequest(targetProgVerCode);
-        RawResponse raw = await SendAsync(api, HttpMethod.Post, RtmsConstants.DownloadPath, token, json, true, progress, cancellationToken)
+        string path = RtmsConstants.BuildDownloadPathAndQuery(targetProgVerCode);
+        RawResponse raw = await SendAsync(api, HttpMethod.Post, path, token, null, true, progress, cancellationToken)
             .ConfigureAwait(false);
         if (raw.Failure is not null)
             return RtmsResult<DownloadParts>.Failed(raw.Failure);
@@ -179,13 +179,13 @@ internal sealed class RtmsClient
         return result;
     }
 
-    /// <summary>④ 펌웨어 업데이트 완료 — <c>POST /tmstransfer/program/download/confirm</c> JSON(PRD §3.5).</summary>
+    /// <summary>④ 펌웨어 업데이트 완료 — <c>POST /tmstransfer/program/download/confirm?…</c> 쿼리 문자열(PRD §3.5).</summary>
     internal async Task<RtmsOutcome> ConfirmAsync(string token, ConfirmRequest request, CancellationToken cancellationToken = default)
     {
         const string api = "④";
         RequireToken(token);
-        string json = RtmsJson.WriteConfirmRequest(request);
-        RawResponse raw = await SendAsync(api, HttpMethod.Post, RtmsConstants.ConfirmPath, token, json, false, null, cancellationToken)
+        string path = RtmsConstants.BuildConfirmPathAndQuery(request);
+        RawResponse raw = await SendAsync(api, HttpMethod.Post, path, token, null, false, null, cancellationToken)
             .ConfigureAwait(false);
         if (raw.Failure is not null)
             return raw.Failure;

@@ -30,10 +30,11 @@ VERSION_SEND_MODE="query"                   # query = 쿼리 문자열 / body = 
 TARGET_VER="0102"
 
 # 4번 완료 보고
-POS_UNIQUE_NO="1234567890B"                 # 키오스크 고유번호 앞 11자리
-REG_NO="1234567890"
-TERM_NO="010000160000GIRO"
-POS_UNIQUE_FIELD="pos_uniqure_no"           # 설계서 철자. 서버가 고쳤으면 pos_unique_no
+POS_UNIQUE_NO="12345123451"                 # 키오스크 고유번호(12자리) 앞 10자리 + 12번째 자리
+REG_NO="1048145690"
+TERM_NO="KO97111399"
+REG_NO_FIELD="reg_no"                      # 사업자번호 필드명(설계서 그대로)
+POS_UNIQUE_FIELD="term_unique_no"           # 서버 필드명(설계서의 pos_uniqure_no는 틀림 — 서버팀 확인 2026-11-04)
 
 # 실행할 단계(1 = 실행, 0 = 건너뜀). 1번은 2~4번의 토큰을 위해 항상 실행된다.
 RUN_VERSION=1
@@ -125,18 +126,14 @@ fi
 
 # ---------- 3. 다운로드 ----------
 if [ "$RUN_DOWNLOAD" = "1" ]; then
-    BODY="{\"model_code\":\"$MODEL_CODE\",\"prog_type_code\":\"$PROG_TYPE_CODE\",\"prog_ver_code\":\"$TARGET_VER\"}"
-    echo "$BODY" > "$OUT_DIR/3_download_request.json"
-    run_step "3. 펌웨어 업데이트(다운로드)  POST $URI_DOWNLOAD" "3_download" \
-        -X POST "$HOST$URI_DOWNLOAD" "${AUTH[@]}" -H "Content-Type: application/json" -d "$BODY"
+    run_step "3. 펌웨어 업데이트(다운로드)  POST $URI_DOWNLOAD (쿼리 문자열)" "3_download" \
+        -X POST "$HOST$URI_DOWNLOAD?model_code=$MODEL_CODE&prog_type_code=$PROG_TYPE_CODE&prog_ver_code=$TARGET_VER" "${AUTH[@]}"
 fi
 
 # ---------- 4. 완료 보고 ----------
 if [ "$RUN_CONFIRM" = "1" ]; then
-    BODY="{\"$POS_UNIQUE_FIELD\":\"$POS_UNIQUE_NO\",\"model_code\":\"$MODEL_CODE\",\"prog_type_code\":\"$PROG_TYPE_CODE\",\"prog_ver_code\":\"$TARGET_VER\",\"reg_no\":\"$REG_NO\",\"term_no\":\"$TERM_NO\"}"
-    echo "$BODY" > "$OUT_DIR/4_confirm_request.json"
-    run_step "4. 펌웨어 업데이트 완료  POST $URI_CONFIRM" "4_confirm" \
-        -X POST "$HOST$URI_CONFIRM" "${AUTH[@]}" -H "Content-Type: application/json" -d "$BODY"
+    run_step "4. 펌웨어 업데이트 완료  POST $URI_CONFIRM (쿼리 문자열)" "4_confirm" \
+        -X POST "$HOST$URI_CONFIRM?$POS_UNIQUE_FIELD=$POS_UNIQUE_NO&model_code=$MODEL_CODE&prog_type_code=$PROG_TYPE_CODE&prog_ver_code=$TARGET_VER&$REG_NO_FIELD=$REG_NO&term_no=$TERM_NO" "${AUTH[@]}"
 fi
 
 echo

@@ -12,7 +12,7 @@ namespace KFTCTaxCAP.Protocol.Rtms;
 ///
 /// <para>응답 필드 이름은 서버 철자 그대로(<c>latestProgVerCode</c>, <c>progTypeName</c>, <c>updateList</c>, <c>progVerCode</c>,
 /// <c>progSummary</c>, <c>progDetail</c> — 설계서 샘플의 오타 <c>progDeatil</c>은 읽지 않는다). 요청 필드 이름은 스네이크 표기,
-/// <c>pos_uniqure_no</c>는 설계서 철자 그대로(PRD §3.5).</para>
+/// <c>term_unique_no</c>는 서버 필드명(설계서 pos_uniqure_no는 틀림, PRD §3.5).</para>
 /// </summary>
 internal static class RtmsJson
 {
@@ -134,43 +134,6 @@ internal static class RtmsJson
 
         version = new VersionResponse(latest, GetScalar(obj, "progTypeName") ?? string.Empty, updates);
         return true;
-    }
-
-    /// <summary>③ 다운로드 요청 본문(PRD §3.4). <paramref name="targetProgVerCode"/> = 받을 버전 4자리.</summary>
-    internal static string WriteDownloadRequest(string targetProgVerCode)
-    {
-        if (!RtmsVersion.TryParseCode(targetProgVerCode, out _))
-            throw new ArgumentException($"버전 코드가 숫자 4자리가 아님: \"{targetProgVerCode}\"", nameof(targetProgVerCode));
-
-        var body = new Dictionary<string, object>
-        {
-            ["model_code"] = RtmsConstants.ModelCode,
-            ["prog_type_code"] = RtmsConstants.ProgTypeCode,
-            ["prog_ver_code"] = targetProgVerCode,
-        };
-        return CreateSerializer().Serialize(body);
-    }
-
-    /// <summary>④ 완료 보고 요청 본문(PRD §3.5). 필드 순서는 설계서 표 순서.</summary>
-    internal static string WriteConfirmRequest(ConfirmRequest request)
-    {
-        if (request is null)
-            throw new ArgumentNullException(nameof(request));
-        if (string.IsNullOrEmpty(request.PosUniqueNo))
-            throw new ArgumentException("pos_uniqure_no가 비어 있음 — 호출 전에 중단해야 한다(PRD §3.5).", nameof(request));
-        if (!RtmsVersion.TryParseCode(request.ProgVerCode, out _))
-            throw new ArgumentException($"버전 코드가 숫자 4자리가 아님: \"{request.ProgVerCode}\"", nameof(request));
-
-        var body = new Dictionary<string, object>
-        {
-            ["pos_uniqure_no"] = request.PosUniqueNo,
-            ["model_code"] = RtmsConstants.ModelCode,
-            ["prog_type_code"] = RtmsConstants.ProgTypeCode,
-            ["prog_ver_code"] = request.ProgVerCode,
-            ["reg_no"] = request.RegNo,
-            ["term_no"] = request.TermNo,
-        };
-        return CreateSerializer().Serialize(body);
     }
 
     private static JavaScriptSerializer CreateSerializer() => new() { MaxJsonLength = 4 * 1024 * 1024 };

@@ -435,15 +435,16 @@ internal static class RtmsProtocolSelfTest
         string versionQuery = RtmsConstants.BuildVersionPathAndQuery("0101");
         Check("요청 ② 경로·쿼리(스네이크)",
             versionQuery == "/tmstransfer/program/version?model_code=P92&prog_type_code=1100&prog_ver_code=0101", versionQuery);
-        string download = RtmsJson.WriteDownloadRequest("0104");
-        Check("요청 ③ JSON", download == "{\"model_code\":\"P92\",\"prog_type_code\":\"1100\",\"prog_ver_code\":\"0104\"}", download);
-        string confirm = RtmsJson.WriteConfirmRequest(new ConfirmRequest("1234567890A", "0104", "1234567890", "010000160000GIRO"));
-        Check("요청 ④ JSON(pos_uniqure_no 철자 그대로)",
-            confirm == "{\"pos_uniqure_no\":\"1234567890A\",\"model_code\":\"P92\",\"prog_type_code\":\"1100\",\"prog_ver_code\":\"0104\",\"reg_no\":\"1234567890\",\"term_no\":\"010000160000GIRO\"}",
+        string download = RtmsConstants.BuildDownloadPathAndQuery("0104");
+        Check("요청 ③ 경로·쿼리(본문 없음)",
+            download == "/tmstransfer/program/download?model_code=P92&prog_type_code=1100&prog_ver_code=0104", download);
+        string confirm = RtmsConstants.BuildConfirmPathAndQuery(new ConfirmRequest("1234567890A", "0104", "1234567890", "010000160000GIRO"));
+        Check("요청 ④ 경로·쿼리(term_unique_no 철자 그대로)",
+            confirm == "/tmstransfer/program/download/confirm?term_unique_no=1234567890A&model_code=P92&prog_type_code=1100&prog_ver_code=0104&reg_no=1234567890&term_no=010000160000GIRO",
             confirm);
-        Check("요청 ③ 버전 코드 형식 오류 예외", Throws(() => RtmsJson.WriteDownloadRequest("1.0.4")), "ArgumentException");
-        Check("요청 ④ pos_uniqure_no 빈 값 예외",
-            Throws(() => RtmsJson.WriteConfirmRequest(new ConfirmRequest("", "0104", "1234567890", "010000160000GIRO"))), "ArgumentException");
+        Check("요청 ③ 버전 코드 형식 오류 예외", Throws(() => RtmsConstants.BuildDownloadPathAndQuery("1.0.4")), "ArgumentException");
+        Check("요청 ④ term_unique_no 빈 값 예외",
+            Throws(() => RtmsConstants.BuildConfirmPathAndQuery(new ConfirmRequest("", "0104", "1234567890", "010000160000GIRO"))), "ArgumentException");
         Check("요청 상수 헤더 값",
             RtmsConstants.UserAgent == "TMSTRANSFER" && RtmsConstants.Accept == "application/json"
             && RtmsConstants.DownloadPath == "/tmstransfer/program/download" && RtmsConstants.ConfirmPath == "/tmstransfer/program/download/confirm",

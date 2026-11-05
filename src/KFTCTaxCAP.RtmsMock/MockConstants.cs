@@ -30,7 +30,7 @@ namespace KFTCTaxCAP.RtmsMock
         public const string FModelCode = "model_code";
         public const string FProgTypeCode = "prog_type_code";
         public const string FProgVerCode = "prog_ver_code";
-        public const string FPosUniqueNo = "pos_uniqure_no";   // 설계서 철자 그대로(PRD §3.5)
+        public const string FPosUniqueNo = "term_unique_no";   // 서버 철자(설계서의 `pos_uniqure_no`는 틀림, PRD §3.5)
         public const string FRegNo = "reg_no";
         public const string FTermNo = "term_no";
 

@@ -89,23 +89,26 @@ internal static class RtmsServiceSelfTest
     {
         foreach (var (input, expected) in new (string?, string?)[]
                  {
-                     ("  1234567890ABCDEF  ", "1234567890A"),
-                     ("12345", "12345"),
-                     ("123456789012", "12345678901"),
-                     ("12345678901", "12345678901"),
+                     ("  123456789012  ", "12345678902"),
+                     ("123456789012", "12345678902"),
+                     ("220820143901", "22082014391"),
+                     ("12345678901", null),
+                     ("1234567890123", null),
+                     ("12345678901A", null),
+                     ("12345", null),
                      ("", null),
                      ("   ", null),
                      (null, null),
                  })
         {
             string? actual = UpdateIdentity.ToPosUniqueNo(input);
-            Check($"식별값 pos_uniqure_no '{input ?? "null"}'", actual == expected, $"기대 {expected ?? "null"}, 실제 {actual ?? "null"}");
+            Check($"식별값 term_unique_no '{input ?? "null"}'", actual == expected, $"기대 {expected ?? "null"}, 실제 {actual ?? "null"}");
         }
 
         ConfirmRequest? request = UpdateIdentity.CreateConfirmRequest(" 123456789012 ", "0104");
         Check("식별값 ④ 요청 값",
-            request is not null && request.PosUniqueNo == "12345678901" && request.ProgVerCode == "0104"
-            && request.RegNo == "1234567890" && request.TermNo == "010000160000GIRO",
+            request is not null && request.PosUniqueNo == "12345678902" && request.ProgVerCode == "0104"
+            && request.RegNo == "1048145690" && request.TermNo == "KO97111399",
             "ConfirmRequest 불일치");
         Check("식별값 ④ 키오스크 번호 빈 값 → null", UpdateIdentity.CreateConfirmRequest("  ", "0104") is null, "null이어야 함");
         Check("식별값 ① 고정값",

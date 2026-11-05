@@ -50,7 +50,7 @@ internal static class UpdateTestScenarios
     /// <summary>테스트 전용 레지스트리 하위 키 — 실제 <c>UPDATE</c> 값(<c>PENDING_VER</c> 등)과 섞이지 않는다.</summary>
     private const string TestKeyPath = UpdatePendingStore.DefaultKeyPath + @"\__update_test";
 
-    /// <summary>테스트용 키오스크 고유번호(12자리 → ④ <c>pos_uniqure_no</c>는 앞 11자리, PRD §3.5).</summary>
+    /// <summary>테스트용 키오스크 고유번호(12자리 → ④ <c>term_unique_no</c>는 앞 10자리 + 12번째 자리, PRD §3.5).</summary>
     private const string TestKioskId = "123456789012";
 
     /// <summary>엔진의 "현재 버전" — 가짜 서버 기본 버전 표(0102·0103·0104)가 전부 이보다 높다.</summary>
@@ -565,8 +565,8 @@ internal static class UpdateTestScenarios
         Expect(n, "요청 순서", ApiSeq(reqs) == "token,version,download", "token,version,download(①②③, ④ 없음)", ApiSeq(reqs), "§4.2 1·2단계");
         Expect(n, "목표 = latestProgVerCode", res.TargetVerCode == latest, latest, res.TargetVerCode ?? "null", "§3.3(최신 판정)·C5");
         RecordedRequest? dl = reqs.FirstOrDefault(r => r.Api == "download");
-        Expect(n, "③ prog_ver_code = 목표", dl is not null && JsonField(dl.Body, "prog_ver_code") == latest,
-            latest, dl is null ? "③ 없음" : JsonField(dl.Body, "prog_ver_code") ?? "null", "§3.4(받을 버전)");
+        Expect(n, "③ prog_ver_code = 목표", dl is not null && QueryField(dl.Query, "prog_ver_code") == latest,
+            latest, dl is null ? "③ 없음" : QueryField(dl.Query, "prog_ver_code") ?? "null", "§3.4(받을 버전)");
         Expect(n, "② prog_ver_code = 현재", reqs.FirstOrDefault(r => r.Api == "version") is RecordedRequest vr && vr.Query.Contains("prog_ver_code=" + CurrentVerCode),
             CurrentVerCode, reqs.FirstOrDefault(r => r.Api == "version")?.Query ?? "② 없음", "§3.3");
 
@@ -579,8 +579,10 @@ internal static class UpdateTestScenarios
         Expect(n, "PENDING_VER = 목표, PENDING_AT 14자리", p.Status == PendingStatus.Valid && p.VerCode == latest && p.RawAt is not null && DigitsOnly14.IsMatch(p.RawAt),
             $"Valid {latest}, yyyyMMddHHmmss", p.ToString(), "§4.2 3단계·계약 C1");
 
-        string expectedArgs = $"--setup \"{expectedSetup}\" --app \"{ctx.AppExe}\" --pid {ctx.Pid} --mode normal --target {latest} --ready {ctx.ReadyEvent}";
-        Expect(n, "핸드오프 인자", res.Handoff?.Arguments == expectedArgs, expectedArgs, res.Handoff?.Arguments ?? "null", "§4.2 4단계·계약 C2");
+        // Phase 49 계약 C12 — 엔진은 현재 버전을 --current로, 앱이 컴팩트로 떠 있으면 --compact를 C2 인자 뒤에 붙인다.
+        string expectedArgs = $"--setup \"{expectedSetup}\" --app \"{ctx.AppExe}\" --pid {ctx.Pid} --mode normal --target {latest} --ready {ctx.ReadyEvent}"
+                              + $" --current {CurrentVerCode}" + (UpdaterDisplay.IsCompact ? " --compact" : string.Empty);
+        Expect(n, "핸드오프 인자", res.Handoff?.Arguments == expectedArgs, expectedArgs, res.Handoff?.Arguments ?? "null", "§4.2 4단계·계약 C2·C12");
         string copyPattern = "^" + Regex.Escape(ctx.TempRoot + "\\") + "[0-9]{14}\\\\KFTCTaxCAP\\.Updater\\.exe$";
         Expect(n, "로딩창 exe 사본 위치", Regex.IsMatch(res.Handoff?.UpdaterPath ?? "", copyPattern, RegexOptions.IgnoreCase),
             ctx.TempRoot + "\\<yyyyMMddHHmmss>\\KFTCTaxCAP.Updater.exe", res.Handoff?.UpdaterPath ?? "null", "§4.3·계약 C2(실행 위치)");
@@ -604,8 +606,8 @@ internal static class UpdateTestScenarios
             Expect(n, $"{label} 결과", res.IsHandedOff, "HandedOff", res.ToString(), "§4.2·C5");
             Expect(n, $"{label} ② 호출 없음", ApiSeq(reqs) == "token,download", "token,download", ApiSeq(reqs), "C5(지정이면 ① 뒤 ②를 건너뜀)");
             RecordedRequest? dl = reqs.FirstOrDefault(r => r.Api == "download");
-            Expect(n, $"{label} ③ prog_ver_code", dl is not null && JsonField(dl.Body, "prog_ver_code") == target, target,
-                dl is null ? "③ 없음" : JsonField(dl.Body, "prog_ver_code") ?? "null", "§3.4(받을 버전)");
+            Expect(n, $"{label} ③ prog_ver_code", dl is not null && QueryField(dl.Query, "prog_ver_code") == target, target,
+                dl is null ? "③ 없음" : QueryField(dl.Query, "prog_ver_code") ?? "null", "§3.4(받을 버전)");
             Expect(n, $"{label} PENDING_VER", ctx.Store.ReadPending().VerCode == target, target, ctx.Store.ReadPending().ToString(), "§4.2 3단계");
             string args = res.Handoff?.Arguments ?? "";
             Expect(n, $"{label} --mode/--target", args.Contains($" --mode {(tray ? "tray" : "normal")} --target {target} "),
@@ -768,8 +770,8 @@ internal static class UpdateTestScenarios
         Expect(n, "WARN 줄", warns == 2, "2줄(실패한 시도마다)", $"{warns}줄", "§4.2(실패한 시도마다 WARN)·§7");
         Expect(n, "간격(0+1+2초)", sw.ElapsedMilliseconds >= 2900 && sw.ElapsedMilliseconds < 15000, "약 3초 이상", $"{sw.ElapsedMilliseconds}ms", "§4.2 간격(짧은 표 0·1·2초)");
         RecordedRequest? last = reqs.LastOrDefault(r => r.Api == "confirm");
-        Expect(n, "④ 본문", last is not null && JsonField(last.Body, "prog_ver_code") == "0104" && JsonField(last.Body, "pos_uniqure_no") == "12345678901",
-            "prog_ver_code=0104, pos_uniqure_no=12345678901(앞 11자리)", last?.Body ?? "④ 없음", "§3.5");
+        Expect(n, "④ 쿼리", last is not null && QueryField(last.Query, "prog_ver_code") == "0104" && QueryField(last.Query, "term_unique_no") == "12345678902",
+            "prog_ver_code=0104, term_unique_no=12345678902(앞 10자리 + 12번째 자리)", last?.Query ?? "④ 없음", "§3.5");
         Expect(n, "대기 삭제", ctx.Store.ReadPending().Status == PendingStatus.None, "없음", ctx.Store.ReadPending().ToString(), "§4.2(000 → 대기 삭제)");
         Expect(n, "INSTALL_RESULT 옮기고 삭제", ctx.Store.ReadInstallResult() is null && lines.Any(l => l.Message.Contains("install_0104.log")),
             "레지스트리에서 없음 + 앱 로그에 설치 결과 줄", $"레지스트리 {(ctx.Store.ReadInstallResult() is null ? "없음" : "남음")}", "§4.3·D7");
@@ -1610,6 +1612,17 @@ internal static class UpdateTestScenarios
     private static void TryDeleteFile(string path)
     {
         try { if (File.Exists(path)) File.Delete(path); } catch (Exception) { }
+    }
+
+    private static string? QueryField(string query, string key)
+    {
+        foreach (string pair in query.Split('&'))
+        {
+            int eq = pair.IndexOf('=');
+            if (eq > 0 && pair.Substring(0, eq) == key)
+                return Uri.UnescapeDataString(pair.Substring(eq + 1));
+        }
+        return null;
     }
 
     private static string? JsonField(string json, string key)

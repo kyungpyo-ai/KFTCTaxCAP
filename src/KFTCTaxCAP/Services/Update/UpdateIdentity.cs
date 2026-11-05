@@ -14,25 +14,30 @@ internal static class UpdateIdentity
     /// <summary>① <c>terminal_id</c> — PRD §3.2(사용자 확정).</summary>
     internal const string TerminalId = "010000160000GIRO";
 
-    /// <summary>④ <c>term_no</c> — PRD §3.5(사용자 확정. 설계서 길이 10과 맞지 않음 → 서버팀 확인 항목).</summary>
-    internal const string TermNo = "010000160000GIRO";
-
-    /// <summary>④ <c>reg_no</c> — PRD §3.5 "1234567890"(사용자 지정 임의값).</summary>
-    internal const string RegNo = "1234567890";
-
-    /// <summary>④ <c>pos_uniqure_no</c> 최대 길이 — PRD §3.5(서버 DB가 11자리까지만 받음, 사용자 확정).</summary>
-    internal const int PosUniqueNoMaxLength = 11;
+    /// <summary>
+    /// ④ <c>term_no</c> — <b>개발·테스트용 고정값</b>(사용자 확정 2026-11-05). 서버는 <c>term_no</c>를 10자리까지만 받고, <c>reg_no</c>+<c>term_no</c> 쌍이
+    /// 서버에 등록된 값인지 검증해 아니면 오류를 준다(서버 로직 확인, PRD §3.5). 그래서 서버에 등록된 테스트 쌍을 쓴다.
+    /// 실제 값은 <c>010000160000GIRO</c> — 서버의 10자리 제한이 풀리면 이 값으로 바꾼다.
+    /// </summary>
+    internal const string TermNo = "KO97111399";
 
     /// <summary>
-    /// 키오스크 고유번호(<c>ShopSettings.KioskId</c>) → <c>pos_uniqure_no</c>. 앞뒤 공백 제거 후 앞 11자리, 11자 미만은 그대로(PRD §3.5).
-    /// 비었으면(null·빈 값·공백만) null — 호출자는 업데이트를 시작하지 않는다(PRD §3.5·§5.4·§6.3).
+    /// ④ <c>reg_no</c> — <b>개발·테스트용 고정값</b>(<see cref="TermNo"/>와 한 쌍으로 서버에 등록됨). 실제 값은 <c>2208201439</c>.
+    /// </summary>
+    internal const string RegNo = "1048145690";
+
+    /// <summary>
+    /// 키오스크 고유번호(<c>ShopSettings.KioskId</c>) → ④ <c>term_unique_no</c>(서버 DB가 11자리까지만 받음, 사용자 확정 2026-11-05).
+    /// 앞뒤 공백을 지운 뒤 <b>숫자 12자리</b>(사업자등록번호 10 + 일련번호 2)일 때만 변환한다 — <b>앞 10자리 + 12번째 자리(일련번호 끝 1자리)</b> = 11자리.
+    /// (앞 11자리를 쓰면 일련번호 01~09가 모두 같은 값이 되어 구분되지 않는다.) 비었거나 12자리 숫자가 아니면 null —
+    /// 호출자는 업데이트를 시작하지 않는다(PRD §3.5·§5.4·§6.3).
     /// </summary>
     internal static string? ToPosUniqueNo(string? kioskId)
     {
         string trimmed = (kioskId ?? string.Empty).Trim();
-        if (trimmed.Length == 0)
+        if (!KFTCTaxCAP.Services.Settings.ShopSettings.IsValidKioskId(trimmed))
             return null;
-        return trimmed.Length > PosUniqueNoMaxLength ? trimmed.Substring(0, PosUniqueNoMaxLength) : trimmed;
+        return trimmed.Substring(0, 10) + trimmed[11];
     }
 
     /// <summary>④ 완료 보고 요청 값. 키오스크 고유번호가 비었으면 null.</summary>
