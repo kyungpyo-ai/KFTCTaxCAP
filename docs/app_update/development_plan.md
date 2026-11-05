@@ -1618,12 +1618,13 @@ KFTCTaxCAP.Updater.exe --setup "<설치 파일 전체 경로>" --app "<{app}\KFT
   - `Services/Update/RtmsClient.cs`, `UpdateIdentity.cs`
   - `Diagnostics/Rtms*` 3개
   - `scripts/rtms_api_test.*`
+  - **정리(2026-11-05)**: 이 변경은 다른 세션이 `9ed0c1e`로 커밋했다. 이때 PRD.md와 `UpdateTestScenarios.cs`의 Phase 49 변경도 그 커밋에 함께 들어갔다. 그래서 `9ed0c1e` 단독은 빌드가 안 되고(`UpdaterDisplay` 없음), Phase 49 커밋 `d544f7a`부터 빌드된다. `d544f7a` 기준 빌드 경고 0, self 하네스 5종 통과.
 
 ## Phase 49 → 50 인계
 
 **Phase 50이 알아야 할 것**
-1. **실서버 계약 차이**(PRD §10 S12, 2026-11-04 tbiz 실측): ③④는 쿼리 문자열, ④ 필드명 `term_unique_no`(pos_unique_no도 300 — 서버팀 확인 2026-11-04), ③ `Accept`. 위 "작업 트리 주의"의 미커밋 변경이 이를 반영하기 시작한 상태다 — Phase 50 착수 때 PRD를 먼저 확정하고, 그 변경을 검증 구간(V1~V3)으로 다시 본다.
-   - ④ 응답 JSON이 깨져 옴(`"300,`) → 서버팀에 수정 요청. 그대로면 앱은 "응답 없음"으로 보고 끝없이 재전송한다.
+1. **실서버 계약 차이**(PRD §10 S12 → S13): ③④ 쿼리 문자열, ④ 필드명 `term_unique_no`, `reg_no`·`term_no` 테스트 고정값(서버 10자리 제한·등록 쌍 검증)은 **앱 반영 완료**(커밋 `9ed0c1e`, 2026-11-05 tbiz ①~④ 전부 `000` — S13). S12의 ④ 응답 JSON 깨짐은 `300` 오류 경로에서만 보였다. 이 반영은 Phase 49 회귀(`--update-test`·`--update-ui-test`·`--update-auto-test`·`--rtms-test` self 전부 통과, 2026-11-05)까지만 거쳤다 — Phase 50에서 검증 구간(V1~V3)으로 다시 본다.
+   - 남은 것: ③ `Accept: application/json`(앱 값) 실측(S11 — 실측은 `multipart/form-data`로만 함), 10자리 제한이 풀리면 실제 `reg_no`·`term_no`로 교체(S6), ④ 응답의 `"nonce":null` 용도(서버팀 확인, 앱 영향 없음).
 2. **백신 탐지**(PRD §9 #12): 열린 위험. 현장 배포 전에 코드 서명·오탐 신고·현장 정책을 결정해야 한다.
 3. **공개 API**(Phase 49)
    - `Services/Update`: `AutoUpdateCheck`(`Evaluate`, `RunAsync`, `CreateAutoClient` 5초, 표시·닫기 이벤트), `UpdateResultNotice.Evaluate`, `AppReadySignal`(환경 변수 `KFTCTAXCAP_APP_READY_EVENT`, 읽고 지움), `UpdaterDisplay.IsCompact`
