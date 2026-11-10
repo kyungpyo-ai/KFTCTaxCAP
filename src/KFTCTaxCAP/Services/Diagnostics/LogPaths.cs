@@ -21,6 +21,12 @@ public static class LogPaths
     /// <summary>로그 파일 저장 디렉터리(<see cref="BuildFileName"/> 파일들이 여기 쌓인다).</summary>
     public const string LogDirectory = @"C:\KFTC_PosAgent\KFTCTaxLog";
 
+    /// <summary>
+    /// RTMS 원본 덤프 폴더 이름(<see cref="LogDirectory"/> 바로 아래, 그 아래 <c>yyyyMMdd</c> 날짜 폴더 — docs/app_update/PRD.md §8, Phase 50 C20).
+    /// 덤프 기록(<c>Services/Update/RtmsDump</c>, 개발용 빌드만)과 90일 정리(<see cref="LogRetentionCleaner"/>, 배포본 포함)가 같이 쓴다.
+    /// </summary>
+    public const string RtmsDumpFolderName = "rtms_dump";
+
     private const string FileNamePrefix = "KFTCTaxCAP";
     private const string DateFormat = "yyMMdd";
 

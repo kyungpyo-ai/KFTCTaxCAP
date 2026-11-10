@@ -36,9 +36,17 @@ public partial class UpdaterWindow : Window
         _pulseScale = new ScaleTransform(0.85, 0.85);
         DataContext = ViewModel;
 
+        ViewModel.PropertyChanged += OnViewModelPropertyChanged;
         Loaded += OnLoaded;
         Closed += OnClosed;
         BarTrack.SizeChanged += OnBarTrackSizeChanged;
+    }
+
+    private void OnViewModelPropertyChanged(object? sender, PropertyChangedEventArgs e)
+    {
+        // 확정/흐르는 막대가 바뀌면 흐름을 다시 건다(앱 UpdateProgressWindow.xaml.cs ViewModel_PropertyChanged와 같음 — 계약 C23).
+        if (e.PropertyName == nameof(UpdaterViewModel.IsIndeterminate))
+            RestartFlow();
     }
 
     public UpdaterViewModel ViewModel { get; }
@@ -78,6 +86,7 @@ public partial class UpdaterWindow : Window
         StopPulse();
         StopFlow();
         BarTrack.SizeChanged -= OnBarTrackSizeChanged;
+        ViewModel.PropertyChanged -= OnViewModelPropertyChanged;
         Loaded -= OnLoaded;
     }
 
@@ -128,11 +137,12 @@ public partial class UpdaterWindow : Window
         _pulseScale.BeginAnimation(ScaleTransform.ScaleYProperty, null);
     }
 
-    /// <summary>흐르는 막대(출처: 앱 UpdateProgressWindow.xaml.cs:126~144 RestartFlow) — 막대 폭이 정해지거나 바뀔 때 다시 건다. 로딩창 exe는 항상 흐르는 막대다.</summary>
+    /// <summary>흐르는 막대(출처: 앱 UpdateProgressWindow.xaml.cs:126~144 RestartFlow) — 막대 폭이 정해지거나 바뀔 때·확정/흐르는 막대가 바뀔 때 다시 건다.
+    /// 진행률을 모를 때만 돈다(3단계 파일 복사 중·뒤는 확정 막대 — 계약 C23).</summary>
     private void RestartFlow()
     {
         StopFlow();
-        if (!IsLoaded)
+        if (!IsLoaded || !ViewModel.IsIndeterminate)
             return;
 
         double trackWidth = BarTrack.ActualWidth;

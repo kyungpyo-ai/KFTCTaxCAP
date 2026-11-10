@@ -108,6 +108,12 @@ public partial class App : Application
     /// </summary>
     private Services.Update.InstallResultRecord? _startupInstallResult;
 
+    /// <summary>
+    /// 기동 때 <see cref="_startupInstallResult"/>와 함께 읽어 둔 업데이트 시작 경로(<c>PENDING_TRIGGER</c>, 계약 C24). 수동이면 결과 알림을 카드 대신 알림창으로.
+    /// 값은 ④ 보고기가 <c>INSTALL_RESULT</c>와 함께 지운다. 보고기를 돌리지 않는 진단 기동에서는 읽지 않아 <see cref="Services.Update.UpdateTrigger.Unspecified"/>.
+    /// </summary>
+    private Services.Update.UpdateTrigger _startupUpdateTrigger = Services.Update.UpdateTrigger.Unspecified;
+
     /// <summary>자동 업데이트 기동 확인 취소(앱 종료 시, Phase 49 P49-1).</summary>
     private CancellationTokenSource? _autoCheckCts;
 
@@ -325,6 +331,14 @@ public partial class App : Application
         // 보고기 시작 전에 여기서 읽어 둔 값을 쓴다(보고기를 돌리는 기동에서만 읽는다 — 하네스 기동은 실제 값을 건드리지 않음).
         bool runsConfirmReporter = args.Length == 0 || isUpdateApply;
         _startupInstallResult = runsConfirmReporter ? new Services.Update.UpdatePendingStore().ReadInstallResult() : null;
+        // 계약 C24: 시작 경로도 보고기 시작 전에 같이 읽는다(보고기가 INSTALL_RESULT와 함께 지움). 업데이트 직후 기동일 때만 로그에 남긴다.
+        if (runsConfirmReporter)
+        {
+            _startupUpdateTrigger = new Services.Update.UpdatePendingStore().ReadTrigger(out string? rawTrigger);
+            if (_startupInstallResult is not null || rawTrigger is not null)
+                FileLogger.Info(LogCategory.Update,
+                    $"[업데이트 시작 경로] PENDING_TRIGGER={(rawTrigger is null ? "(없음)" : "\"" + rawTrigger + "\"")} → {_startupUpdateTrigger}");
+        }
 
         // 자동 업데이트 확인(PRD §6, D18~D21). 대상 = 인자 없는 기동·--tray(배포본은 인자를 버리므로 늘 대상).
 #if KFTC_UPDATE_DISABLED
@@ -961,7 +975,7 @@ public partial class App : Application
         if (readyEvent is not null)
             Services.Update.AppReadySignal.Signal(readyEvent, inTray ? "트레이 아이콘 준비 뒤" : "홈 창을 그린 뒤");
 
-        ShowUpdateResultNoticeIfAny();
+        ShowUpdateResultNoticeIfAny(home, inTray);
     }
 
     /// <summary>
@@ -985,8 +999,11 @@ public partial class App : Application
             $" → 지금 전경={GetForegroundWindow() == hwnd}");
     }
 
-    /// <summary>결과 알림(계약 C11) — 기동 때 읽어 둔 <c>INSTALL_RESULT</c>로 판정. 없음·형식 오류면 아무것도 안 한다.</summary>
-    private void ShowUpdateResultNoticeIfAny()
+    /// <summary>
+    /// 결과 알림(계약 C11) — 기동 때 읽어 둔 <c>INSTALL_RESULT</c>로 판정. 없음·형식 오류면 아무것도 안 한다.
+    /// 모양은 계약 C24 — 수동 업데이트(<c>PENDING_TRIGGER=manual</c>)이고 홈 창이면 홈 창 위 알림창(확인 버튼), 그 밖은 오른쪽 아래 카드.
+    /// </summary>
+    private void ShowUpdateResultNoticeIfAny(HomeWindow home, bool inTray)
     {
         if (_startupInstallResult is null)
             return;
@@ -1002,18 +1019,55 @@ public partial class App : Application
                 return;
             }
 
-            ViewModels.Update.UpdateResultNoticeViewModel viewModel = decision.Kind == Services.Update.UpdateResultNoticeKind.Success
+            bool success = decision.Kind == Services.Update.UpdateResultNoticeKind.Success;
+            Services.Update.UpdateResultNoticePresentation presentation =
+                Services.Update.UpdateResultNotice.ChoosePresentation(_startupUpdateTrigger, inTray);
+            if (presentation == Services.Update.UpdateResultNoticePresentation.Alert)
+            {
+                ShowUpdateResultAlert(home, success, decision);
+                return;
+            }
+
+            ViewModels.Update.UpdateResultNoticeViewModel viewModel = success
                 ? ViewModels.Update.UpdateResultNoticeViewModel.ForSuccess(decision.RunningVersion.Value)
                 : ViewModels.Update.UpdateResultNoticeViewModel.ForFailure(decision.RunningVersion.Value);
             new Views.Update.UpdateResultNoticeWindow(viewModel).Show();
             FileLogger.Info(LogCategory.Update,
-                $"[업데이트 결과 알림] 표시 — {(decision.Kind == Services.Update.UpdateResultNoticeKind.Success ? "성공" : "실패")} " +
+                $"[업데이트 결과 알림] 표시(카드, 시작 경로 {_startupUpdateTrigger}) — {(success ? "성공" : "실패")} " +
                 $"\"{viewModel.Title} / {viewModel.Body}\" ({decision.Reason})");
         }
         catch (Exception ex)
         {
             FileLogger.Warn(LogCategory.Update, $"[업데이트 결과 알림] 표시 실패(무시): {ex.GetType().Name}: {ex.Message}");
         }
+    }
+
+    /// <summary>
+    /// 수동 업데이트 뒤 결과 알림창(계약 C24) — 카드와 같은 제목·본문(<see cref="ViewModels.Update.UpdateMessages.ResultSuccessAlert"/>·
+    /// <see cref="ViewModels.Update.UpdateMessages.ResultFailureAlert"/>), 성공 Success / 실패 Error, 확인 버튼, owner = 홈 창.
+    /// 모달이라 첫 렌더 처리기(<see cref="Window.ContentRendered"/>)를 막지 않게, 그리고 홈 활성화(D23)가 끝난 뒤 뜨게 다음 유휴 시점으로 미룬다.
+    /// </summary>
+    private static void ShowUpdateResultAlert(HomeWindow home, bool success, Services.Update.UpdateResultNoticeDecision decision)
+    {
+        Protocol.Rtms.RtmsVersion running = decision.RunningVersion!.Value;
+        string text = success
+            ? ViewModels.Update.UpdateMessages.ResultSuccessAlert(running)
+            : ViewModels.Update.UpdateMessages.ResultFailureAlert(running);
+        ViewModels.Alerts.AlertKind kind = success ? ViewModels.Alerts.AlertKind.Success : ViewModels.Alerts.AlertKind.Error;
+        _ = home.Dispatcher.BeginInvoke(System.Windows.Threading.DispatcherPriority.ApplicationIdle, new Action(() =>
+        {
+            try
+            {
+                FileLogger.Info(LogCategory.Update,
+                    $"[업데이트 결과 알림] 표시(알림창, 시작 경로 Manual) — {(success ? "성공" : "실패")} \"{text.Replace("\n", " / ")}\" ({decision.Reason})");
+                Views.Dialogs.AlertDialog.Show(home, text, "KFTCTaxCAP", kind);
+                FileLogger.Info(LogCategory.Update, "[업데이트 결과 알림] 알림창 닫힘(확인)");
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Warn(LogCategory.Update, $"[업데이트 결과 알림] 알림창 표시 실패(무시): {ex.GetType().Name}: {ex.Message}");
+            }
+        }));
     }
 
     [System.Runtime.InteropServices.DllImport("user32.dll")]

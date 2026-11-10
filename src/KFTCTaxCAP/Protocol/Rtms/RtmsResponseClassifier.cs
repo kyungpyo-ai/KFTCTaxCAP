@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Text;
+using System.Text.RegularExpressions;
 
 namespace KFTCTaxCAP.Protocol.Rtms;
 
@@ -11,7 +12,9 @@ namespace KFTCTaxCAP.Protocol.Rtms;
 /// <list type="number">
 /// <item><c>multipart/*</c> → 파트에서 <c>respCode</c>·<c>respMessage</c>.</item>
 /// <item><c>application/json</c>(또는 <c>+json</c>) → JSON에서. ③ 다운로드라도 토큰 오류는 JSON으로 온다.</item>
-/// <item>그 밖(text/plain·HTML 등) 또는 1·2에서 <c>respCode</c>를 못 찾음 → 응답 형식 오류(본문 앞 최대 200자).</item>
+/// <item>(2-1, Phase 50 계약 C19) multipart가 아니고 JSON 해석에 실패했거나 <c>Content-Type</c>이 JSON이 아닌데(없음 포함) 본문이 <c>{</c>로
+/// 시작하면 정규식으로 <c>respCode</c>를 찾는다 — <c>000</c>이 아닐 때만 Rejected(<see cref="BrokenJsonDetailPrefix"/>), <c>000</c>은 3으로.</item>
+/// <item>그 밖(text/plain·HTML 등) 또는 1·2·2-1에서 <c>respCode</c>를 못 찾음 → 응답 형식 오류(본문 앞 최대 200자).</item>
 /// <item>본문이 없거나 비어 있으면 3과 같이 처리.</item>
 /// </list>
 /// 판정은 <c>respCode</c>로만 한다 — <c>000</c>이면 Success, 그 밖이면 Rejected(재시도 없음). <b>HTTP 상태는 결과에 담기만 하고
@@ -32,6 +35,25 @@ internal static class RtmsResponseClassifier
     internal const string PreviewNoteNoBody = "(본문 없음)";
     internal const string PreviewNoteNotText = "(텍스트 아님 — 기록 안 함)";
     internal const string PreviewNoteReplacedByParts = "(파트 요약으로 대체 — 상세의 받은 파트 참고)";
+
+    /// <summary>
+    /// 2-1 경로(깨진 JSON에서 거절 코드를 읽음)로 판정한 Rejected의 <see cref="RtmsOutcome.Detail"/> 앞머리(PRD §3.1.1 2-1 "로그에는 깨진 JSON에서
+    /// respCode 읽음"). 뒤에 왜 정상 JSON으로 읽지 못했는지(해석 오류 / Content-Type)가 붙는다.
+    /// </summary>
+    internal const string BrokenJsonDetailPrefix = "깨진 JSON에서 respCode 읽음";
+
+    /// <summary>2-1 — <c>"respCode"</c> 뒤 따옴표로 시작하는 숫자 3자리(계약 C19 정규식 그대로, 닫는 따옴표는 요구하지 않는다 — S12 모양).
+    /// <c>ECMAScript</c> 옵션 — <c>\d</c>를 ASCII <c>0-9</c>로만 본다(.NET 기본은 유니코드 숫자 전체).</summary>
+    private static readonly Regex BrokenRespCode = new(@"""respCode""\s*:\s*""(\d{3})", RegexOptions.ECMAScript);
+
+    /// <summary>2-1 — <c>"respMessage"</c> 값(계약 C19 정규식 그대로). 읽히지 않으면 respMessage는 비운다.</summary>
+    private static readonly Regex BrokenRespMessage = new(@"""respMessage""\s*:\s*""([^""]*)""", RegexOptions.CultureInvariant);
+
+    /// <summary>
+    /// 2-1에서 문자열로 바꿔 찾는 본문 앞부분 상한(바이트) — ①②④ 응답 상한(4MB)과 같다. ③ 응답은 100MB까지 올 수 있어 그 전체를 문자열로
+    /// 만들지 않으려는 방어이고, 실제 오류 JSON은 수백 바이트다.
+    /// </summary>
+    private const int BrokenJsonScanMaxBytes = 4 * 1024 * 1024;
 
     /// <summary>
     /// 모델 없이 결과 종류만 판별한다(④ 완료 보고 등). <paramref name="body"/>의 앞 <paramref name="length"/>바이트만 본다.
@@ -140,17 +162,60 @@ internal static class RtmsResponseClassifier
         {
             string text = DecodeText(body, length, contentType);
             if (!RtmsJson.TryParseObject(text, out json, out string? jsonError))
-                return MalformedWithBody(jsonError!, body, length, httpStatus, contentType);
+            {
+                // 2-1) JSON 해석 실패 — 거절 코드만 건진다(000은 형식 오류 유지).
+                json = null;
+                RtmsOutcome? salvaged = TrySalvageRejected(body, length, httpStatus, contentType, $"JSON 해석 실패: {jsonError}");
+                return salvaged ?? MalformedWithBody(jsonError!, body, length, httpStatus, contentType);
+            }
             if (!RtmsJson.TryFindRespCode(json!, out string respCode, out string? respMessage))
                 return MalformedWithBody("JSON에 respCode 없음", body, length, httpStatus, contentType, respMessage);
             string? rejectPreview = respCode == RtmsOutcome.SuccessCode ? null : Preview(body, length, contentType);
             return Decide(respCode, respMessage, httpStatus, contentType, rejectPreview, rejectPreview is null ? PreviewNoteNotText : null);
         }
 
+        // 2-1) Content-Type이 JSON이 아님(없음 포함) — 본문이 '{'로 시작하면 거절 코드만 건진다.
+        RtmsOutcome? salvagedNonJson = TrySalvageRejected(body, length, httpStatus, contentType,
+            mediaType.Length == 0 ? "Content-Type 없음" : $"Content-Type이 JSON 아님({mediaType})");
+        if (salvagedNonJson is not null)
+            return salvagedNonJson;
+
         // 3) 그 밖 → 응답 형식 오류.
         return MalformedWithBody(
             $"respCode를 읽을 수 없는 응답 모양({(mediaType.Length == 0 ? "Content-Type 없음" : mediaType)})",
             body, length, httpStatus, contentType);
+    }
+
+    /// <summary>
+    /// PRD §3.1.1 2-1(계약 C19) — 정상 JSON으로 읽지 못한 본문에서 거절 코드만 건진다. 호출 전제: multipart가 아님 + (JSON 해석 실패 또는
+    /// Content-Type이 JSON 아님/없음). 본문(charset — 없으면 UTF-8 — 으로 해석, BOM·앞 공백 제외)이 <c>{</c>로 시작하고 <see cref="BrokenRespCode"/>가
+    /// 맞고 그 코드가 <c>000</c>이 아니면 Rejected(상세 = <see cref="BrokenJsonDetailPrefix"/> + 이유, 미리보기 = 본문 앞부분 — 가리기는 결과
+    /// 객체 생성자가 한다). 그 밖(<c>{</c>로 시작 안 함·정규식 불일치·<c>000</c>)은 null — 호출자가 기존대로 Malformed를 만든다.
+    /// <c>000</c>을 이 경로로 성공 처리하지 않는 이유: 깨진 본문에서는 ①의 token·②의 버전 같은 나머지 필드를 믿을 수 없다(PRD §3.1.1 2-1).
+    /// </summary>
+    private static RtmsOutcome? TrySalvageRejected(byte[] body, int length, int? httpStatus, string? contentType, string reason)
+    {
+        Encoding encoding = RtmsHeaderValue.ResolveEncoding(RtmsHeaderValue.GetParameter(contentType, "charset")) ?? Utf8;
+        string text = encoding.GetString(body, 0, Math.Min(length, BrokenJsonScanMaxBytes));
+
+        int start = 0;
+        while (start < text.Length && (text[start] == '\uFEFF' || char.IsWhiteSpace(text[start])))
+            start++;
+        if (start >= text.Length || text[start] != '{')
+            return null;
+
+        Match code = BrokenRespCode.Match(text, start);
+        if (!code.Success)
+            return null;
+        string respCode = code.Groups[1].Value;
+        if (respCode == RtmsOutcome.SuccessCode)
+            return null;
+
+        Match message = BrokenRespMessage.Match(text, start);
+        string? respMessage = message.Success ? message.Groups[1].Value : null;
+        string? preview = Preview(body, length, contentType);
+        return RtmsOutcome.Rejected(respCode, respMessage, httpStatus, contentType,
+            preview, preview is null ? PreviewNoteNotText : null, detail: $"{BrokenJsonDetailPrefix}({reason})");
     }
 
     /// <summary>판정은 respCode로만(PRD §3.1). HTTP 상태는 보지 않는다.</summary>

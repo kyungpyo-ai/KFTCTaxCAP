@@ -19,6 +19,22 @@ internal enum PendingStatus
     Invalid,
 }
 
+/// <summary>
+/// 업데이트를 시작한 경로(docs/app_update/development_plan.md 계약 C24, 2026-11-10 통신 PC 실기 개선) — 엔진이 대기 기록 때 <c>PENDING_TRIGGER</c>로
+/// 남기고, 새 앱이 기동 때 읽어 결과 알림 모양(수동 → 알림창, 자동·없음 → 오른쪽 아래 카드)을 고른다.
+/// </summary>
+internal enum UpdateTrigger
+{
+    /// <summary>값 없음·알 수 없는 값(개발용 <c>--update-apply</c>, 이전 버전이 남긴 대기 등) — 지금처럼 카드.</summary>
+    Unspecified,
+
+    /// <summary>업데이트 창(홈 화면 "최신 버전 업데이트")에서 시작 — <c>manual</c>.</summary>
+    Manual,
+
+    /// <summary>기동 때 자동 업데이트 확인에서 시작 — <c>auto</c>.</summary>
+    Auto,
+}
+
 /// <summary>완료 보고 대기 한 건(계약 C1 <c>PENDING_VER</c>·<c>PENDING_AT</c>).</summary>
 internal sealed class PendingRecord
 {
@@ -146,6 +162,8 @@ internal sealed class InstallResultRecord
 /// <list type="bullet">
 /// <item><c>PENDING_VER</c>·<c>PENDING_AT</c> — 앱(엔진)이 핸드오프 직전에 쓰고, 새 앱이 ④ 종료 때(또는 핸드오프 실패 때 앱이) 지운다.</item>
 /// <item><c>INSTALL_RESULT</c> — 로딩창 exe가 쓰고 새 앱이 기동 때 로그로 옮긴 뒤 지운다. 이 앱의 운영 경로는 쓰지 않는다.</item>
+/// <item><c>PENDING_TRIGGER</c>(계약 C24) — <c>manual</c>|<c>auto</c>. 엔진이 <c>PENDING_VER</c>와 함께 쓰고(경로를 모르면 지움), 새 앱이 기동 때
+/// <c>INSTALL_RESULT</c>와 함께 읽고(④ 보고기 시작 전), 보고기가 <c>INSTALL_RESULT</c>와 함께 지운다. 대기 삭제·원복 때도 지운다.</item>
 /// </list>
 /// 키 경로는 생성자 인자(테스트는 별도 하위 키 — 실제 <c>UPDATE\RTMS_BASE_URL</c>을 건드리지 않게). 레지스트리 오류는 결과로 돌려주고
 /// 던지지 않는다(읽기 오류는 <see cref="PendingStatus.None"/> + WARN).
@@ -158,6 +176,12 @@ internal sealed class UpdatePendingStore
     internal const string PendingVerValueName = "PENDING_VER";
     internal const string PendingAtValueName = "PENDING_AT";
     internal const string InstallResultValueName = "INSTALL_RESULT";
+    internal const string PendingTriggerValueName = "PENDING_TRIGGER";
+
+    /// <summary><c>PENDING_TRIGGER</c> 값(계약 C24).</summary>
+    internal const string TriggerManualText = "manual";
+
+    internal const string TriggerAutoText = "auto";
 
     internal const string TimestampFormat = "yyyyMMddHHmmss";
 
@@ -182,7 +206,14 @@ internal sealed class UpdatePendingStore
     /// <summary>
     /// 완료 보고 대기 기록. <paramref name="verCode"/>는 숫자 4자리(아니면 <see cref="ArgumentException"/>). 레지스트리 오류면 false + <paramref name="error"/>.
     /// </summary>
-    internal bool TryWritePending(string verCode, DateTime recordedAt, out string? error)
+    internal bool TryWritePending(string verCode, DateTime recordedAt, out string? error) =>
+        TryWritePending(verCode, recordedAt, UpdateTrigger.Unspecified, out error);
+
+    /// <summary>
+    /// 완료 보고 대기 + 시작 경로(계약 C24) 기록. <paramref name="trigger"/>가 <see cref="UpdateTrigger.Unspecified"/>면 <c>PENDING_TRIGGER</c>를 지운다
+    /// (지난 실행의 값이 남아 이번 결과 알림 모양을 바꾸지 않게).
+    /// </summary>
+    internal bool TryWritePending(string verCode, DateTime recordedAt, UpdateTrigger trigger, out string? error)
     {
         if (!RtmsVersion.TryParseCode(verCode, out _))
             throw new ArgumentException($"버전 코드가 숫자 4자리가 아님: \"{verCode}\"", nameof(verCode));
@@ -193,6 +224,11 @@ internal sealed class UpdatePendingStore
                                     ?? throw new InvalidOperationException("키를 만들지 못함");
             key.SetValue(PendingVerValueName, verCode, RegistryValueKind.String);
             key.SetValue(PendingAtValueName, recordedAt.ToString(TimestampFormat, CultureInfo.InvariantCulture), RegistryValueKind.String);
+            string? triggerText = ToText(trigger);
+            if (triggerText is null)
+                key.DeleteValue(PendingTriggerValueName, throwOnMissingValue: false);
+            else
+                key.SetValue(PendingTriggerValueName, triggerText, RegistryValueKind.String);
             return true;
         }
         catch (Exception ex) when (IsRegistryException(ex))
@@ -230,9 +266,9 @@ internal sealed class UpdatePendingStore
         }
     }
 
-    /// <summary><c>PENDING_VER</c>·<c>PENDING_AT</c> 삭제(없으면 그대로 성공).</summary>
+    /// <summary><c>PENDING_VER</c>·<c>PENDING_AT</c>(+ <c>PENDING_TRIGGER</c>, 계약 C24) 삭제(없으면 그대로 성공).</summary>
     internal bool TryClearPending(out string? error) =>
-        TryDeleteValues(out error, PendingVerValueName, PendingAtValueName);
+        TryDeleteValues(out error, PendingVerValueName, PendingAtValueName, PendingTriggerValueName);
 
     /// <summary>
     /// 지금 값이 <paramref name="expectedVerCode"/>일 때만 지운다(그사이 다른 목표가 기록됐으면 그대로 둔다). 지웠거나 이미 없으면 true.
@@ -262,6 +298,8 @@ internal sealed class UpdatePendingStore
             using RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath)
                                     ?? throw new InvalidOperationException("키를 만들지 못함");
             key.SetValue(PendingVerValueName, previous.VerCode ?? previous.RawVer, RegistryValueKind.String);
+            // 시작 경로는 이번(실패한) 실행 것이라 되돌릴 이전 값이 없다 — 이전 대기의 경로는 그 버전 기동 때 이미 소비됐다(계약 C24).
+            key.DeleteValue(PendingTriggerValueName, throwOnMissingValue: false);
             if (previous.RawAt is null)
                 key.DeleteValue(PendingAtValueName, throwOnMissingValue: false);
             else
@@ -298,6 +336,74 @@ internal sealed class UpdatePendingStore
     }
 
     internal bool TryClearInstallResult(out string? error) => TryDeleteValues(out error, InstallResultValueName);
+
+    /// <summary>④ 보고기가 설치 결과를 로그로 옮긴 뒤 — <c>INSTALL_RESULT</c>와 <c>PENDING_TRIGGER</c>를 함께 지운다(계약 C24).</summary>
+    internal bool TryClearInstallResultAndTrigger(out string? error) =>
+        TryDeleteValues(out error, InstallResultValueName, PendingTriggerValueName);
+
+    // ------------------------------------------------------------------
+    // PENDING_TRIGGER (계약 C24)
+    // ------------------------------------------------------------------
+
+    /// <summary>
+    /// 시작 경로 읽기. 없음·알 수 없는 값·문자열이 아닌 형식·읽기 오류는 <see cref="UpdateTrigger.Unspecified"/>(지금처럼 카드).
+    /// <paramref name="raw"/>는 로그용 원문(정리됨, 값이 없으면 null).
+    /// </summary>
+    internal UpdateTrigger ReadTrigger(out string? raw)
+    {
+        raw = null;
+        try
+        {
+            using RegistryKey? key = Registry.CurrentUser.OpenSubKey(KeyPath);
+            object? value = key?.GetValue(PendingTriggerValueName);
+            if (value is null)
+                return UpdateTrigger.Unspecified;
+            string? text = value as string;
+            raw = RtmsLogText.Sanitize(text ?? $"({value.GetType().Name})", 40);
+            return ParseTrigger(text);
+        }
+        catch (Exception ex) when (IsRegistryException(ex))
+        {
+            FileLogger.Warn(LogCategory.Update, $"[업데이트 시작 경로] 읽기 실패 — 값 없음으로 처리: {ex.GetType().Name}: {ex.Message}");
+            return UpdateTrigger.Unspecified;
+        }
+    }
+
+    /// <summary><c>manual</c>/<c>auto</c>(정확히 일치) → 해당 값, 그 밖 → <see cref="UpdateTrigger.Unspecified"/>.</summary>
+    internal static UpdateTrigger ParseTrigger(string? text) =>
+        text switch
+        {
+            TriggerManualText => UpdateTrigger.Manual,
+            TriggerAutoText => UpdateTrigger.Auto,
+            _ => UpdateTrigger.Unspecified,
+        };
+
+    /// <summary>레지스트리에 쓸 값. <see cref="UpdateTrigger.Unspecified"/>면 null(값을 지움).</summary>
+    internal static string? ToText(UpdateTrigger trigger) =>
+        trigger switch
+        {
+            UpdateTrigger.Manual => TriggerManualText,
+            UpdateTrigger.Auto => TriggerAutoText,
+            _ => null,
+        };
+
+    /// <summary>시작 경로 원문 기록 — <b>하네스·자체 검사 전용</b>(알 수 없는 값 처리 확인용).</summary>
+    internal bool TryWriteTriggerRaw(string raw, out string? error)
+    {
+        error = null;
+        try
+        {
+            using RegistryKey key = Registry.CurrentUser.CreateSubKey(KeyPath)
+                                    ?? throw new InvalidOperationException("키를 만들지 못함");
+            key.SetValue(PendingTriggerValueName, raw, RegistryValueKind.String);
+            return true;
+        }
+        catch (Exception ex) when (IsRegistryException(ex))
+        {
+            error = $"{ex.GetType().Name}: {ex.Message}";
+            return false;
+        }
+    }
 
     /// <summary>
     /// 설치 결과 원문 기록 — <b>하네스·자체 검사 전용</b>(운영에서는 로딩창 exe만 쓴다, 계약 C1).

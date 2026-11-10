@@ -21,8 +21,6 @@
   <ItemGroup>
     <!-- 기본 테스트 zip을 메모리에서 만든다(ZipArchive). -->
     <Reference Include="System.IO.Compression" />
-    <!-- ③④ 요청 JSON 본문을 읽는다(JavaScriptSerializer, .NET Framework 기본 포함). -->
-    <Reference Include="System.Web.Extensions" />
   </ItemGroup>
 
 </Project>

@@ -3,6 +3,26 @@
 # 실행: rtms_api_test.bat 더블클릭
 #   또는 powershell -ExecutionPolicy Bypass -File rtms_api_test.ps1
 # 결과는 실행할 때마다 이 스크립트 옆 rtms_test_<시각>\ 폴더에 단계별로 남는다(요청 본문·응답 헤더·응답 본문).
+#
+# 선택 인자(Phase 50 C21) — 주지 않으면 아래 입력 블록 값 그대로(인자 없이 실행하면 예전과 똑같이 동작한다):
+#   -HostUrl <주소>          서버 주소(예: http://127.0.0.1:18080 가짜 서버)            → $HOST_URL
+#   -AcceptDownload <값>     ③ 다운로드 요청의 Accept 헤더(예: "application/json")      → $ACCEPT_DOWNLOAD
+#   -TermNo <값>             ④ term_no(예: KO97111399 — 미등록 값으로 거절 확인)      → $TERM_NO
+#   -RegNo <값>              ④ reg_no                                                  → $REG_NO
+#   -TargetVer <4자리>       ③ 받을 버전 · ④ 설치한 버전                                → $TARGET_VER
+#   -Steps <목록>            실행할 단계 version,download,confirm 중 쉼표로(① token은 항상 실행)
+#   -OutDir <폴더>           결과 폴더(rtms_test_<시각>\)를 만들 위치(기본: 이 스크립트 폴더)
+# 예: rtms_api_test.bat -Steps download -AcceptDownload "application/json"
+#     rtms_api_test.bat -Steps confirm -TermNo KO97111399
+param(
+    [string]$HostUrl,
+    [string]$AcceptDownload,
+    [string]$TermNo,
+    [string]$RegNo,
+    [string]$TargetVer,
+    [string[]]$Steps,
+    [string]$OutDir
+)
 
 # ======================================================================
 #  입력값 — 이 블록만 고쳐서 쓴다
@@ -33,14 +53,14 @@ $TARGET_VER = "0102"
 # 3·4번 파라미터 전달 방식: query = 쿼리 문자열(서버팀 안내, 본문 없음) / body = JSON 본문(설계서)
 $SEND_MODE_34 = "query"
 
-# 3번 다운로드 요청의 Accept 헤더 — 응답이 multipart/form-data라서 application/json이 아닌 값을 보낸다.
-#   "multipart/form-data" / "*/*" / "application/json"(이전 동작) 중 골라 비교해 본다.
-$ACCEPT_DOWNLOAD = "multipart/form-data"
+# 3번 다운로드 요청의 Accept 헤더 — 앱과 같은 값(PRD §10 S11, 2026-11-09 tbiz 실측).
+#   "application/json"만 보내면 서버가 HTTP 200 text/plain "내부 오류"를 돌려준다. "multipart/form-data"도 000.
+$ACCEPT_DOWNLOAD = "multipart/form-data, application/json"
 
 # 4번 완료 보고
 $POS_UNIQUE_NO    = "12345123451"           # 키오스크 고유번호(12자리) 앞 10자리 + 12번째 자리
-$REG_NO           = "1048145690"
-$TERM_NO          = "KO97111399"
+$REG_NO           = "2208201439"
+$TERM_NO          = "010000160000GIRO"
 $REG_NO_FIELD     = "reg_no"                # 사업자번호 필드명(설계서 그대로)
 $POS_UNIQUE_FIELD = "term_unique_no"         # 서버 필드명(설계서의 pos_uniqure_no는 틀림 — 서버팀 확인 2026-11-04)
 
@@ -60,7 +80,34 @@ $TIMEOUT_SEC = 30                           # 요청당 최대 대기(초). 다�
 $ErrorActionPreference = "Stop"
 [Net.ServicePointManager]::SecurityProtocol = [Net.SecurityProtocolType]::Tls12
 
+# ---------- 선택 인자로 입력값 덮어쓰기(준 것만) ----------
+$argLines = @()
+if ($PSBoundParameters.ContainsKey("HostUrl"))        { $HOST_URL = $HostUrl.TrimEnd("/");   $argLines += "-HostUrl $HOST_URL" }
+if ($PSBoundParameters.ContainsKey("AcceptDownload")) { $ACCEPT_DOWNLOAD = $AcceptDownload;  $argLines += "-AcceptDownload `"$ACCEPT_DOWNLOAD`"" }
+if ($PSBoundParameters.ContainsKey("TermNo"))         { $TERM_NO = $TermNo;                  $argLines += "-TermNo $TERM_NO" }
+if ($PSBoundParameters.ContainsKey("RegNo"))          { $REG_NO = $RegNo;                    $argLines += "-RegNo $REG_NO" }
+if ($PSBoundParameters.ContainsKey("TargetVer")) {
+    if ($TargetVer -notmatch '^[0-9]{4}$') { Write-Host "-TargetVer는 숫자 4자리여야 합니다(예: 0102): '$TargetVer'" -ForegroundColor Red; exit 1 }
+    $TARGET_VER = $TargetVer; $argLines += "-TargetVer $TARGET_VER"
+}
+if ($PSBoundParameters.ContainsKey("Steps")) {
+    $wanted = @(($Steps -join ",") -split '[,\s]+' | Where-Object { $_ } | ForEach-Object { $_.ToLowerInvariant() })
+    $unknown = @($wanted | Where-Object { $_ -notin @("token", "version", "download", "confirm") })
+    if ($unknown.Count -gt 0 -or $wanted.Count -eq 0) {
+        Write-Host "-Steps 값을 알 수 없습니다: '$($Steps -join ",")' — version, download, confirm 중 쉼표로 고르세요(token은 항상 실행)." -ForegroundColor Red
+        exit 1
+    }
+    $RUN_VERSION  = $wanted -contains "version"
+    $RUN_DOWNLOAD = $wanted -contains "download"
+    $RUN_CONFIRM  = $wanted -contains "confirm"
+    $argLines += "-Steps token$(if ($RUN_VERSION) { ',version' })$(if ($RUN_DOWNLOAD) { ',download' })$(if ($RUN_CONFIRM) { ',confirm' })"
+}
+
 $baseDir = if ($PSScriptRoot) { $PSScriptRoot } else { (Get-Location).Path }
+if ($PSBoundParameters.ContainsKey("OutDir")) {
+    $baseDir = if ([IO.Path]::IsPathRooted($OutDir)) { [IO.Path]::GetFullPath($OutDir) } else { [IO.Path]::GetFullPath((Join-Path (Get-Location).Path $OutDir)) }
+    $argLines += "-OutDir $baseDir"
+}
 $OUT_DIR = Join-Path $baseDir ("rtms_test_" + (Get-Date -Format "yyyyMMdd_HHmmss"))
 New-Item -ItemType Directory -Path $OUT_DIR -Force | Out-Null
 $utf8 = New-Object System.Text.UTF8Encoding($false)
@@ -155,6 +202,11 @@ function Invoke-Step([string]$name, [string]$prefix, [string]$method, [string]$u
 }
 
 Write-Host "결과 폴더: $OUT_DIR"
+if ($argLines.Count -gt 0) {
+    # 인자를 준 실행만 — 결과 폴더에 무엇을 바꿨는지 남긴다(2_수집 요약에 쓰임).
+    [IO.File]::WriteAllLines((Join-Path $OUT_DIR "0_args.txt"), [string[]]$argLines, $utf8)
+    Write-Host "적용한 인자: $($argLines -join '  ')"
+}
 
 # ---------- 1. 토큰 발급 ----------
 $text = Invoke-Step "1. POS 토큰 발급" "1_token" "GET" `

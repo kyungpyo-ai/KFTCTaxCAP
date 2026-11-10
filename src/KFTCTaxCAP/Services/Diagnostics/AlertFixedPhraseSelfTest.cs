@@ -378,7 +378,10 @@ internal static class AlertFixedPhraseSelfTest
             new() { Source = "UpdateMessages.ConfirmQuestion(상향 99.9.0)", Text = UpdateMessages.ConfirmQuestion(new RtmsVersion(99, 9, 0), isDowngrade: false) },
             new() { Source = "UpdateMessages.ConfirmQuestion(하향 99.9.9)", Text = UpdateMessages.ConfirmQuestion(new RtmsVersion(99, 9, 9), isDowngrade: true) },
             new() { Source = "UpdateMessages.RejectedWithoutMessage(320)", Text = UpdateMessages.RejectedWithoutMessage("320") },
-            // Phase 49 업데이트 결과 알림 문구는 알림창이 아니라 결과 알림 카드에 뜬다 — 한도가 달라 RunUpdateResultNoticeCases가 따로 잰다(CP1 L-1).
+            // Phase 49 업데이트 결과 알림 문구는 결과 알림 카드에 뜬다 — 한도가 달라 RunUpdateResultNoticeCases가 따로 잰다(CP1 L-1).
+            // 2026-11-10(계약 C24): 수동 업데이트 뒤에는 같은 문구가 알림창으로도 뜬다 — 알림창 한도로도 잰다(버전 자리는 가장 넓은 99.9.0 — 조사 "으로").
+            new() { Source = "UpdateMessages.ResultSuccessAlert(99.9.0)", Text = UpdateMessages.ResultSuccessAlert(new RtmsVersion(99, 9, 0)) },
+            new() { Source = "UpdateMessages.ResultFailureAlert(99.9.0)", Text = UpdateMessages.ResultFailureAlert(new RtmsVersion(99, 9, 0)) },
             // 거절 respMessage(서버 값 — 한 줄·200자 정리) — 길이 미정.
             new() { Source = "UpdateMessages.ForRejected(서버 respMessage 대표값)", Text = "프로그램 버전 정보 없음", LengthUnknown = true },
         };

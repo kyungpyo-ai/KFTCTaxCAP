@@ -222,8 +222,13 @@ internal sealed class UpdateEngine
     /// 업데이트 한 번(계약 C5). 같은 엔진에서 동시에 두 번 부르면 <see cref="InvalidOperationException"/>.
     /// </summary>
     /// <param name="relaunchInTray">설치 뒤 새 앱을 트레이로 띄울지(<c>--mode tray</c>) — 지금 앱의 기동 모드를 넘긴다.</param>
+    /// <param name="trigger">
+    /// 시작 경로(계약 C24) — 대기 기록 때 <c>PENDING_TRIGGER</c>로 함께 남긴다. 업데이트 창은 <see cref="UpdateTrigger.Manual"/>, 기동 자동 확인은
+    /// <see cref="UpdateTrigger.Auto"/>. 기본값(<see cref="UpdateTrigger.Unspecified"/>)은 값을 지운다(새 앱은 지금처럼 카드).
+    /// </param>
     internal async Task<UpdateRunResult> RunAsync(
-        UpdateTarget target, bool relaunchInTray, IProgress<UpdateProgress>? progress, CancellationToken cancellationToken)
+        UpdateTarget target, bool relaunchInTray, IProgress<UpdateProgress>? progress, CancellationToken cancellationToken,
+        UpdateTrigger trigger = UpdateTrigger.Unspecified)
     {
         if (target is null)
             throw new ArgumentNullException(nameof(target));
@@ -236,7 +241,7 @@ internal sealed class UpdateEngine
         bool keepEngineMark = false;
         try
         {
-            UpdateRunResult result = await RunCoreAsync(target, relaunchInTray, progress, cancellationToken).ConfigureAwait(false);
+            UpdateRunResult result = await RunCoreAsync(target, relaunchInTray, trigger, progress, cancellationToken).ConfigureAwait(false);
             keepEngineMark = result.IsHandedOff && result.Handoff is { RecordedOnly: false };
             return result;
         }
@@ -249,11 +254,12 @@ internal sealed class UpdateEngine
     }
 
     private async Task<UpdateRunResult> RunCoreAsync(
-        UpdateTarget target, bool relaunchInTray, IProgress<UpdateProgress>? progress, CancellationToken ct)
+        UpdateTarget target, bool relaunchInTray, UpdateTrigger trigger, IProgress<UpdateProgress>? progress, CancellationToken ct)
     {
         string current = CurrentVerCode;
         FileLogger.Info(LogCategory.Update,
-            $"[업데이트] 시작 — 목표 {Describe(target.VerCode) ?? "최신"}, 현재 {Describe(current)}, 재실행 {(relaunchInTray ? "tray" : "normal")}");
+            $"[업데이트] 시작 — 목표 {Describe(target.VerCode) ?? "최신"}, 현재 {Describe(current)}, 재실행 {(relaunchInTray ? "tray" : "normal")}" +
+            $", 시작 경로 {UpdatePendingStore.ToText(trigger) ?? "-"}");
         progress?.Report(new UpdateProgress(UpdateStage.CheckingVersion, target.VerCode, null, null));
 
         // 0) 키오스크 고유번호(PRD §3.5 — 비었으면 업데이트 자체를 시작하지 않는다)
@@ -346,7 +352,7 @@ internal sealed class UpdateEngine
         lock (UpdateCoordination.Sync)
         {
             previous = _pendingStore.ReadPending();
-            written = _pendingStore.TryWritePending(targetCode, _clock(), out writeError);
+            written = _pendingStore.TryWritePending(targetCode, _clock(), trigger, out writeError);
         }
         if (!written)
         {
@@ -356,7 +362,7 @@ internal sealed class UpdateEngine
                 $"완료 보고 대기 기록 실패 — {writeError}", current, targetCode, verification: verification, extract: extract));
         }
         FileLogger.Info(LogCategory.Update,
-            $"[업데이트] 완료 보고 대기 기록 — PENDING_VER={targetCode} ({Describe(targetCode)})" +
+            $"[업데이트] 완료 보고 대기 기록 — PENDING_VER={targetCode} ({Describe(targetCode)}), PENDING_TRIGGER={UpdatePendingStore.ToText(trigger) ?? "(지움)"}" +
             (previous.Status == PendingStatus.None ? string.Empty : $", 이전 값 {previous}"));
 
         // 7) 핸드오프

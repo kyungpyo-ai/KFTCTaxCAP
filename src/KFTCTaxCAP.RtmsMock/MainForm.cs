@@ -25,7 +25,7 @@ namespace KFTCTaxCAP.RtmsMock
         private readonly Button _stop = new Button { Text = "정지", AutoSize = true };
         private readonly Label _status = new Label { AutoSize = true, Margin = new Padding(12, 8, 3, 3) };
 
-        private readonly ComboBox _scenario = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 190 };
+        private readonly ComboBox _scenario = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 210 };
         private readonly NumericUpDown _n = new NumericUpDown { Minimum = 0, Maximum = 100, Width = 55 };
         private readonly NumericUpDown _delay = new NumericUpDown { Minimum = 0, Maximum = 600, Width = 60 };
         private readonly ComboBox _api = new ComboBox { DropDownStyle = ComboBoxStyle.DropDownList, Width = 120 };

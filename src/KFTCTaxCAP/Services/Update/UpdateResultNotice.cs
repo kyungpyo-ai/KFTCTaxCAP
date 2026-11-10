@@ -15,6 +15,16 @@ internal enum UpdateResultNoticeKind
     Failure,
 }
 
+/// <summary>결과 알림 모양(계약 C24, 2026-11-10 통신 PC 실기 개선).</summary>
+internal enum UpdateResultNoticePresentation
+{
+    /// <summary>오른쪽 아래 카드(5초 뒤 사라짐) — 자동 업데이트·시작 경로 없음·트레이 기동.</summary>
+    Card,
+
+    /// <summary>알림창(<c>AlertDialog</c>, 확인 버튼) — 수동 업데이트 뒤 홈 창 위.</summary>
+    Alert,
+}
+
 /// <summary>판정 결과 — 종류 + 알림에 쓸 실행 버전 + 로그용 사유.</summary>
 internal sealed class UpdateResultNoticeDecision
 {
@@ -61,4 +71,11 @@ internal static class UpdateResultNotice
             : new UpdateResultNoticeDecision(UpdateResultNoticeKind.Failure, running,
                 detail + (exitZero ? " — 버전 불일치" : " — 설치 실패"));
     }
+
+    /// <summary>
+    /// 결과 알림 모양(계약 C24) — 성공·실패 같은 규칙. 수동(<c>PENDING_TRIGGER=manual</c>)이고 홈 창으로 뜬 기동이면 알림창, 그 밖(자동·값 없음·알 수 없는 값,
+    /// 트레이 기동 — 알림창을 얹을 홈 창이 없음)은 지금처럼 카드. 수동 업데이트는 늘 홈 창으로 다시 뜬다(<c>relaunchInTray=false</c>, D11).
+    /// </summary>
+    internal static UpdateResultNoticePresentation ChoosePresentation(UpdateTrigger trigger, bool inTray) =>
+        trigger == UpdateTrigger.Manual && !inTray ? UpdateResultNoticePresentation.Alert : UpdateResultNoticePresentation.Card;
 }

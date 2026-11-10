@@ -1,7 +1,7 @@
 # 실행계획서: 프로그램 버전 업데이트 (7차 범위)
 
 > `PRD.md`(무엇을) → `ROADMAP.md`(순서) → **이 문서(Task 단위 지시·완료 조건)**. 각 Phase의 절은 그 Phase
-> **착수 직전**에 작성한다. 현재 작성된 절: **Phase 46(작성·완료 2026-11-02)**, **Phase 47(작성 2026-11-02·완료 2026-11-03)**, **Phase 48(작성 2026-11-03·완료 2026-11-04)**, **Phase 49(작성·완료 2026-11-04)**.
+> **착수 직전**에 작성한다. 현재 작성된 절: **Phase 46(작성·완료 2026-11-02)**, **Phase 47(작성 2026-11-02·완료 2026-11-03)**, **Phase 48(작성 2026-11-03·완료 2026-11-04)**, **Phase 49(작성·완료 2026-11-04)**, **Phase 50(작성 2026-11-05)**.
 
 ## 공통 작업 규칙 (모든 Phase)
 
@@ -1638,3 +1638,297 @@ KFTCTaxCAP.Updater.exe --setup "<설치 파일 전체 경로>" --app "<{app}\KFT
 - A7(새 → 옛 Phase 48판 하향)은 백신 차단으로 미완료. 대체 경로(Mutex 뒤 10초)는 자체 검사 T2로만 확인했다.
 - 결제 진행 중 Warning은 실제 진행 중 거래로 확인하지 못했다(Phase 48부터).
 - Win7 미확인.
+
+---
+
+# Phase 50 — 실서버 연동 확인
+
+**이 Phase가 끝나면**: 실서버 실측(S13·S12)에 맞춘 가짜 서버로 앱의 ①~④가 다시 검증되고, 깨진 거절 응답에도 ④ 재전송이 멈추며,
+통신 PC에서 사용자가 **배치 파일 두 개 + 절차서**로 앱의 tbiz ①~④·수동/자동 업데이트·S11·S14를 확인하고 **zip 하나**를 개발 PC로 가져와
+분석할 수 있다. 앱으로 하는 tbiz 확인 자체는 사용자가 통신 PC에서 하므로, 이 Phase의 개발 PC 쪽 완료와 ROADMAP 완료 기준(tbiz에서 끝까지)은 나눠 기록한다.
+
+> **실수가 나기 쉬운 곳**: ① 깨진 JSON 읽기를 넓게 잡아 `000`까지 성공으로 받아들이는 것(거절 코드만 인정 — PRD §3.1.1 2-1),
+> ② text/plain 내부 오류 문장까지 거절로 바꾸는 것(본문이 `{`로 시작할 때만), ③ 원본 덤프에 토큰·③ zip 바이트가 남는 것,
+> ④ 덤프 쓰기 실패가 통신 결과를 바꾸는 것, ⑤ 배포 빌드가 `RTMS_DUMP`를 읽는 것, ⑥ 가짜 서버가 앱 코드를 보고 맞춰지는 것(S2).
+
+## 착수 전 확정 사항 (2026-11-05 사용자 확정, PRD 반영 완료)
+
+| # | 항목 | 결정 | PRD |
+|---|---|---|---|
+| D1 | 진행 방식 | 개발 PC는 tbiz 불가. 가짜 서버를 실측에 맞추고 가짜 서버로 테스트. 앱으로 하는 tbiz 확인은 통신 PC에서 사용자 | ROADMAP Phase 50 |
+| D2 | ③ Accept — 가짜 서버 | 평소엔 보지 않음 + 엄격 시나리오 `download-accept-strict`(406). 앱 값은 S11 실측 뒤 결정(이 Phase에서 바꾸지 않음) | §10 S11 |
+| D3 | ④ `300` 모양 — 가짜 서버 | 기본 정상 JSON(`"nonce":null` 포함), 깨진 모양은 시나리오 `confirm-300-broken` | §10 S14 |
+| D4 | 깨진 JSON 거절 응답 — 앱 | 판별기 한 곳에서 `000`이 아닌 `respCode`를 읽으면 거절(①~④ 공통), `000`은 형식 오류 유지. 통신 PC 절차에 S14 확인 | §3.1.1 2-1, §4.2 |
+| D5 | 통신 PC 자료 | 개발용 빌드 원본 덤프(`UPDATE\RTMS_DUMP=1`) + `scripts/tbiz_check/1_준비.bat`·`2_수집.bat` → 사용자는 zip 하나만 가져옴(사용자 요구 "어떤 파일을 주면 된다") | §8 |
+
+## 착수 전 전제 (코드 실측, 2026-11-05)
+
+- **판별기** — `RtmsResponseClassifier.ClassifyCore`: multipart → JSON(`IsJson`) → 그 밖 Malformed. 깨진 JSON(`application/json`인데 해석 실패)과
+  `Content-Type` 없음은 모두 Malformed. `RtmsOutcome.ServerAnswered` = Success·Rejected.
+- **④ 보고기** — `UpdateConfirmReporter.AttemptAsync`: `ServerAnswered`면 거절로 멈춤, 아니면 재전송(1분→5분→30분→1시간). 지금은 S12 모양 `300`을 받으면 **끝없이 재전송**.
+- **요청** — `RtmsClient.SendAsync(api, method, pathAndQuery, token, jsonBody, …)`: ③④는 `jsonBody=null`(본문 없음). 요청 로그 한 줄, 응답 판별 뒤 결과 로그.
+  덤프를 붙일 곳은 이 메서드와 판별 직후(①~④ 공통).
+- **식별값** — `UpdateIdentity.ToPosUniqueNo`(숫자 12자리일 때 앞 10 + 12번째), `RegNo=1048145690`, `TermNo=KO97111399`.
+- **개발용 덮어쓰기 패턴** — `RtmsEndpoint`의 `RTMS_BASE_URL`(배포본은 읽지 않음). `RTMS_DUMP`도 같은 패턴.
+- **가짜 서버 ④** — 토큰 → 필드 6개 존재만 검사 → `{"respCode":"000","respMessage":"정상 완료"}`(nonce 없음). 등록 쌍·길이 검사 없음.
+- **하네스 실행** — 관리자 매니페스트라 32비트 리플렉션(`RunAll`) 또는 스크래치 폴더 asInvoker 사본으로 실행한다. 저장소 `app.manifest`는 고치지 않는다.
+
+## 이 Phase에서 정하는 계약
+
+| # | 계약 | 내용 |
+|---|---|---|
+| C15 | 가짜 서버 ④ 정상 | `HTTP 200`, `Content-Type: application/json;charset=UTF-8`, 본문 바이트 그대로 `{"respCode":"000","respMessage":"정상 완료","nonce":null}`(S13 순서) |
+| C16 | 가짜 서버 ④ 검사 | 토큰 → 필드 누락(text 내부 오류, 기존) → `term_no` 길이 > 10 **또는** (`reg_no`,`term_no`) ≠ 등록 쌍(`1048145690`,`KO97111399`) → `HTTP 200` + `{"respCode":"300","respMessage":"잘못된 요청","nonce":null}`(JSON). 등록 쌍은 가짜 서버 상수. 요청 기록 결과 칸에 이유(길이/미등록) |
+| C17 | 시나리오 `confirm-300` / `confirm-300-broken` | 토큰·필드 누락 검사를 통과한 뒤(업무 단계) 값과 상관없이 ④에 `300`(대상 ④ 고정, V1 2026-11-05). `-broken`은 `Content-Type` 헤더 **없이** 본문 `{"respCode": "300,"respMessage": "잘못된 요청","nonce":null}`(S12 모양 — 따옴표 빠짐) |
+| C18 | 시나리오 `download-accept-strict` | ③ 요청 `Accept`에 `multipart/form-data`·`multipart/*`·`*/*`(대소문자 무시, 쉼표 구분 미디어 범위, 파라미터 무시) 중 하나가 없으면(헤더 자체가 없으면 RFC 9110대로 `*/*` = 통과, V1 2026-11-05) `HTTP 406` + 기존 Spring 오류 JSON(`"error":"Not Acceptable"`, `respCode` 없음). 있으면 평소대로. 토큰 검사보다 **먼저**(Spring 콘텐츠 협상 단계) |
+| C19 | 판별기 2-1 | PRD §3.1.1 2-1 그대로. 대상: multipart가 아님 + (JSON 해석 실패 **또는** `Content-Type`이 JSON 아님/없음) + 본문(BOM·앞 공백 제외)이 `{`로 시작 + 정규식 `"respCode"\s*:\s*"(\d{3})` 일치. 코드 ≠ `000` → `Rejected`(respMessage는 `"respMessage"\s*:\s*"([^"]*)"`로 읽히면, 미리보기 = 가린 본문 앞부분), `000` → 기존 Malformed. 결과 상세 또는 로그에 "깨진 JSON에서 respCode 읽음" |
+| C20 | 원본 덤프 | PRD §8 "원본 덤프" 그대로. 개발용 빌드만(배포 빌드는 코드 자체가 없음), 레지스트리 `HKCU\…\KFTCTaxCAP\UPDATE\RTMS_DUMP`="1"일 때(읽는 시점: 클라이언트 생성 시 또는 요청마다 — 구현 선택, 문서화). 요청 한 건 = 파일 한 개(UTF-8), 경로 `C:\KFTC_PosAgent\KFTCTaxLog\rtms_dump\yyyyMMdd\HHmmss_fff_<api 번호>.txt`. 하네스용으로 덤프 폴더·켜짐을 바꿀 수 있는 internal 지점 허용. 덤프 쓰기 예외는 삼키고 WARN 한 번(같은 프로세스에서 반복 WARN 금지) |
+| C21 | 통신 PC 스크립트 | `scripts/tbiz_check/1_준비.bat`(+`.ps1`), `2_수집.bat`(+`.ps1`) — PowerShell 5.1 기본 기능만, 관리자 권한 불필요, 출력 한국어. `rtms_api_test.ps1`은 기존 입력 블록을 기본값으로 두고 **선택 인자**(`-AcceptDownload`, `-TermNo`, `-RegNo`, `-TargetVer`, `-Steps`, `-OutDir`)로 덮어쓸 수 있게, `.bat`는 인자를 그대로 넘김 |
+
+## 이 Phase에서 손대지 않는 것
+
+- 앱 ③ `Accept` 값(D2 — S11 실측 뒤), 화면·문구, 업데이트 엔진·로딩창 exe, `reg_no`·`term_no` 값(S6 — 서버 제한 해제 뒤), 설치 스크립트(.iss).
+
+## 위험 · 미확정
+
+- 통신 PC 실측 결과에 따라 앱 ③ `Accept`를 바꿔야 할 수 있다(S11) — 바꾸면 사용자 확인 후 작은 후속 작업.
+- 실제 업데이트 zip의 서버 등록은 서버팀 작업이다(절차서에 요청 항목으로 적음).
+- Win7 실기는 이 PC에서 확인 불가.
+
+## 체크포인트
+
+| 구간 | Task | 성격 |
+|---|---|---|
+| V1 (메인) | P50-0 | 선반영 `9ed0c1e` diff 재검토 + 하네스 self 재실행 |
+| S2 → V1 (병행) | P50-1 | **에이전트 L**(새로, 앱 코드 열람 금지) — 가짜 서버 C15~C18 |
+| S1 → V1 (병행) | P50-2 | **에이전트 M**(새로) — 판별기 C19, 원본 덤프 C20, 프로토콜 자체 검사 |
+| S1 → V1 | P50-3 | **에이전트 N**(새로) — 하네스 기대값(L·M의 공개 동작 요약만), 4종 self·mock 전부 통과 |
+| **V2 = CP1** | P50-0 ~ P50-3 | `9ed0c1e` + 이번 diff, PRD §3.1.1·§3.5·§4.2·§8·§10, 계약 C15~C20 |
+| V1 | P50-4 | 에이전트 N(이어서) — 통신 PC 스크립트·`rtms_api_test` 인자(C21). 메인 — 절차서, 개발용 설치 파일·업데이트 zip |
+| V3 | P50-5 | 메인 — 완료 기준(개발 PC 쪽), PRD §10 정리, 문서, 보고 → **멈춤** |
+
+## Task별 담당 · 모델
+
+| Task | 담당 | 모델 | 맥락 | 넘겨줄 근거 |
+|---|---|---|---|---|
+| P50-0 | 메인 직접 | Opus | — | — |
+| P50-1 가짜 서버 | `csharp-wpf-developer` = **에이전트 L** | Opus | S2 새로 | PRD §3·§3.1.1·§3.5·§10 S11~S14, 이 문서 공통 규칙 + Phase 50 확정·C15~C18 + P50-1, `src/KFTCTaxCAP.RtmsMock/`. **`src/KFTCTaxCAP/` 열람 금지** |
+| P50-2 판별기·덤프 | `csharp-wpf-developer` = **에이전트 M** | Opus | S1 새로 | PRD §3.1.1·§4.2·§8, Phase 50 확정·C19·C20 + P50-2 |
+| P50-3 하네스 | `csharp-wpf-developer` = **에이전트 N** | Opus | S1 새로 | PRD §3.1.1·§3.5·§4.2·§10 S11~S14, C15~C20 **공개 동작 요약**(메인 작성), P50-3, 가짜 서버 제어 주소 |
+| CP1 | `checkpoint-reviewer` | Opus | S3 새로 | 중립 프롬프트 |
+| P50-4 스크립트 | 에이전트 N(이어서) + 메인 | Opus | 이어서 | PRD §8, C21, P50-4 |
+| P50-5 마무리 | 메인 | Opus | — | — |
+
+## P50-0. 선반영 `9ed0c1e` 재검토 (메인, V1)
+
+- [ ] diff 직접 읽기: ③④ 쿼리 생성(순서·이스케이프·검증), `term_unique_no` 변환(12자리 숫자만, 앞 10 + 12번째), 고정값, 본문 없는 POST, 가짜 서버·하네스 동기화
+- [ ] 하네스 `self` 재실행(빌드 경고 0) — P50-3에서 4종 self·mock 전부 다시 돌리므로 여기서는 `--rtms-test self`만
+- 결과는 아래 "V1 기록"에 적는다. 결함이 있으면 P50-2(M)에 넘긴다.
+
+**V1 기록 (P50-0, 2026-11-05 메인)** — `9ed0c1e` 앱 쪽 diff(`RtmsModels`·`RtmsJson`·`RtmsClient`·`UpdateIdentity`)를 직접 읽었다.
+- ③④ 쿼리: `BuildDownloadPathAndQuery`·`BuildConfirmPathAndQuery`가 PRD §3.4·§3.5 표 순서, 값마다 `Uri.EscapeDataString`, 4자리 코드·빈 `term_unique_no`는 `ArgumentException`(호출자 잘못 — 기존 원칙). 결함 없음.
+- `term_unique_no`: `ShopSettings.IsValidKioskId`(숫자 12자리)일 때만 `앞 10 + [11]` → 11자리. 엔진(`UpdateEngine:261`)·창(`UpdateWindowViewModel:692`)·보고기(`CreateConfirmRequest`)가 같은 함수를 쓴다. 결함 없음.
+- 본문 없는 POST: `jsonBody=null`이면 `Content` 없음. net48 `HttpClientHandler`는 POST에 `Content-Length: 0`을 붙인다고 알려져 있으나 직접 확인하지 않음 → P50-3 하네스에서 가짜 서버 요청 기록(본문 0바이트·헤더)으로 확인.
+- 경미(문구, 결함 아님 — 사용자 보고): 키오스크 고유번호가 **비어 있지 않지만 12자리 숫자가 아닐 때**도 "키오스크 고유번호가 설정되지 않아…" 문구·"빈 값" 로그가 나온다. 가맹점 설정이 저장 때 12자리를 강제하므로 현장에서는 드물다.
+- 가짜 서버 쪽: `MockConstants`에 ③④ "JSON 본문" 낡은 주석, `RtmsHandler.ParseJsonBody` 미사용 → P50-1(L)에서 정리.
+
+## P50-1. 가짜 서버 실측 맞춤 (에이전트 L, **앱 코드 열람 금지**)
+
+- [ ] C15 ④ 정상 응답에 `"nonce":null`(키 순서 S13)
+- [ ] C16 `term_no` 10자리 초과·미등록 쌍 → `300` JSON
+- [ ] C17 시나리오 `confirm-300`·`confirm-300-broken`(대상 API 지정 규칙은 기존 시나리오와 같게, 기본 대상 ④)
+- [ ] C18 시나리오 `download-accept-strict`
+- [ ] 창 시나리오 목록·`/__mock/info`의 `scenarios`·도움말·`MockConstants` 주석(③④ "JSON 본문" 등 낡은 주석 정리)
+- [ ] 자체 확인: PowerShell(또는 curl)로 각 경우의 **응답 바이트**(헤더 포함)를 덤프해 계약 표와 대조, 기존 시나리오 회귀(정상 ①~④)
+
+## P50-2. 판별기 2-1 · 원본 덤프 (에이전트 M)
+
+- [ ] C19 — `RtmsResponseClassifier` 한 곳. ①~④ 모두 적용. `ClassifyToken`·`Version`·`Download`는 Rejected면 그대로 돌려준다(기존 흐름)
+- [ ] `RtmsProtocolSelfTest`에 경우 추가: S12 모양(`Content-Type` 없음)→Rejected 300 / 같은 본문 + `application/json`→Rejected / 깨진 `000`→Malformed /
+      text 내부 오류→Malformed / 숫자 respCode 깨진 본문→Malformed(정규식 불일치) / `{"respCode":"000","respMessage":"정상 완료","nonce":null}`→Success / BOM·앞 공백
+- [ ] C20 — `RtmsClient`에 덤프(요청 정보·응답 헤더 전체·본문/③ 파트 요약·판별 결과·시간·예외)
+- [ ] 배포 빌드(`-p:KftcDistribution=true`)에서 exe에 `RTMS_DUMP` 문자열 0건 확인
+- [ ] 자체 검사: 덤프 켜고 가짜 서버로 ①~④ → 파일 4개, `Bearer`·토큰 원문(`eyJ` 12자 이상) 0건, ③ 파일에 zip 바이트 없음(파트 요약만)
+
+## P50-3. 하네스 기대값 (에이전트 N)
+
+- [ ] `--rtms-test self` — P50-2 경우가 들어갔는지 확인(없으면 추가)
+- [ ] `--rtms-test mock` — ④ 정상(nonce 포함)=Success, 미등록 쌍·16자리 `term_no`(하네스가 `ConfirmRequest`를 직접 만들어 보냄)=Rejected 300, `confirm-300`=Rejected, `confirm-300-broken`=Rejected 300(형식 오류 아님), `download-accept-strict`=③ Malformed + HTTP 406, ③④ 요청 기록: 쿼리 순서·값, 본문 0바이트
+- [ ] `--update-test mock` — ④ 보고기 + `confirm-300-broken` → `Rejected`로 멈춤·대기 삭제·추가 시도 없음, 기존 `confirm-fail-then-ok` 재전송 회귀
+- [ ] 덤프 — 켠 상태로 mock 한 번: 파일 생성·토큰 가림·③ 파트 요약(임시 폴더로 바꿔 실행, 끝나면 원복)
+- [ ] `--update-ui-test`·`--update-auto-test` self·mock 실행, 바뀐 서버 동작 때문에 깨지는 기대값만 고침(근거를 로그에)
+- [ ] 4종 × self·mock 전부 통과, 시나리오마다 "기대 / 실제 / PRD 절"
+
+## V1 기록 (P50-1 · P50-2, 2026-11-05)
+
+- **P50-1(에이전트 L, 앱 코드 열람 없음)**: `RtmsHandler`·`MockConstants`·`MockState`·`Json`(`JsonObj.Null`)·`HttpIo`(406 사유)·`MainForm`·csproj(`System.Web.Extensions` 제거). 원본 소켓으로 C15(61바이트 일치)·C16(길이/미등록 이유 기록)·C17(`-broken`은 헤더 5개, Content-Type 없음, `: "300,"` 바이트 일치)·C18(406·토큰보다 먼저) 대조.
+  - 메인 확인: `RtmsHandler` diff 직접 읽음. 질문 3건 결정 — `confirm-300(-broken)`은 토큰·필드 검사 뒤(업무 단계), 대상 고정, **Accept 헤더 없음은 통과**(RFC 9110 — 처음엔 406이었음 → L 수정, 재확인 200/406). 시나리오 설명 문구는 메인이 한 줄 고침. C17·C18 계약 문구에 반영.
+- **P50-2(에이전트 M)**: `RtmsResponseClassifier`(2-1 `TrySalvageRejected`, `BrokenJsonDetailPrefix`, `ECMAScript` 정규식 — ASCII 숫자만, 검색 상한 4MB), `RtmsOutcome.Rejected(detail:)`, 새 `Services/Update/RtmsDump.cs`(`#if !KFTC_DISTRIBUTION`, 요청마다 켜짐 읽음, `EnabledOverride`·`DirectoryOverride`·`LastWrittenPath`, WARN 1회), `RtmsClient` 연결(①~④ 판별 뒤 `FinishDump`), 자체 검사 16건 추가.
+  - 계약에 없던 선택(수용): ASCII 숫자 한정, 4MB 검색 상한, Authorization 덤프에 스킴 이름도 생략.
+  - 메인 확인: 판별기·클라이언트 diff 직접 읽음 — 대상 조건(JSON 해석 실패 / JSON 아님·없음), `{` 검사, `000` → null → 기존 Malformed, ② 일관성 검사 뒤 덤프. 32비트 리플렉션으로 `RtmsProtocolSelfTest.RunAll` 직접 재실행 **138/138 통과**(13:51). 배포 exe `RTMS_DUMP` 0건은 M 보고(V3에서 재확인).
+  - 참고(M 보고): 배포 exe에 `RTMS_BASE_URL` 1건 — 기존 `UpdateUiTestScenarios` 메시지 문자열(Phase 48부터, 동작 영향 없음). V3에서 확인.
+
+- **P50-3(에이전트 N)**: `RtmsMockTestScenarios` #14~#19(④ 정상 원문·16자리/미등록 쌍·`confirm-300`·`confirm-300-broken`·`download-accept-strict`(Accept 7종)·③④ 원본 요청·원본 덤프), `UpdateTestScenarios` #18(보고기 + 깨진 300 → 멈춤, 3.5초 더 기다려도 ①④ 한 번씩, 대기 삭제, ERROR 1·재전송 WARN 0), `UpdateUiTestScenarios` #4 수정(③ `prog_ver_code`를 JSON 본문에서 읽던 기대값 — `9ed0c1e` 이후 깨져 있던 것을 쿼리로).
+  - **본문 없는 POST 실측**: ③④ 모두 `Content-Length: 0`, `Transfer-Encoding` 없음, 가짜 서버 기록 0바이트 → P50-0 미확인 항목 해소.
+  - 결과: `--rtms-test` self 138+62 / mock 19개 166, `--update-test` 94 / 19개 129, `--update-ui-test` 136 / 15개 74, `--update-auto-test` 62 / 7개 76 — 전부 통과. 운영 코드·가짜 서버 결함 없음.
+  - 실행 메모: 리플렉션 실행은 자식 AppDomain(ApplicationBase = bin)으로 해야 `--update-auto-test self` S4가 로딩창 exe를 찾는다. 배포 빌드를 `-o`로만 분리하면 `obj`에 배포 중간 산출물이 남아 다음 증분 빌드가 배포 exe를 bin에 복사할 수 있다 → 배포 빌드는 중간 폴더까지 분리, 그 뒤 일반 빌드는 `--no-incremental`.
+  - 메인 확인: 스크래치 `n_runall.ps1 -Only rtms-mock,update-mock`(포트 18190) 직접 재실행 → 둘 다 True.
+
+## CP1 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+
+1. 커밋 `9ed0c1e`와 미커밋 diff가 PRD §3.4·§3.5(쿼리 문자열·`term_unique_no`·고정값)·§3.1.1 2-1·§4.2·§8(원본 덤프)과 맞는가.
+2. 계약 C15~C20을 코드가 지키는가 — 특히 C19의 대상 조건 경계, C20의 토큰·zip 바이트 미기록·배포 빌드 제외·쓰기 실패 무영향.
+3. 가짜 서버가 앱 코드에 기대지 않고 계약을 독립적으로 구현했는가(S2).
+4. 하네스 기대값의 출처가 PRD·계약인가(구현을 그대로 베낀 기대값이 아닌가).
+5. 회귀: 빌드(일반·배포) 경고 0, 하네스 4종 self·mock 직접 재실행, 의존 방향 grep.
+
+## CP1 결과 (2026-11-05, `checkpoint-reviewer` 독립 검증)
+
+판정: **조건부 통과**(H 0 · M 0 · L 3). 리뷰어 직접 재실행: 솔루션 `--no-incremental`·배포(스크래치 출력) 경고 0, 4종 self·mock 전부 통과(rtms 138+62 / 19개 166, update 94 / 129, ui 136 / 74, auto 62 / 76), 덤프 쓰기 실패 주입(폴더 자리에 파일) → ①~④ Success·WARN 1줄, 배포 exe `RTMS_DUMP`·`rtms_dump` 0건, 가짜 서버 앱 참조 0건, 의존 방향 위반 0, `app.manifest` diff 0.
+- **L-1** 덤프 폴더가 90일 정리(`LogRetentionCleaner`, 맨 위 `*.log`만)에서 빠짐 — PRD §8과 불일치 → 정리 대상에 `rtms_dump\yyyyMMdd` 추가(PRD대로, 에이전트 M).
+- **L-2** 덤프 응답 헤더는 .NET이 다시 쓴 값(`;charset` → `; charset`) → 파일에 그 사실과 원문 Content-Type 한 줄(M).
+- **L-3** 하네스 #19가 빈 상위 임시 폴더를 남김 → 비면 삭제(M).
+- 참고(결함 아님): C19 정규식은 앞 고정이 없어 `"3001"`도 `300`으로 읽힌다(계약 문자열 그대로). P50-0의 "빈 값 문구" 지적은 `ShopSettingsService.ResolveKioskId`가 형식이 틀린 고유번호를 이미 빈 값으로 만들어 현장에서는 생기지 않는다(리뷰어 확인). `9ed0c1e` 시점 `--update-ui-test mock`은 깨져 있었을 것(P50-3에서 고침).
+
+## P50-4. 통신 PC 자료 (에이전트 N + 메인)
+
+- [ ] (N) C21 `scripts/tbiz_check/1_준비.*` — `RTMS_DUMP=1`, `RTMS_BASE_URL` 지움(있으면 값 표시 후 지움), VAN Mode·키오스크 고유번호(12자리 여부)·자동 업데이트·설치 버전·완료 보고 대기를 표로 보여 줌, 이상하면 빨간 글자로 안내
+- [ ] (N) C21 `2_수집.*` — PRD §8 목록 + 실행 시각·PC 이름·tbiz 443 연결 시험 결과 → 바탕화면 zip, 마지막에 "이 파일을 전달하세요: <경로>"
+- [ ] (N) C21 `rtms_api_test` 선택 인자
+- [ ] (메인) 절차서 `scripts/tbiz_check/절차서.md` — 준비물, 단계(설치 → 준비 → 앱 ①② → 수동 업데이트 → 자동 업데이트 → ④ 확인 → S11 → S14 → 수집), 단계마다 볼 것과 기대 결과, 서버팀 요청 항목(실제 zip 등록·SHA-256)
+- [ ] (메인) 개발용 설치 파일 `make_installer.ps1 -Dev`(1.0.2) + 업데이트 zip(`-Dev -Version 1.0.3 -UpdatePackage`, `1.0.4`) → `installer\dev_out\`, SHA-256 기록
+- [ ] (메인) 수집 스크립트를 이 PC에서 한 번 돌려 zip 구조 확인(가짜 서버 덤프 포함)
+
+**V1 기록 (P50-4 스크립트, 에이전트 N, 2026-11-05)** — `scripts/tbiz_check/1_준비.*`·`2_수집.*`·`_공통.ps1`(공통 함수 — 폴더째 복사), `rtms_api_test.ps1`·`.bat` 선택 인자(`-HostUrl` 추가 — 가짜 서버로 시험용). 요청에 없던 것(수용): 빌드 종류 판정(exe 문자열 — 덤프 있는 개발용 / 이전 개발용 / 배포본), Win7용 연결 시험(DNS → TCP 5초 → TLS 1.2 핸드셰이크, `Test-NetConnection` 없음), 수집 사본의 JWT 가림(원본 로그 그대로), zip 항목 `/` 구분자. 이 PC 실행: `1_준비`(설치본 배포 빌드·tbiz 불가 → 빨간 줄 2개 정상), `rtms_api_test` 가짜 서버로 `-Steps download -AcceptDownload application/json`(평소 200·strict 406)·`-Steps confirm -TermNo 010000160000GIRO`(300 JSON)·인자 없음(기존 동작), `2_수집` 7초·항목 63개. 레지스트리·임시 결과는 원복. Win7은 WMF 5.1이 필요(PowerShell 2.0이면 안내 후 종료). 메인 확인: 파일 목록·`.bat`·인자 선언 확인.
+
+## P50-5. 마무리 (메인, V3)
+
+- [ ] 빌드(일반·배포·로딩창 exe) 경고 0, 하네스 4종 self·mock 직접 재실행, 의존 방향 grep, 일반 빌드 exe 내장 매니페스트 `requireAdministrator`·`app.manifest` diff 0
+- [ ] PRD §10 남은 항목 정리(확정 / "확인 불가 — 사유" / "통신 PC 실측 대기"), ROADMAP 작업 항목·상태, 이 문서 검증 기록·인계
+- [ ] 사용자 보고 → **멈춤**(커밋은 사용자 확인 뒤)
+
+## 검증 기록 — V3 (P50-5, 2026-11-05 메인, 개발 PC 쪽)
+
+- 빌드: 솔루션 `--no-incremental` 경고 0·오류 0(프로젝트 5개), 배포(`-p:KftcDistribution=true`, 출력·중간 폴더 스크래치) 경고 0·오류 0.
+- 하네스(스크래치 `n_runall.ps1`, 32비트 리플렉션·자식 AppDomain, 가짜 서버 18195) 4종 × self·mock **전부 통과**: `--rtms-test` self 138 + 62 / mock 19개·166, `--update-test` self 104 / mock 19개·129, `--update-ui-test` self 136 / mock 15개·74, `--update-auto-test` self 62 / mock 7개·76.
+- 배포 exe `RTMS_DUMP` 0건(대소문자 구분, UTF-16 두 정렬) / 일반 빌드 exe 2건. 배포 exe의 소문자 `rtms_dump`는 정리기의 폴더 이름(L-1, 허용).
+- 의존 방향: `Protocol/Rtms`·`Services/Update`에서 `System.Windows`·`ViewModels`·`Views` 참조 0건.
+- 일반 빌드 exe 내장 매니페스트 `requireAdministrator`(asInvoker 아님), 저장소 `app.manifest` diff 0. 이번 Phase는 asInvoker 사본·화면 확인을 쓰지 않았다(화면 변경 없음).
+- 통신 PC 자료(`installer\dev_out	biz_check_20261105\` 묶음 — 설치 파일·서버 등록 zip 3개·스크립트·`SHA256SUMS.txt`): `KFTCTaxCAP_Setup_1.0.2_dev.exe`(0102 zip과 함께 다시 빌드, SHA-256 `d7cbeee5…a97940`), `KFTCTaxCAP_Update_0102.zip` 25,407,023바이트 `2408d6da…d0571de`(하향 시험용, 사용자 요청), `KFTCTaxCAP_Update_0103.zip` 25,407,646바이트 `72d1735a…32b8f6ba`, `KFTCTaxCAP_Update_0104.zip` 25,407,485바이트 `ce259481…216eda98`(전체 값은 절차서).
+- 이 PC에서 하지 못한 것: 앱으로 tbiz ①~④·수동·자동 업데이트, S11, S14, 실제 zip SHA-256(통신 PC 실측 대기 — 절차서), Win7.
+- 참고: 작업 중 `docs/app_update/api/POS 로그 전송 API 설계서_v0.23_수정안.xlsx`의 수정 시각이 14:13으로 바뀌었다. 메인·에이전트가 고친 파일이 아니라서 손대지 않았다(사용자 확인 필요).
+
+## Phase 50 → 완료까지 인계 (통신 PC 실측 뒤)
+
+1. 사용자가 통신 PC에서 `scripts/tbiz_check/절차서.md`대로 시험하고 `KFTCTaxCAP_tbiz_<시각>.zip`을 가져온다. 새 세션은 zip의 `요약.txt` → `rtms_dump\`(요청 하나 = 파일 하나, `## 판별 결과`) → `logs\_UPDATE_lines.txt` → `rtms_test\` 순서로 본다.
+2. 결과에 따라 결정할 것:
+   - **S11** — 2-1이 multipart `000`이면 앱 Accept 유지. 406 등이면 2-2 값으로 바꾸는 작은 후속 작업(사용자 확인 뒤).
+   - **S14** — 모양만 기록한다(앱은 어느 쪽이든 멈춤).
+   - **S5** — ③ 덤프의 `fileProgHash`와 받은 파일 SHA-256이 같은지 본다.
+3. PRD §10 정리 표와 ROADMAP Phase 50 상태를 갱신한다. 수동·자동 업데이트가 tbiz에서 끝까지 되고 ④가 `000`이면 Phase 50 완료.
+4. 공개 API(Phase 50): `RtmsResponseClassifier.BrokenJsonDetailPrefix`, `RtmsOutcome.Rejected(..., detail:)`, `Services/Update/RtmsDump`(`IsCompiledIn`, `EnabledOverride`, `DirectoryOverride`, `LastWrittenPath`), `LogPaths.RtmsDumpFolderName`. 가짜 서버 시나리오 `confirm-300`·`confirm-300-broken`·`download-accept-strict`, ④ 등록 쌍 검사.
+5. 열린 위험(변함없음): 백신 탐지(PRD §9 #12), Win7, 실제 `reg_no`·`term_no`(S6).
+
+**추가(2026-11-09, 사용자 요청)**: 통신 PC 첫 설치 때 "Visual C++ 런타임 설치 중..."에서 오래 머물러 멈춘 것처럼 보인다는 지적(조용한 설치라 진행 표시가 없음, 처음 한 번만). `installer/KFTCTaxCAP_Setup.iss` [Run] 상태 문구를 "Visual C++ 런타임 설치 중... (처음 한 번, 몇 분 걸릴 수 있습니다)"로 바꿨다(이 Phase의 ".iss 손대지 않음"의 예외 — 문구만). ISCC 컴파일은 스크래치 출력으로 확인했다(종료 코드 0). 이번 tbiz 시험은 기존 묶음(`tbiz_check_20261105`, 바꾸기 전 문구)으로 진행하고, 다음 설치 파일 빌드부터 반영된다.
+
+**수정(2026-11-09, 통신 PC 1단계 결과)**: `1_준비`가 이번 개발용 설치본(`1.0.2+85d7358-dirty`)을 "원본 덤프 없는 이전 빌드"로 잘못 판정했다. 원인: `_공통.ps1` `Get-BuildKind`가 exe를 UTF-16 **짝수 정렬로만** 읽었는데, 개발용 exe의 `RTMS_DUMP`는 홀수 바이트 위치에 있다(이 PC Debug exe 실측: 짝수 -1 / 홀수 701290). 두 정렬을 모두 찾게 고쳤다. 배포본에도 `RTMS_BASE_URL` 문자열 1건(하네스 문구)이 있어 "이전 개발용"과 "배포본"은 문자열로 가를 수 없으므로 `Dump` / `NoDump` 두 가지로 합쳤다. 확인: Debug exe → `Dump`, 이 PC 설치 배포본 → `NoDump`. 묶음 `tbiz_check_20261105\tbiz_check\_공통.ps1`도 교체했다. 앱·설치 파일은 바뀌지 않았다.
+
+## 통신 PC 1차 실측 반영 (2026-11-09, `KFTCTaxCAP_tbiz_20261109_160226.zip`)
+
+**실측 결과**(스크립트 `rtms_test_*` + 앱 원본 덤프):
+
+| 항목 | 결과 |
+|---|---|
+| S5 ③ 해시 | 0102·0103·0104 모두 `fileAttachment` SHA-256 = 등록 zip = `fileProgHash` — **확인** |
+| S11 ③ Accept | `application/json` → **HTTP 200 `text/plain;charset=UTF-8` "요청하신 작업을 진행하는 중 내부 오류가 발생했습니다."**(2-1, 앱 A 2회 동일). `multipart/form-data`(1-2~1-4)·`multipart/form-data, application/json`(2-2) → multipart `000` |
+| S14 ④ 거절 | 16자리 `term_no` → `Content-Type: application/json;charset=UTF-8`, `{"respCode":"323","respMessage":"터미널 정보 없음","nonce":null}` — 정상 JSON(S12 깨진 모양 안 나옴), 코드 `300` → `323` |
+| ①② 앱 | `000`, 최신 0104, 내역 0103·0104 |
+
+**결정(2026-11-09 사용자 확정)**
+
+| # | 항목 | 결정 |
+|---|---|---|
+| D6 | 앱 ③ Accept | ③만 `multipart/form-data, application/json`(2-2 실측 값 — ③ 거절이 JSON으로 와도 받을 수 있게). ①②④는 `application/json` 유지 |
+| D7 | 가짜 서버 ④ 검사 코드 | C16의 `300 잘못된 요청` → `323 터미널 정보 없음`(정상 JSON). `confirm-300`·`confirm-300-broken` 시나리오는 S12 실측 모양 방어 시험으로 그대로 |
+
+**계약 변경**
+
+| # | 변경 |
+|---|---|
+| C16' | `term_no` 길이 > 10 또는 미등록 쌍 → `HTTP 200` + `Content-Type: application/json;charset=UTF-8` + `{"respCode":"323","respMessage":"터미널 정보 없음","nonce":null}`. 검사 순서·요청 기록 이유는 C16 그대로 |
+| C18' | `download-accept-strict`: 조건(Accept 판정·토큰보다 먼저)은 C18 그대로, 응답만 실측 모양으로 — `HTTP 200` + `Content-Type: text/plain;charset=UTF-8` + 본문 `요청하신 작업을 진행하는 중 내부 오류가 발생했습니다.`(기존 필드 누락 text 내부 오류와 같은 문구). 평소(normal)는 계속 Accept를 보지 않음(D2) |
+| C21 | 앱 상수 `RtmsConstants.AcceptDownload = "multipart/form-data, application/json"`, `RtmsClient`는 ③만 이 값 |
+
+**작업**
+
+| Task | 담당 | 내용 |
+|---|---|---|
+| P50-6 가짜 서버 | 새 에이전트(Opus, **앱 코드 열람 금지**) | C16'·C18' — `src/KFTCTaxCAP.RtmsMock/`만 |
+| P50-7 앱·하네스 | 메인 | C21, 자체 시험·mock #1·#14·#17 기대값, `rtms_api_test.ps1` 기본 ③ Accept를 앱 값으로, PRD §3.1·§10(S5·S11·S14) |
+| P50-8 재배포 | 메인 | 개발용 설치 파일·0102/0103/0104 zip 다시 만듦(**하향 1.0.3 → 1.0.2는 1.0.3 앱이 ③을 보내므로 서버 zip도 새 코드여야 함**) → 사용자가 서버 등록 교체(해시 바뀜) → 통신 PC 3단계 재시험 |
+
+**P50-6~8 결과 (2026-11-09)**
+- P50-6(새 에이전트, 앱 코드 열람 없음): `MockConstants`(`Resp323`·`Msg323`), `RtmsHandler`(`Confirm323Json`, strict 실패 → 기존 `TextError` 재사용), `MockState` 설명. 원본 HTTP로 323 본문·Content-Type 바이트 일치, strict `application/json` → text/plain(필드 누락 응답과 같은 바이트), 잘못된 토큰보다 먼저, `confirm-300` 회귀 없음 확인.
+- P50-7(메인): `RtmsConstants.AcceptDownload`, `RtmsClient` ③만 그 값. 하네스 — 자체 시험 상수 검사, mock #1 ③ Accept, #14 `323`, #15 `C17Body`, #17 전면 수정(앱 ③ 통과 + 직접 요청 경계 8가지 + 이 응답의 앱 판별 Malformed). `rtms_api_test.ps1` 기본 ③ Accept = 앱 값. 절차서 2-1·2-3 갱신. PRD §3.1 헤더·§10 S5·S11·S14.
+- 검증: 솔루션 빌드 경고 0. rtms self 138+62 / mock 19 시나리오 167건, update self·mock 129건(19 시나리오), ui 136/74, auto 62/76 — 전부 통과.
+- P50-8: `make_installer.ps1 -Dev -Version 1.0.2|1.0.3|1.0.4 -UpdatePackage` → `installer\dev_out\tbiz_check_20261109\`. 빌드 exe에 `multipart/form-data, application/json`·`RTMS_DUMP` 있음, 매니페스트 `requireAdministrator`. 저장소 `app.manifest` 변경 없음. 11-05 묶음은 `이전시험_20261105_Accept수정전\`로 옮김.
+  - 0102 `ee0097e0…68fa04fa`(25,407,256) · 0103 `7a5714aa…5a48c3e35`(25,407,323) · 0104 `c1e2d8cb…ab83e20f`(25,407,535) — 정본은 `SHA256SUMS.txt`·절차서
+
+**S6 진행 (2026-11-10)**: 서버팀이 DB를 고쳐 `term_no` 16자리를 받을 수 있게 됨(사용자 전달). 순서(사용자 확정): 통신 PC 스크립트 `rtms_api_test.bat -Steps confirm -RegNo 2208201439 -TermNo 010000160000GIRO`로 `000` 확인 → `UpdateIdentity.RegNo`·`TermNo`를 실제 값으로 → 가짜 서버 등록 쌍·하네스 기대값 → 설치 파일·zip 3개 다시 만듦 → 서버 등록 → 앱 시험 A·B·C. `tbiz_check_20261110` 묶음은 서버에 올리지 않고 대기.
+
+**S6 실측 (2026-11-10 13:38, 통신 PC 스크립트)**: 서버팀 DB `term_no` → `VARCHAR2(16)` 뒤 `reg_no=2208201439`·`term_no=010000160000GIRO` → ④ `{"respCode":"000","respMessage":"정상 완료","nonce":null}`(JSON). 13:28 `reg_no` 오타(9자리)는 `323`.
+
+| # | 결정(2026-11-10 사용자 확정) |
+|---|---|
+| D8 | 앱 ④ `reg_no`·`term_no` = 실제 값 `2208201439`·`010000160000GIRO`(PRD §3.5·§10 S6 "제한이 풀리면 교체") |
+| D9 | 가짜 서버 등록 쌍 = 실제 쌍 **하나만**, `term_no` 길이 제한 10 → 16(초과·미등록은 C16' `323` 그대로) |
+
+| Task | 담당 | 내용 |
+|---|---|---|
+| P50-9 가짜 서버 | 새 에이전트(앱 코드 열람 금지) | D9 |
+| P50-10 앱·하네스·문서 | 메인 | `UpdateIdentity` 상수, mock #14 경계(16자리 통과·17자리·옛 테스트 쌍 → 323), PRD §3.5·§10 S6, 스크립트 기본값 |
+| P50-11 재배포 | 메인 | 설치 파일·zip 3개 다시 만듦 → 서버 등록 → 앱 시험 A·B·C |
+- **P50-9~11 결과 (2026-11-10)**: 가짜 서버(새 에이전트, 앱 코드 열람 없음) — `MockConstants` 등록 쌍 = 실제 쌍, `TermNoMaxLength` 16. 원본 HTTP로 실제 쌍 `000`(61바이트), 옛 테스트 쌍·17자리·엇갈린 쌍 `323` 확인. 앱 — `UpdateIdentity.RegNo`·`TermNo` 실제 값, 자체 시험·mock #1·#14(17자리·옛 테스트 쌍·9자리 오타·16자리 미등록 → 323), 스크립트 기본값, PRD §3.5·§10 S6, 절차서. 하네스 전부 통과(rtms self 138+62 / mock 170, update 104/129, ui 136/74, auto 62/76). 설치 파일·zip 다시 만듦 → `installer\dev_out\tbiz_check_20261110\`(오전 묶음은 `이전시험_20261110_테스트쌍\`). 0102 `b012495f…5040dcf0` · 0103 `4b16193e…a2ef178d` · 0104 `4847e749…08652a74`.
+
+## 통신 PC 실기 개선 (2026-11-10, 수동 업데이트 A 완료 뒤 사용자 요청)
+
+| # | 요청 | 결정(사용자 확정) | PRD |
+|---|---|---|---|
+| D10 | 업데이트 버튼 글씨가 눌려 보임 | 원인: 일반 화면 `ReaderBottomBtnH` 32 − 여백 `16,8`(위아래 16) − 테두리 2 = 글씨 공간 14px < Pretendard 굵은 14 줄 높이(≈17). **`Layout.xaml` `ReaderBottomBtnPadding` → `16,2`**(컴팩트와 같음) — 이 키를 쓰는 아래 버튼 전부(업데이트 창·전체 내역·가맹점 설정·리더기 설정) | §5.6 표 |
+| D11 | 설치 단계 진행률을 알 수 없음 | **실제 진행률 + 경과 시간** — 로딩창 exe가 Inno 설치 로그(`/LOG=`)를 읽어 파일 복사 진행을 막대로. 로그가 설치 중에 써지지 않으면 단계 문구 + 경과 시간(흐르는 막대 유지)로 바꾸고 보고 | §5.6 표 |
+| D12 | 수동 업데이트 완료를 놓침 | **수동 업데이트 뒤에는 알림창(확인 버튼)**, 자동은 오른쪽 아래 카드(5초) 그대로 | §5.6 표 |
+
+**계약**
+
+| # | 내용 |
+|---|---|
+| C22 | `Layout.xaml` `ReaderBottomBtnPadding` = `16,2`. 다른 키·컴팩트 값은 그대로. 실화면(일반 1920×1080)에서 네 창 아래 버튼 글씨가 잘리지 않음을 캡처로 확인 |
+| C23 | 로딩창 exe 3단계: 설치 로그를 주기적으로(≤500ms) 읽어 진행률 = 복사한 파일 수 / 예상 파일 수(예상 = 설치 전 앱 폴더 파일 수, 없거나 0이면 진행률 없이 문구만), 99%에서 멈춤(종료 코드 받으면 끝). 막대 아래 설명에 "파일 복사 중 12/21" 같은 현재 단계 + 경과 시간 `m:ss`. 로그를 못 읽으면(없음·잠김·형식 다름) 지금처럼 흐르는 막대 + 경과 시간. 로그 읽기 실패는 설치를 막지 않는다. 앱 로딩창과 같은 디자인 유지(새 요소는 같은 토큰·글꼴) |
+| C24 | 수동·자동 구분: 앱이 핸드오프 때 `UPDATE` 키에 기동 경로(수동/자동)를 남기고, 새 앱이 기동 때 `INSTALL_RESULT`와 함께 읽고 지운다. 수동 → `AlertDialog`(Success/Error, 카드와 같은 제목·본문·조사), 홈 창이 뜬 뒤 그 위에. 자동·값 없음 → 지금 카드. 실패(롤백)도 같은 규칙 |
+
+**작업**
+
+| Task | 담당 | 내용 |
+|---|---|---|
+| P50-12 | 에이전트(Opus) | C22 + C24 — 앱(`src/KFTCTaxCAP/`), 하네스 기대값, 스크래치 asInvoker 사본으로 실화면 캡처(`--update-gallery` 등) |
+| P50-13 | 에이전트(Opus) | C23 — 로딩창 exe(`src/KFTCTaxCAP.Updater/`). 먼저 스크래치에서 작은 Inno 시험 설치 파일로 로그가 설치 중에 써지는지·줄 모양 실측 |
+| P50-14 | 메인 | 확인·하네스·재빌드(설치 파일·zip 3개) → 서버 등록 → 통신 PC 재시험 |
+- **P50-12 결과**: `Layout.xaml` 여백 `16,2`(글씨 공간 26px) — 업데이트 창·오류 상태·전체 내역·가맹점 설정·리더기 설정 일반 화면 캡처 잘림 없음. `UPDATE\PENDING_TRIGGER`(`manual`|`auto`, REG_SZ) — 엔진이 `PENDING_VER`와 같은 잠금 안에서 쓰고, 대기 삭제·원복·④ 보고기(`INSTALL_RESULT`와 함께)에서 지움. 새 앱은 `INSTALL_RESULT` 바로 뒤에 읽고 `manual` + 홈 기동 → `AlertDialog`(홈 창 owner, `ApplicationIdle` 뒤), 그 밖(auto·없음·알 수 없는 값·트레이) → 카드. 갤러리에 수동 성공·실패 알림창 추가. 실제 재기동 경로 화면은 통신 PC에서 확인(이 PC는 사용자 앱 실행 중이라 단일 인스턴스).
+- **P50-13 결과**: Inno 6.7.1 시험 설치로 실측 — 설치 로그는 **설치 중 실시간**(시작 1.5~2.2초 뒤 생성, 파일마다 `-- File entry --`·`Dest filename:` 줄), `Installation process succeeded.`가 `[Run]`보다 먼저. 로딩창 exe `InstallProgress.cs` — 250ms마다 새 부분만 읽음(반쪽 줄 보류, 읽기 실패는 기록만), 진행률 = 앱 폴더로 가는 `Dest filename` 수 / 설치 전 앱 폴더 파일 수(하위 폴더·`unins*.dat` 제외, Inno 임시 폴더 파일 제외), 99% 상한, 막대 오른쪽 "굵은 % · 경과 m:ss"(앱 로딩창 2단계 "% · MB" 자리). 문구: 설치를 준비하는 중 / 파일 복사 중 n/N / 설치를 마무리하는 중 / Visual C++ 런타임 설치 중. updater 로그에 기준·요약 줄(실시간 여부·복사 수·첫/마지막 파일 시각·전체 시간). Debug 전용 `--demo [compact] install`.
+- **확인(메인)**: 솔루션 빌드 경고 0, 하네스 9종 통과(rtms self 138+62 / mock 170, update 116/135, ui 136/75, auto 80/78). 캡처 직접 확인(업데이트 창 버튼·수동 성공 알림창·설치 16/21 76%·마무리 99%).
+- **P50-14 재배포 (2026-11-10)**: 문구 4개 사용자 확정(그대로). `make_installer.ps1 -Dev` 1.0.2/1.0.3/1.0.4 → `installer\dev_out\tbiz_check_20261110_개선\`(B·C 시험 중인 `tbiz_check_20261110\`은 그대로 둠). exe에 ③ Accept·실제 쌍·`PENDING_TRIGGER`·`RTMS_DUMP`, 로딩창 exe에 설치 진행 문구, 매니페스트 `requireAdministrator`. 0102 `e40e9292…1552662e` · 0103 `06b0414f…0818344` · 0104 `8a9c4906…58252f8ec`.
+- **D13 (2026-11-10 사용자 확정)**: .NET Framework 4.8은 설치 파일에 넣지 않는다 — 지금처럼 `InitializeSetup`에서 확인만(없으면 안내 후 중단). 업데이트 zip 크기(+약 110MB)를 늘리지 않기 위함. VC++ 런타임만 포함.
+
+## 통신 PC 실측 2차 (2026-11-10 15:17~15:20, `KFTCTaxCAP_tbiz_20261110_152010.zip`, 개선판 묶음)
+
+| 항목 | 결과 |
+|---|---|
+| A 수동 1.0.2 → 1.0.3 | ③ multipart `000`, 크기·SHA-256 = `fileProgHash`, 설치 종료 코드 0(13.9초), 새 앱 1.0.3, ④ `000`(실제 쌍, `term_unique_no=10481456903`), **알림창(Manual) 표시 → 확인으로 닫힘** |
+| B 하향 1.0.3 → 1.0.2 | 같음(14.0초), ④ `000`, 알림창 |
+| C 자동 1.0.2 → 1.0.4 | 확인 로딩창 → ③ → 설치(14.0초) → 1.0.4, ④ `000`, **카드(Auto)** |
+| 설치 진행률 | 설치 로그 **실시간으로 읽음**(199/199). 준비 7.3초 → 파일 복사 약 2초 → 마무리 약 4.5초. **결함: 복사 수 23(예상 20)** — 바로가기 3개([Icons])도 `Dest filename:` 줄을 남김 → 끝에서 "21/20~23/20"이 잠깐 보였을 것 |
+| 아래 버튼 여백 | 사용자 화면 확인(대화) |
+| tbiz 443 진단 | 이번엔 성공(TLS 1.2, 70ms) — 앞선 실패는 일시적 |
+
+- **수정**: `InstallLogTracker` — `-- File entry --` 안의 `Dest filename`만 센다(`-- Icon entry --` 등 다른 항목은 제외). 실측 모양 가짜 로그(파일 20 + vc_redist + 바로가기 3 + Run)로 20개 확인. 하네스 9종 통과. 설치 파일·zip 다시 만듦 → `installer\dev_out\tbiz_check_20261110_v2\` — 0102 `5d474563…0a33e18` · 0103 `76fc035e…cdb2b2` · 0104 `3c396ad3…79f5af9`.
+- **참고(이번에 고치지 않음)**: ① `%TEMP%\KFTCTaxCAP_update\<시각>\` 정리가 로딩창 exe가 아직 떠 있을 때 돌아 WARN(`UnauthorizedAccessException`) — 그 회차 폴더(로딩창 exe 약 8MB)가 다음 업데이트까지 남음. ② 통신 PC에 `KFTCTaxCAP270912.log`(2027-09-12) — PC 시계가 한때 2027년이었고 그때 90일 정리가 3건 지움(앱 결함 아님).

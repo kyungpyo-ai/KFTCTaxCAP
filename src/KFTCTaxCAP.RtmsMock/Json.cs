@@ -47,6 +47,8 @@ namespace KFTCTaxCAP.RtmsMock
         public JsonObj S(string name, string? value) { _props.Add(new KeyValuePair<string, string>(name, Json.Quote(value))); return this; }
         public JsonObj N(string name, long value) { _props.Add(new KeyValuePair<string, string>(name, value.ToString(CultureInfo.InvariantCulture))); return this; }
         public JsonObj B(string name, bool value) { _props.Add(new KeyValuePair<string, string>(name, value ? "true" : "false")); return this; }
+        /// <summary>값이 JSON <c>null</c>인 필드(④ 응답의 <c>"nonce":null</c> — PRD §10 S13).</summary>
+        public JsonObj Null(string name) { _props.Add(new KeyValuePair<string, string>(name, "null")); return this; }
         public JsonObj Raw(string name, string rawJson) { _props.Add(new KeyValuePair<string, string>(name, rawJson)); return this; }
 
         public override string ToString()

@@ -84,12 +84,17 @@ public sealed class UpdaterStep : INotifyPropertyChanged
 
 /// <summary>
 /// 로딩창 exe 표시 값(계약 C13). 3단계 "설치"로 시작하고(1·2단계 체크) 앱을 다시 실행할 때 <see cref="EnterRestartStage"/>로 4단계 "다시 시작"으로 넘긴다.
-/// 진행률은 모르므로 막대는 항상 흐르는 막대다(앱 로딩창 3·4단계와 같음). UI 스레드에서만 고친다.
+/// 3단계는 설치 로그로 진행을 보인다(P50-13·계약 C23 — <see cref="ApplyInstallProgress"/>): 파일 복사 중·뒤에는 확정 막대(복사 수 / 예상 수, 99%에서 멈춤)
+/// + 막대 오른쪽 "57% · 0:42", 로그를 못 읽거나 예상 수를 모르면 흐르는 막대 + 경과 시간. 4단계는 흐르는 막대(앱 로딩창 4단계와 같음). UI 스레드에서만 고친다.
 /// </summary>
 public sealed class UpdaterViewModel : INotifyPropertyChanged
 {
     private int _currentStep;
     private string _caption = "";
+    private bool _isIndeterminate = true;
+    private double _percent;
+    private string _percentText = "";
+    private string _elapsedText = "";
 
     /// <param name="targetCode">목표 버전 4자리(<c>--target</c>).</param>
     /// <param name="currentCode">현재(옛) 버전 4자리(<c>--current</c>). 없으면 null — 부제에서 현재 쪽을 뺀다(계약 C12).</param>
@@ -149,10 +154,72 @@ public sealed class UpdaterViewModel : INotifyPropertyChanged
         }
     }
 
+    /// <summary>흐르는 막대(진행률 모름). false면 확정 막대(<see cref="Percent"/>).</summary>
+    public bool IsIndeterminate
+    {
+        get => _isIndeterminate;
+        private set
+        {
+            if (_isIndeterminate == value) return;
+            _isIndeterminate = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(IsDeterminate));
+        }
+    }
+
+    public bool IsDeterminate => !_isIndeterminate;
+
+    /// <summary>확정 막대 값 0~100.</summary>
+    public double Percent
+    {
+        get => _percent;
+        private set
+        {
+            if (_percent.Equals(value)) return;
+            _percent = value;
+            OnPropertyChanged();
+        }
+    }
+
+    /// <summary>막대 오른쪽 굵은 글자 "57%"(흐르는 막대면 빈 문자열 — 앱 PercentText와 같은 자리).</summary>
+    public string PercentText
+    {
+        get => _percentText;
+        private set
+        {
+            if (_percentText == value) return;
+            _percentText = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasPercent));
+            OnPropertyChanged(nameof(HasSeparator));
+        }
+    }
+
+    /// <summary>막대 오른쪽 경과 시간 "0:42"(설치 파일 실행 전·4단계는 빈 문자열 — 앱 SizeText와 같은 자리).</summary>
+    public string ElapsedText
+    {
+        get => _elapsedText;
+        private set
+        {
+            if (_elapsedText == value) return;
+            _elapsedText = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(HasElapsed));
+            OnPropertyChanged(nameof(HasSeparator));
+        }
+    }
+
+    public bool HasPercent => _percentText.Length > 0;
+
+    public bool HasElapsed => _elapsedText.Length > 0;
+
+    /// <summary>"57% · 0:42"의 가운데 점 — 둘 다 있을 때만.</summary>
+    public bool HasSeparator => HasPercent && HasElapsed;
+
     /// <summary>4단계 "다시 시작"(앱을 다시 실행하기 직전, 계약 C13).</summary>
     public void EnterRestartStage() => ApplyStep(4);
 
-    /// <summary>개발용 <c>--demo … 4</c>와 운영이 같은 길로 단계를 정한다.</summary>
+    /// <summary>개발용 <c>--demo … 4</c>와 운영이 같은 길로 단계를 정한다. 단계를 정하면 막대는 흐르는 막대, 오른쪽 글자는 비운다(설치 진행은 <see cref="ApplyInstallProgress"/>가 채움).</summary>
     public void ApplyStep(int step)
     {
         CurrentStep = step;
@@ -162,6 +229,63 @@ public sealed class UpdaterViewModel : INotifyPropertyChanged
             s.IsCurrent = s.Number == step;
         }
         Caption = step >= 4 ? UpdaterTexts.CaptionRestarting : UpdaterTexts.CaptionInstalling;
+        IsIndeterminate = true;
+        Percent = 0;
+        PercentText = "";
+        ElapsedText = "";
+    }
+
+    /// <summary>
+    /// 3단계 설치 진행(계약 C23). 3단계가 아니면(이미 4단계로 넘어간 뒤 늦게 온 알림) 무시한다.
+    /// <list type="bullet">
+    /// <item>로그 못 읽음(<see cref="InstallStage.Unknown"/>) — 흐르는 막대 + "새 버전을 설치하는 중" + 경과 시간(대체 표시).</item>
+    /// <item>준비 — 흐르는 막대 + "설치를 준비하는 중".</item>
+    /// <item>복사 — 예상 수가 있으면 확정 막대(복사 수/예상 수, 최대 99%) + "파일 복사 중 12/21", 없으면 흐르는 막대 + "파일 복사 중 12".</item>
+    /// <item>복사 뒤 — 확정 막대 99%(예상 수가 없으면 흐르는 막대) + "설치를 마무리하는 중"(VC++ 런타임 설치 중이면 그 문구). 종료 코드 0이면 100%.</item>
+    /// </list>
+    /// </summary>
+    internal void ApplyInstallProgress(InstallProgressSnapshot p)
+    {
+        if (CurrentStep != 3) return;
+
+        ElapsedText = InstallProgressTexts.FormatElapsed(p.Elapsed);
+        int expected = p.ExpectedFiles;
+        int shown = expected > 0 ? System.Math.Min(p.CopiedFiles, expected) : p.CopiedFiles;
+        double? pct = null;
+        switch (p.Stage)
+        {
+            case InstallStage.Preparing:
+                Caption = InstallProgressTexts.CaptionPreparing;
+                break;
+            case InstallStage.Copying:
+                Caption = expected > 0
+                    ? string.Format(System.Globalization.CultureInfo.InvariantCulture, InstallProgressTexts.CaptionCopyingFormat, shown, expected)
+                    : string.Format(System.Globalization.CultureInfo.InvariantCulture, InstallProgressTexts.CaptionCopyingNoTotalFormat, shown);
+                if (expected > 0) pct = System.Math.Min(99, p.CopiedFiles * 100 / expected);
+                break;
+            case InstallStage.Finishing:
+            case InstallStage.Runtime:
+                Caption = p.Stage == InstallStage.Runtime ? InstallProgressTexts.CaptionRuntime : InstallProgressTexts.CaptionFinishing;
+                if (expected > 0) pct = 99;
+                break;
+            default:
+                Caption = UpdaterTexts.CaptionInstalling;
+                break;
+        }
+
+        if (pct is double v)
+        {
+            if (p.Succeeded) v = 100;
+            Percent = v;
+            PercentText = v.ToString("0", System.Globalization.CultureInfo.InvariantCulture) + "%";
+            IsIndeterminate = false;
+        }
+        else
+        {
+            IsIndeterminate = true;
+            Percent = 0;
+            PercentText = "";
+        }
     }
 
     private void OnPropertyChanged([CallerMemberName] string? name = null) =>

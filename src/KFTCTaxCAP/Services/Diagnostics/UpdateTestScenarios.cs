@@ -237,6 +237,47 @@ internal static class UpdateTestScenarios
             Expect(n, $"PENDING_VER=\"{bad}\"", b.Status == PendingStatus.Invalid, "형식 오류(Invalid)", b.ToString(), "계약 C1(목표 버전 4자리)·P47-1");
         }
         store.TryClearPending(out _);
+
+        // 계약 C24 — PENDING_TRIGGER(manual|auto). 대기와 함께 쓰고, 경로 없음이면 지우고, 대기 삭제·원복·INSTALL_RESULT 삭제 때 함께 지운다.
+        Expect(n, "시작 경로 값 없음 → Unspecified", store.ReadTrigger(out string? noneRaw) == UpdateTrigger.Unspecified && noneRaw is null,
+            "Unspecified, 원문 없음", $"{store.ReadTrigger(out _)}, 원문 {noneRaw ?? "없음"}", "계약 C24(값 없음 → 카드)");
+        foreach ((UpdateTrigger trigger, string text) in new[] { (UpdateTrigger.Manual, "manual"), (UpdateTrigger.Auto, "auto") })
+        {
+            bool tw = store.TryWritePending("0104", new DateTime(2026, 11, 10, 9, 0, 0), trigger, out string? tErr);
+            UpdateTrigger tr = store.ReadTrigger(out string? tRaw);
+            Expect(n, $"대기 + 시작 경로 {text} 쓰기 → 읽기", tw && tr == trigger && tRaw == text && store.ReadPending().VerCode == "0104"
+                    && ValueKind(UpdatePendingStore.PendingTriggerValueName) == RegistryValueKind.String,
+                $"PENDING_TRIGGER=\"{text}\"(REG_SZ) → {trigger}, PENDING_VER 0104", $"{tr} 원문 {tRaw ?? "없음"} {ValueKind(UpdatePendingStore.PendingTriggerValueName)} {store.ReadPending()} {tErr}", "계약 C24");
+        }
+        store.TryWritePending("0104", new DateTime(2026, 11, 10, 9, 0, 0), out _);
+        Expect(n, "경로 없이 다시 쓰기 → 지난 값 지움", ValueKind(UpdatePendingStore.PendingTriggerValueName) is null && store.ReadTrigger(out _) == UpdateTrigger.Unspecified,
+            "PENDING_TRIGGER 없음", $"{ValueKind(UpdatePendingStore.PendingTriggerValueName)?.ToString() ?? "없음"}", "계약 C24(지난 실행 값이 남지 않게)");
+        foreach (string unknown in new[] { "MANUAL", "", "tray", " manual" })
+        {
+            store.TryWriteTriggerRaw(unknown, out _);
+            Expect(n, $"알 수 없는 값 \"{unknown}\" → Unspecified", store.ReadTrigger(out _) == UpdateTrigger.Unspecified,
+                "Unspecified(카드)", store.ReadTrigger(out _).ToString(), "계약 C24(알 수 없는 값 → 카드)");
+        }
+        SetTestValue(UpdatePendingStore.PendingTriggerValueName, 1);
+        Expect(n, "문자열이 아닌 형식 → Unspecified", store.ReadTrigger(out _) == UpdateTrigger.Unspecified, "Unspecified", store.ReadTrigger(out _).ToString(), "계약 C24");
+
+        store.TryWritePending("0104", new DateTime(2026, 11, 10, 9, 0, 0), UpdateTrigger.Manual, out _);
+        store.TryClearPending(out _);
+        Expect(n, "대기 삭제 → 시작 경로도 삭제", ValueKind(UpdatePendingStore.PendingTriggerValueName) is null, "PENDING_TRIGGER 없음",
+            ValueKind(UpdatePendingStore.PendingTriggerValueName)?.ToString() ?? "없음", "계약 C24");
+
+        store.TryWritePending("0104", new DateTime(2026, 11, 10, 9, 0, 0), UpdateTrigger.Manual, out _);
+        store.TryRestorePending(new PendingRecord(PendingStatus.Valid, "0103", "0103", "20261101090000"), out _);
+        Expect(n, "대기 원복 → 시작 경로 삭제", ValueKind(UpdatePendingStore.PendingTriggerValueName) is null && store.ReadPending().VerCode == "0103",
+            "PENDING_VER 0103, PENDING_TRIGGER 없음", $"{store.ReadPending()} 시작 경로 {ValueKind(UpdatePendingStore.PendingTriggerValueName)?.ToString() ?? "없음"}", "계약 C24·C1");
+        store.TryClearPending(out _);
+
+        store.TryWriteTriggerRaw("manual", out _);
+        store.TryWriteInstallResultRaw("0104|0|20261110090000|-", out _);
+        bool both = store.TryClearInstallResultAndTrigger(out _);
+        Expect(n, "INSTALL_RESULT와 함께 삭제", both && store.ReadInstallResult() is null && ValueKind(UpdatePendingStore.PendingTriggerValueName) is null,
+            "INSTALL_RESULT·PENDING_TRIGGER 없음", $"설치 결과 {(store.ReadInstallResult() is null ? "없음" : "남음")}, 시작 경로 {ValueKind(UpdatePendingStore.PendingTriggerValueName)?.ToString() ?? "없음"}",
+            "계약 C24(새 앱이 INSTALL_RESULT와 함께 읽고 지움)");
     }
 
     /// <summary>S3 — 계약 C1 <c>INSTALL_RESULT</c> 4칸 + <c>-</c> 규칙(CP1 L-1) + 설치 실패 때 updater 로그 안내(PRD §4.3, CP1 M-1).</summary>
@@ -412,7 +453,7 @@ internal static class UpdateTestScenarios
             {
                 CollectTokens();
                 ctx.Store.TryClearPending(out _);
-                ctx.Store.TryClearInstallResult(out _);
+                ctx.Store.TryClearInstallResultAndTrigger(out _);
                 TryDeleteChildren(ctx.BaseDir);
                 TryDeleteChildren(ctx.TempRoot);
             }
@@ -445,6 +486,7 @@ internal static class UpdateTestScenarios
             Run("#15 압축 해제 뒤 취소", () => Mock15CancelAfterExtract(ctx));
             Run("#16 대기 기록 실패", () => Mock16PendingWriteFailed(ctx));
             Run("#17 ② 내역 불일치", () => Mock17ListInconsistent(ctx));
+            Run("#18 ④ confirm-300-broken", () => Mock18ConfirmBroken(ctx));
         }
         finally
         {
@@ -578,6 +620,9 @@ internal static class UpdateTestScenarios
         PendingRecord p = ctx.Store.ReadPending();
         Expect(n, "PENDING_VER = 목표, PENDING_AT 14자리", p.Status == PendingStatus.Valid && p.VerCode == latest && p.RawAt is not null && DigitsOnly14.IsMatch(p.RawAt),
             $"Valid {latest}, yyyyMMddHHmmss", p.ToString(), "§4.2 3단계·계약 C1");
+        UpdateTrigger noTrigger = ctx.Store.ReadTrigger(out string? noTriggerRaw);
+        Expect(n, "시작 경로 지정 안 함 → PENDING_TRIGGER 없음", noTrigger == UpdateTrigger.Unspecified && noTriggerRaw is null,
+            "없음(Unspecified — 새 앱은 카드)", $"{noTrigger} 원문 {noTriggerRaw ?? "없음"}", "계약 C24(--update-apply 등 경로 모름)");
 
         // Phase 49 계약 C12 — 엔진은 현재 버전을 --current로, 앱이 컴팩트로 떠 있으면 --compact를 C2 인자 뒤에 붙인다.
         string expectedArgs = $"--setup \"{expectedSetup}\" --app \"{ctx.AppExe}\" --pid {ctx.Pid} --mode normal --target {latest} --ready {ctx.ReadyEvent}"
@@ -597,11 +642,19 @@ internal static class UpdateTestScenarios
     private static void Mock2Specific(MockContext ctx)
     {
         const string n = "#2 지정 버전";
-        foreach ((string current, string target, bool tray, string label) in new[] { ("0101", "0103", false, "상향 0101→0103"), ("0103", "0102", true, "하향 0103→0102(tray)") })
+        // 계약 C24 — 시작 경로를 함께 넘겨 PENDING_TRIGGER(manual/auto)가 대기와 같이 남는지도 본다.
+        foreach ((string current, string target, bool tray, string label, UpdateTrigger trigger, string triggerText) in new[]
+                 {
+                     ("0101", "0103", false, "상향 0101→0103(수동)", UpdateTrigger.Manual, "manual"),
+                     ("0103", "0102", true, "하향 0103→0102(tray·자동)", UpdateTrigger.Auto, "auto"),
+                 })
         {
             Prepare("normal");
             ctx.Store.TryClearPending(out _);
-            UpdateRunResult res = ctx.Engine(ctx.RecordHandoff(), current).RunAsync(UpdateTarget.Specific(target), tray, null, CancellationToken.None).GetAwaiter().GetResult();
+            UpdateRunResult res = ctx.Engine(ctx.RecordHandoff(), current).RunAsync(UpdateTarget.Specific(target), tray, null, CancellationToken.None, trigger).GetAwaiter().GetResult();
+            UpdateTrigger written = ctx.Store.ReadTrigger(out string? writtenRaw);
+            Expect(n, $"{label} PENDING_TRIGGER", written == trigger && writtenRaw == triggerText, $"\"{triggerText}\"",
+                $"{written} 원문 {writtenRaw ?? "없음"}", "계약 C24(핸드오프 때 시작 경로 기록)");
             List<RecordedRequest> reqs = GetRequests();
             Expect(n, $"{label} 결과", res.IsHandedOff, "HandedOff", res.ToString(), "§4.2·C5");
             Expect(n, $"{label} ② 호출 없음", ApiSeq(reqs) == "token,download", "token,download", ApiSeq(reqs), "C5(지정이면 ① 뒤 ②를 건너뜀)");
@@ -689,7 +742,9 @@ internal static class UpdateTestScenarios
         // (가) 이전 대기 없음 → 삭제
         Prepare("normal");
         ctx.Store.TryClearPending(out _);
-        UpdateRunResult res = ctx.Engine(launch).RunAsync(UpdateTarget.Latest, false, null, CancellationToken.None).GetAwaiter().GetResult();
+        UpdateRunResult res = ctx.Engine(launch).RunAsync(UpdateTarget.Latest, false, null, CancellationToken.None, UpdateTrigger.Manual).GetAwaiter().GetResult();
+        Expect(n, "PENDING_TRIGGER 삭제(수동 실행 실패)", ctx.Store.ReadTrigger(out string? failRaw) == UpdateTrigger.Unspecified && failRaw is null,
+            "없음", failRaw ?? "없음", "계약 C24(핸드오프 실패 — 다음 기동에 남기지 않음)");
         Expect(n, "결과", res.Kind == UpdateRunResultKind.HandoffFailed && res.Handoff?.Failure == HandoffFailure.UpdaterMissing && !res.IsHandedOff,
             "HandoffFailed / UpdaterMissing, 앱 종료 요청 없음(IsHandedOff=false)", $"{res} / {res.Handoff}", "§4.3·D5");
         Expect(n, "PENDING_VER 삭제", ctx.Store.ReadPending().Status == PendingStatus.None, "없음", ctx.Store.ReadPending().ToString(), "§4.3(완료 보고 대기 삭제)·D5");
@@ -702,8 +757,10 @@ internal static class UpdateTestScenarios
         Prepare("normal");
         ctx.Store.TryWritePending("0102", new DateTime(2026, 10, 1, 9, 0, 0), out _);
         UpdateCoordination.ResetForTest();
-        res = ctx.Engine(launch).RunAsync(UpdateTarget.Latest, false, null, CancellationToken.None).GetAwaiter().GetResult();
+        res = ctx.Engine(launch).RunAsync(UpdateTarget.Latest, false, null, CancellationToken.None, UpdateTrigger.Manual).GetAwaiter().GetResult();
         PendingRecord p = ctx.Store.ReadPending();
+        Expect(n, "이전 대기 원복 — PENDING_TRIGGER 없음", ctx.Store.ReadTrigger(out string? restoreRaw) == UpdateTrigger.Unspecified && restoreRaw is null,
+            "없음", restoreRaw ?? "없음", "계약 C24(원복 때 이번 실행 경로는 지움)");
         Expect(n, "이전 대기 원복", res.Kind == UpdateRunResultKind.HandoffFailed && p.VerCode == "0102" && p.RawAt == "20261001090000",
             "PENDING_VER=0102, PENDING_AT=20261001090000(기록 전 값)", p.ToString(), "계약 C1(CP1 L-4 — 기록 전 값으로 원복)");
     }
@@ -755,6 +812,7 @@ internal static class UpdateTestScenarios
         ctx.SeedCleanup();
         ctx.Store.TryWritePending("0104", DateTime.Now, out _);
         ctx.Store.TryWriteInstallResultRaw(@"0104|0|20261103120000|C:\Users\kftc user\install_0104.log", out _);
+        ctx.Store.TryWriteTriggerRaw(UpdatePendingStore.TriggerManualText, out _); // 계약 C24 — 수동 업데이트 뒤 기동
         LogMark mark = MarkLog();
         var sw = Stopwatch.StartNew();
         UpdateConfirmReporter rep = ctx.Reporter("0104");
@@ -775,6 +833,8 @@ internal static class UpdateTestScenarios
         Expect(n, "대기 삭제", ctx.Store.ReadPending().Status == PendingStatus.None, "없음", ctx.Store.ReadPending().ToString(), "§4.2(000 → 대기 삭제)");
         Expect(n, "INSTALL_RESULT 옮기고 삭제", ctx.Store.ReadInstallResult() is null && lines.Any(l => l.Message.Contains("install_0104.log")),
             "레지스트리에서 없음 + 앱 로그에 설치 결과 줄", $"레지스트리 {(ctx.Store.ReadInstallResult() is null ? "없음" : "남음")}", "§4.3·D7");
+        Expect(n, "PENDING_TRIGGER 함께 삭제", ctx.Store.ReadTrigger(out string? trRaw) == UpdateTrigger.Unspecified && trRaw is null, "없음", trRaw ?? "없음",
+            "계약 C24(기동 때 INSTALL_RESULT와 함께 읽고 지움)");
         Expect(n, "남은 업데이트 파일 정리", ctx.CleanupEmpty(), "정리 폴더 하위 없음", ctx.CleanupEmpty() ? "없음" : "남음", "§8(완료 보고 뒤 정리)");
     }
 
@@ -799,6 +859,41 @@ internal static class UpdateTestScenarios
         int warns = lines.Count(l => l.Level == "WARN");
         Expect(n, "ERROR(멈춤)·WARN 없음", errors >= 1 && warns == 0, "멈춤 ERROR 1줄 이상, 재전송 WARN 0줄", $"ERROR {errors}줄, WARN {warns}줄", "§4.2·§7(거절 ERROR)");
     }
+
+    /// <summary>
+    /// #18 — Phase 50 P50-3: ④ 깨진 거절 응답(시나리오 <c>confirm-300-broken</c> — S12 실측 모양, Content-Type 없음)도 "서버 응답 받음(거절)"이라
+    /// 1회 시도 후 멈춤, 대기 삭제 + ERROR, 추가 시도 없음(PRD §3.1.1 2-1·§4.2 멈추는 경우 ②, 계약 C17·C19). 이전에는 형식 오류 → 끝없는 재전송이었다(§10 S12).
+    /// </summary>
+    private static void Mock18ConfirmBroken(MockContext ctx)
+    {
+        const string n = "#18 confirm-300-broken";
+        Prepare("confirm-300-broken");
+        ctx.SeedCleanup();
+        ctx.Store.TryWritePending("0104", DateTime.Now, out _);
+        LogMark mark = MarkLog();
+        UpdateConfirmReporter rep = ctx.Reporter("0104");
+        rep.Start();
+        ConfirmReportOutcome o = Wait(rep, 15);
+        Thread.Sleep(3500); // 멈춘 뒤 짧은 간격 표(0·1·2초)가 다 지나도 더 보내지 않는지
+        List<RecordedRequest> reqs = GetRequests();
+        List<LogLine> lines = UpdateLines(mark);
+
+        Expect(n, "결과", o == ConfirmReportOutcome.Rejected, "Rejected(깨진 JSON에서 300 읽음 → 서버 거절 → 멈춤)", o.ToString(),
+            "§3.1.1 2-1·§4.2 멈추는 경우 ②");
+        Expect(n, "추가 시도 없음(가짜 서버 기록)", reqs.Count(r => r.Api == "confirm") == 1 && reqs.Count(r => r.Api == "token") == 1,
+            "①④ 각 1건(3.5초 더 기다려도)", ApiSeq(reqs), "§4.2(재전송은 응답 못 받았을 때만 — 깨진 거절은 응답 받음)·§10 S12");
+        Expect(n, "대기 삭제", ctx.Store.ReadPending().Status == PendingStatus.None, "없음", ctx.Store.ReadPending().ToString(), "§4.2 멈추는 경우 ②");
+        int errors = lines.Count(l => l.Level == "ERROR" && !IsRtmsRequestLine(l));
+        int warns = lines.Count(l => l.Level == "WARN");
+        Expect(n, "ERROR(멈춤)·WARN 없음", errors >= 1 && warns == 0, "멈춤 ERROR 1줄 이상, 재전송 WARN 0줄", $"ERROR {errors}줄, WARN {warns}줄", "§4.2(멈출 때 ERROR, 실패한 시도마다 WARN)·§7");
+        bool brokenLogged = lines.Any(l => IsRtmsRequestLine(l) && l.Message.Contains(RtmsResponseClassifierPrefix));
+        Expect(n, "앱 로그에 깨진 JSON 표시", brokenLogged, $"[RTMS ④] 결과 줄에 '{RtmsResponseClassifierPrefix}'", brokenLogged ? "있음" : "없음",
+            "§3.1.1 2-1(로그에 '깨진 JSON에서 respCode 읽음'과 본문 앞부분)");
+        Expect(n, "남은 업데이트 파일 정리", ctx.CleanupEmpty(), "정리 폴더 하위 없음(④ 종료 = 거절도 정리)", ctx.CleanupEmpty() ? "없음" : "남음",
+            "§8·development_plan P47-3(④ 종료(성공·거절·버전 불일치) 뒤 정리)");
+    }
+
+    private const string RtmsResponseClassifierPrefix = KFTCTaxCAP.Protocol.Rtms.RtmsResponseClassifier.BrokenJsonDetailPrefix;
 
     /// <summary>#11 — 실행 버전 ≠ 목표 → ④ 없이 대기 삭제 + ERROR(§4.2 8단계).</summary>
     private static void Mock11VersionMismatch(MockContext ctx)
@@ -1010,6 +1105,36 @@ internal static class UpdateTestScenarios
             Expect(n, $"남음: {name}", File.Exists(Path.Combine(dir, name)), "남음", File.Exists(Path.Combine(dir, name)) ? "남음" : "삭제됨",
                 name.StartsWith("updater_", StringComparison.Ordinal) && name.EndsWith(".log", StringComparison.Ordinal) && name.Length == "updater_yyyyMMdd.log".Length
                     ? "§4.3(90일 이내 · 날짜가 아닌 이름은 대상 아님)" : "§4.3(updater_YYYYMMDD.log 형식만 대상)");
+
+        // Phase 50 CP1 L-1 — RTMS 원본 덤프 rtms_dump\yyyyMMdd 날짜 폴더도 같은 90일 규칙으로 폴더째 삭제(PRD §8 "로그 폴더라 90일 정리 대상").
+        string dumpRoot = Path.Combine(dir, LogPaths.RtmsDumpFolderName);
+        string dumpOld = old.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+        var dumpKept = new[]
+        {
+            recent.ToString("yyyyMMdd", CultureInfo.InvariantCulture),
+            edge.ToString("yyyyMMdd", CultureInfo.InvariantCulture),   // 정확히 90일 — 로그 파일과 같게 남김
+            "20260231",                                                  // 없는 날짜
+            "2026080",                                                   // 7자리
+            "202608011",                                                 // 9자리
+            "x" + dumpOld.Substring(1),                                  // 숫자 아님
+            dumpOld + "_bak",
+        };
+        foreach (string name in new[] { dumpOld }.Concat(dumpKept))
+        {
+            Directory.CreateDirectory(Path.Combine(dumpRoot, name));
+            File.WriteAllText(Path.Combine(dumpRoot, name, "120000_000_1.txt"), "x");
+        }
+        File.WriteAllText(Path.Combine(dumpRoot, dumpOld + ".txt"), "x");   // 날짜 이름의 파일 — 폴더가 아니므로 대상 아님
+
+        (int dumpDeleted, int dumpFailed) = LogRetentionCleaner.CleanDirectory(dir, today);
+        Expect(n, "덤프 폴더 정리 건수", dumpDeleted == 1 && dumpFailed == 0, "삭제 1, 실패 0", $"삭제 {dumpDeleted}, 실패 {dumpFailed}", "§8(덤프 90일 정리)");
+        Expect(n, $"덤프 삭제: {dumpOld}(91일)", !Directory.Exists(Path.Combine(dumpRoot, dumpOld)), "폴더째 삭제됨",
+            Directory.Exists(Path.Combine(dumpRoot, dumpOld)) ? "남음" : "삭제됨", "§8");
+        foreach (string name in dumpKept)
+            Expect(n, $"덤프 남음: {name}", Directory.Exists(Path.Combine(dumpRoot, name)), "남음",
+                Directory.Exists(Path.Combine(dumpRoot, name)) ? "남음" : "삭제됨", "§8(90일 이내 · 정확히 8자리 날짜 이름만 대상)");
+        Expect(n, "덤프 남음: 날짜 이름의 파일", File.Exists(Path.Combine(dumpRoot, dumpOld + ".txt")), "남음",
+            File.Exists(Path.Combine(dumpRoot, dumpOld + ".txt")) ? "남음" : "삭제됨", "§8(날짜 폴더만 대상)");
         TryDeleteDirectory(dir);
     }
 
@@ -1255,9 +1380,10 @@ internal static class UpdateTestScenarios
         string before = Describe(realBefore), after = Describe(realAfter);
         Expect(scenario, "실제 UPDATE 키 불변", before == after, before, after, "P47-6 완료 조건(실제 UPDATE 키에 테스트 값이 남지 않음)");
         bool noPending = !realAfter.ContainsKey(UpdatePendingStore.PendingVerValueName) && !realAfter.ContainsKey(UpdatePendingStore.PendingAtValueName)
-                         && !realAfter.ContainsKey(UpdatePendingStore.InstallResultValueName);
+                         && !realAfter.ContainsKey(UpdatePendingStore.InstallResultValueName)
+                         && !realAfter.ContainsKey(UpdatePendingStore.PendingTriggerValueName);
         Expect(scenario, "실제 UPDATE 키에 대기·설치 결과 값 없음", noPending || before == after,
-            "PENDING_VER·PENDING_AT·INSTALL_RESULT 없음(시작 때부터 있었으면 그대로)", after, "P47-6 완료 조건");
+            "PENDING_VER·PENDING_AT·INSTALL_RESULT·PENDING_TRIGGER 없음(시작 때부터 있었으면 그대로)", after, "P47-6 완료 조건·계약 C24");
     }
 
     // ------------------------------------------------------------------
@@ -1511,6 +1637,13 @@ internal static class UpdateTestScenarios
     {
         using RegistryKey key = Registry.CurrentUser.CreateSubKey(TestKeyPath)!;
         key.SetValue(name, value, RegistryValueKind.String);
+    }
+
+    /// <summary>REG_DWORD 값(문자열이 아닌 형식 처리 확인용, 계약 C24).</summary>
+    private static void SetTestValue(string name, int value)
+    {
+        using RegistryKey key = Registry.CurrentUser.CreateSubKey(TestKeyPath)!;
+        key.SetValue(name, value, RegistryValueKind.DWord);
     }
 
     private static RegistryValueKind? ValueKind(string name)

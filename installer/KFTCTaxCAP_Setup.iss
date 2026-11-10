@@ -90,7 +90,7 @@ Root: HKLM; Subkey: "SOFTWARE\Microsoft\Microsoft Antimalware\Exclusions\Paths";
 [Run]
 ; 1) VC++ 런타임 — 레지스트리로 이미 같은/새 버전이 있는 것을 확인하면 실행하지 않는다(7차 Phase 47 — 업데이트 무인 설치 구간 단축).
 ;    확인이 안 되면(값 없음 등) 예전처럼 실행한다 — 같은/새 버전이면 vc_redist가 아무것도 하지 않고 끝난다(종료코드 1638).
-Filename: "{tmp}\vc_redist.x86.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Visual C++ 런타임 설치 중..."; Flags: waituntilterminated; Check: VcRedistNeedsInstall
+Filename: "{tmp}\vc_redist.x86.exe"; Parameters: "/install /quiet /norestart"; StatusMsg: "Visual C++ 런타임 설치 중... (처음 한 번, 몇 분 걸릴 수 있습니다)"; Flags: waituntilterminated; Check: VcRedistNeedsInstall
 ; 2) 작업 스케줄러 — 로그온 20초 후 관리자 권한으로 자동 실행(UAC 창 없이 상주 시작, 트레이 준비 전 실행 방지).
 ;    --tray: 창을 띄우지 않고 트레이 아이콘만 표시(PRD_WPF.md 3.2, 2026-10-16).
 Filename: "{sys}\schtasks.exe"; Parameters: "/create /tn ""{#AppName}"" /tr ""\""{app}\{#AppExeName}\"" --tray"" /sc onlogon /rl highest /delay 0000:20 /f"; Flags: runhidden waituntilterminated

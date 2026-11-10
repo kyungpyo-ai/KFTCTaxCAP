@@ -158,10 +158,12 @@ public sealed partial class UpdateWindowViewModel : ObservableObject
     /// <summary>운영 키오스크 고유번호(가맹점 설정).</summary>
     internal static string? DefaultReadKioskId() => new ShopSettingsService().Load().KioskId;
 
-    /// <summary>운영 엔진(<see cref="UpdateEngine.CreateDefault"/>, 실행마다 새로 — ①을 새로 발급한다).</summary>
+    /// <summary>
+    /// 운영 엔진(<see cref="UpdateEngine.CreateDefault"/>, 실행마다 새로 — ①을 새로 발급한다). 시작 경로는 수동(계약 C24 — 새 앱이 카드 대신 알림창).
+    /// </summary>
     internal static Task<UpdateRunResult> DefaultRunEngineAsync(
         UpdateTarget target, bool relaunchInTray, IProgress<UpdateProgress> progress, CancellationToken ct) =>
-        UpdateEngine.CreateDefault().RunAsync(target, relaunchInTray, progress, ct);
+        UpdateEngine.CreateDefault().RunAsync(target, relaunchInTray, progress, ct, UpdateTrigger.Manual);
 
     // ===================== 이벤트 (View에 알리는 것) =====================
 

@@ -19,8 +19,14 @@ internal static class RtmsConstants
     /// <summary>고정 헤더 <c>User-Agent</c>(PRD §3.1).</summary>
     internal const string UserAgent = "TMSTRANSFER";
 
-    /// <summary>고정 헤더 <c>Accept</c>(PRD §3.1).</summary>
+    /// <summary>고정 헤더 <c>Accept</c> — ①②④(PRD §3.1).</summary>
     internal const string Accept = "application/json";
+
+    /// <summary>
+    /// ③ 다운로드의 <c>Accept</c>(PRD §3.1·§10 S11). tbiz 실측(2026-11-09): <c>application/json</c>만 보내면 HTTP 200 <c>text/plain</c>
+    /// "내부 오류"가 오고, 이 값이면 multipart <c>000</c>. <c>application/json</c>을 함께 넣어 ③ 거절이 JSON으로 와도 받을 수 있게 한다.
+    /// </summary>
+    internal const string AcceptDownload = "multipart/form-data, application/json";
 
     /// <summary>① POS 토큰 발급 — GET(PRD §3.2).</summary>
     internal const string TokenPath = "/token/tmstransfer";

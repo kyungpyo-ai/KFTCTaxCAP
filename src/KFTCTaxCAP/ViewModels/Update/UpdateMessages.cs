@@ -78,6 +78,15 @@ public static class UpdateMessages
     internal static string ResultFailureBody(RtmsVersion running) =>
         $"Ver {running.ToDisplay()}{EuroParticle(running)} 계속 사용합니다";
 
+    /// <summary>
+    /// 수동 업데이트 뒤 알림창 문구(계약 C24, PRD §5.6 "업데이트 결과 알림 — 수동 업데이트(실기 개선)") — 카드와 같은 제목·본문을 알림창 형식
+    /// ("첫 줄 = 제목, 나머지 = 본문")으로. 성공 <c>AlertKind.Success</c>.
+    /// </summary>
+    internal static string ResultSuccessAlert(RtmsVersion running) => ResultSuccessTitle + "\n" + ResultSuccessBody(running);
+
+    /// <summary>수동 업데이트 뒤 설치 실패(롤백) 알림창 문구(계약 C24). <c>AlertKind.Error</c>.</summary>
+    internal static string ResultFailureAlert(RtmsVersion running) => ResultFailureTitle + "\n" + ResultFailureBody(running);
+
     // ===================== 알림창 고정 문구 (PRD §5.1·§5.4·§7) =====================
 
     /// <summary>엔진 최신 모드가 "받을 새 버전 없음"으로 끝났을 때(화면 검증이 막는 상황이라 드묾, Phase 48 CP2 L-5).</summary>

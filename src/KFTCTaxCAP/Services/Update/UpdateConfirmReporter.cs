@@ -168,7 +168,8 @@ internal sealed class UpdateConfirmReporter : IDisposable
                 FileLogger.Info(LogCategory.Update, $"[설치 결과] 로딩창 exe 기록 — {install}");
             else
                 FileLogger.Error(LogCategory.Update, $"[설치 결과] 설치 파일 실패 — {install}{install.UpdaterLogHint}");
-            if (!_store.TryClearInstallResult(out string? clearError))
+            // 시작 경로(PENDING_TRIGGER, 계약 C24)도 함께 — 앱이 이 보고기 시작 전에 INSTALL_RESULT와 같이 읽어 뒀다.
+            if (!_store.TryClearInstallResultAndTrigger(out string? clearError))
                 FileLogger.Warn(LogCategory.Update, $"[설치 결과] 기록 삭제 실패: {clearError}");
         }
 

@@ -73,7 +73,7 @@ namespace KFTCTaxCAP.RtmsMock
             .ToString();
     }
 
-    /// <summary>시나리오 이름·기본 대상 API·설명(실행계획서 P46-3 표).</summary>
+    /// <summary>시나리오 이름·기본 대상 API·설명(실행계획서 P46-3 표 + Phase 50 C17·C18).</summary>
     internal static class Scenarios
     {
         public static readonly string[] AllApis =
@@ -88,7 +88,7 @@ namespace KFTCTaxCAP.RtmsMock
         /// <summary>이름 → (기본 대상 API, api= 로 좁힐 수 있는가, 설명).</summary>
         private static readonly List<Tuple<string, string[], bool, string>> Table = new List<Tuple<string, string[], bool, string>>
         {
-            Tuple.Create("normal", AllApis, false, "전부 정상(토큰 검사는 함)"),
+            Tuple.Create("normal", AllApis, false, "전부 정상(토큰 검사, ④ term_no 16자리 초과·미등록 쌍 → 323 검사는 함 — 등록 쌍 2208201439 / 010000160000GIRO)"),
             Tuple.Create("token-900", Token, false, "① JSON 900 우리 원 단말기 아님"),
             Tuple.Create("token-text-error", Token, false, "① HTTP 200 text/plain 내부 오류 문장(respCode 없음)"),
             Tuple.Create("token-invalid", AfterToken, false, "②③④ 토큰 오류 JSON(HTTP 401, respCode 가상값 401)"),
@@ -96,6 +96,7 @@ namespace KFTCTaxCAP.RtmsMock
             Tuple.Create("version-list-empty", Version, false, "② respCode 000 + 최신은 그대로, updateList = [] (PRD §3.3 내역 일관성)"),
             Tuple.Create("version-list-missing-latest", Version, false, "② respCode 000 + updateList에서 최신 버전 항목만 뺌 (PRD §3.3 내역 일관성)"),
             Tuple.Create("download-320", Download, false, "③ multipart 320 프로그램 버전 정보 없음"),
+            Tuple.Create("download-accept-strict", Download, false, "③ Accept에 multipart/form-data·multipart/*·*/*가 없으면 HTTP 200 text/plain 내부 오류 문장(파라미터 누락과 같은 응답, respCode 없음, 토큰 검사보다 먼저), 있거나 헤더가 없으면(= */*) 정상 (PRD §10 S11 실측 2026-11-09)"),
             Tuple.Create("size-mismatch", Download, false, "③ fileLength = 실제 크기 + 1"),
             Tuple.Create("hash-mismatch", Download, false, "③ fileProgHash 마지막 글자 변경"),
             Tuple.Create("html-500", AllApis, true, "HTTP 500 text/html (api=로 대상 지정, 기본 전부)"),
@@ -104,6 +105,8 @@ namespace KFTCTaxCAP.RtmsMock
             Tuple.Create("stall-download", Download, false, "③ 응답 헤더 + 본문 절반 보낸 뒤 delay초(기본 40) 멈춤, 그다음 나머지 전송"),
             Tuple.Create("reset", AllApis, true, "요청을 끝까지 읽은 뒤 응답 없이 RST로 끊기 (api=로 대상 지정, 기본 전부)"),
             Tuple.Create("confirm-fail-then-ok", Confirm, false, "④ 처음 n번(기본 2) RST, 그다음 정상"),
+            Tuple.Create("confirm-300", Confirm, false, "④ 값과 상관없이 HTTP 200 JSON 300 잘못된 요청(\"nonce\":null 포함)"),
+            Tuple.Create("confirm-300-broken", Confirm, false, "④ 값과 상관없이 HTTP 200 Content-Type 없음 + 깨진 JSON 300(따옴표 빠짐, PRD §10 S12 모양)"),
         };
 
         public static IEnumerable<string> Names => Table.Select(t => t.Item1);

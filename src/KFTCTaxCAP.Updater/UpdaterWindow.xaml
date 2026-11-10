@@ -1,7 +1,8 @@
 <!--
   업데이트 로딩창 exe의 창(7차 Phase 49 P49-3, 실행계획서 계약 C13·C14, PRD §4.3·§5.6 "로딩창 모양" A안).
   앱 로딩창 src/KFTCTaxCAP/Views/Update/UpdateProgressWindow.xaml과 같은 크기·위치·요소·글꼴·색·애니메이션이다 — 그 파일의 요소 트리를
-  그대로 옮기고, 로딩창 exe에서 보이지 않는 요소(확정 진행 막대 · % · 용량 · 목표 없는 부제)만 뺐다(3·4단계에서는 앱도 접혀 있어 크기가 같다).
+  그대로 옮기고, 로딩창 exe에서 보이지 않는 요소(목표 없는 부제)만 뺐다. 확정 진행 막대 · % 자리는 Phase 50 P50-13(계약 C23)에서 3단계 설치 진행
+  (파일 복사 수 · 경과 시간)에 다시 쓴다 — 앱의 용량(MB) 자리에 경과 시간 m:ss가 온다.
   값은 이 exe 안의 Themes/*.xaml(앱 키 이름 그대로 옮긴 사본)에서 온다. 앱 XAML·코드를 링크하지 않는다(외부 참조 금지).
 
   투명 창 + 그림자 여백(AlertShadowMargin) + 흰 카드(1px 테두리, 둥근 모서리), 화면 중앙, Topmost, 작업표시줄 없음, 닫기 없음.
@@ -26,6 +27,26 @@
     <Window.Resources>
         <!-- 출처: 앱 Views/Update/UpdateProgressWindow.xaml:37 UpdateInfoGlyph(앱도 창 리소스) -->
         <Geometry x:Key="UpdateInfoGlyph">M12,2.5 A9.5,9.5 0 1 1 11.99,2.5 Z M12,11 L12,16.5 M12,7.5 L12,7.51</Geometry>
+
+        <BooleanToVisibilityConverter x:Key="BoolToVisibility"/>
+
+        <!-- 출처: 앱 UpdateProgressWindow.xaml:42~57 UpdateProgressBarStyle(확정 진행률 — P50-13·계약 C23 설치 진행에 씀).
+             PART_Indicator 폭은 ProgressBar가 Value/Maximum으로 정한다. -->
+        <Style x:Key="UpdateProgressBarStyle" TargetType="ProgressBar">
+            <Setter Property="Minimum" Value="0"/>
+            <Setter Property="Maximum" Value="100"/>
+            <Setter Property="Template">
+                <Setter.Value>
+                    <ControlTemplate TargetType="ProgressBar">
+                        <Grid>
+                            <Border x:Name="PART_Track" Background="Transparent"/>
+                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{StaticResource Blue500Brush}"
+                                    CornerRadius="{StaticResource UpdateBarCornerRadius}"/>
+                        </Grid>
+                    </ControlTemplate>
+                </Setter.Value>
+            </Setter>
+        </Style>
 
         <!-- 출처: 앱 UpdateProgressWindow.xaml:59~63 UpdateProgressTextStyle -->
         <Style x:Key="UpdateProgressTextStyle" TargetType="TextBlock">
@@ -147,21 +168,34 @@
                     </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
-                <!-- 진행 막대(로딩창 exe 구간은 진행률을 모르므로 흐르는 막대만 — 앱 3·4단계와 같음) -->
+                <!-- 진행 막대(앱 UpdateProgressWindow.xaml 진행 막대와 같은 트리). 3단계는 설치 로그로 확정 막대(파일 복사 수 — P50-13·계약 C23),
+                     로그를 못 읽거나 예상 수를 모를 때·4단계는 흐르는 막대 -->
                 <Grid x:Name="BarTrack" Height="{StaticResource UpdateBarHeight}" ClipToBounds="True">
                     <Border Background="{StaticResource UpdateProgressTrackBrush}" CornerRadius="{StaticResource UpdateBarCornerRadius}"/>
+                    <ProgressBar Style="{StaticResource UpdateProgressBarStyle}" Value="{Binding Percent, Mode=OneWay}"
+                                 Visibility="{Binding IsDeterminate, Converter={StaticResource BoolToVisibility}}"/>
                     <Border x:Name="FlowFill" HorizontalAlignment="Left" Background="{StaticResource Blue500Brush}"
-                            CornerRadius="{StaticResource UpdateBarCornerRadius}">
+                            CornerRadius="{StaticResource UpdateBarCornerRadius}"
+                            Visibility="{Binding IsIndeterminate, Converter={StaticResource BoolToVisibility}}">
                         <Border.RenderTransform>
                             <TranslateTransform x:Name="FlowShift"/>
                         </Border.RenderTransform>
                     </Border>
                 </Grid>
 
-                <!-- 막대 설명(%·용량은 3·4단계에서 앱도 접혀 있음) -->
+                <!-- 막대 설명 · % · 경과 시간(앱의 "설명 · % · MB" 자리 — MB 자리에 경과 시간 m:ss) -->
                 <DockPanel Margin="{StaticResource UpdateBarInfoMargin}" LastChildFill="False">
                     <TextBlock DockPanel.Dock="Left" Text="{Binding Caption}" Style="{StaticResource UpdateProgressTextStyle}"
                                FontSize="{StaticResource UpdateBarInfoFontSize}"/>
+                    <StackPanel DockPanel.Dock="Right" Orientation="Horizontal">
+                        <TextBlock Text="{Binding PercentText}" Style="{StaticResource UpdateProgressTextStyle}" FontWeight="Bold"
+                                   FontSize="{StaticResource UpdateBarInfoFontSize}" Foreground="{StaticResource CardTitleTextBrush}"
+                                   Visibility="{Binding HasPercent, Converter={StaticResource BoolToVisibility}}"/>
+                        <TextBlock Text=" · " Style="{StaticResource UpdateProgressTextStyle}" FontSize="{StaticResource UpdateBarInfoFontSize}"
+                                   Visibility="{Binding HasSeparator, Converter={StaticResource BoolToVisibility}}"/>
+                        <TextBlock Text="{Binding ElapsedText}" Style="{StaticResource UpdateProgressTextStyle}" FontSize="{StaticResource UpdateBarInfoFontSize}"
+                                   Visibility="{Binding HasElapsed, Converter={StaticResource BoolToVisibility}}"/>
+                    </StackPanel>
                 </DockPanel>
 
                 <!-- 아래 안내 -->

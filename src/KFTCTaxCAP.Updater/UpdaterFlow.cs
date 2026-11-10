@@ -16,7 +16,8 @@ namespace KFTCTaxCAP.Updater;
 /// <see cref="Program"/>·<see cref="UpdaterWindow"/>가 맡고, 준비됨을 보낸 뒤 이 클래스를 백그라운드 스레드에서 돌린다.
 /// <list type="number">
 /// <item>2. 앱 PID 종료 대기 최대 30초 — 넘으면 WARN 후 진행(설치 파일의 <c>taskkill</c>이 정리).</item>
-/// <item>3. 설치 파일 무인 실행, 종료 대기 최대 5분 — 실행 실패 <c>START_FAILED</c>, 초과 <c>TIMEOUT</c>(설치 파일은 죽이지 않음).</item>
+/// <item>3. 설치 파일 무인 실행, 종료 대기 최대 5분 — 실행 실패 <c>START_FAILED</c>, 초과 <c>TIMEOUT</c>(설치 파일은 죽이지 않음).
+/// 기다리는 동안 설치 로그를 250ms마다 읽어 진행을 창에 알린다(P50-13·계약 C23, <see cref="InstallLogTracker"/>).</item>
 /// <item>4. <c>INSTALL_RESULT</c> 기록(계약 C1).</item>
 /// <item>5. 성공·실패와 관계없이 앱 재실행(작업 폴더 = 앱 폴더) — <c>finally</c>에서 반드시 시도. 실행 직전에 창을 4단계 "다시 시작"으로 넘기고,
 /// 새 앱 준비됨 이벤트를 만들어 이름을 환경 변수로 넘긴다. 실행 직후 <c>AllowSetForegroundWindow</c>(Phase 49 계약 C13).</item>
@@ -89,13 +90,16 @@ internal sealed class UpdaterFlow
 
     private readonly UpdaterArguments _args;
     private readonly Action? _onRestartStage;
+    private readonly Action<InstallProgressSnapshot>? _onInstallProgress;
 
     /// <param name="args">검사한 인자.</param>
     /// <param name="onRestartStage">앱을 다시 실행하기 직전에 부른다(창을 4단계 "다시 시작"으로 — 계약 C13). 이 흐름의 스레드(백그라운드)에서 부르므로 UI로 넘기는 것은 호출자 몫.</param>
-    public UpdaterFlow(UpdaterArguments args, Action? onRestartStage = null)
+    /// <param name="onInstallProgress">설치 파일이 도는 동안 약 250ms마다 부른다(계약 C23). 역시 백그라운드 스레드 — UI로 넘기는 것은 호출자 몫. 예외는 삼킨다.</param>
+    public UpdaterFlow(UpdaterArguments args, Action? onRestartStage = null, Action<InstallProgressSnapshot>? onInstallProgress = null)
     {
         _args = args;
         _onRestartStage = onRestartStage;
+        _onInstallProgress = onInstallProgress;
     }
 
     public void Run()
@@ -273,9 +277,15 @@ internal sealed class UpdaterFlow
             WorkingDirectory = Path.GetDirectoryName(_args.SetupPath) ?? "",
         };
 
+        // 계약 C23 — 진행률 기준 = 설치 전 앱 폴더 파일 수(unins???.dat 제외, 0이면 진행률 없이 문구만).
+        string appDir = Path.GetDirectoryName(Path.GetFullPath(_args.AppPath)) ?? "";
+        int expectedFiles = InstallLogTracker.CountExpectedFiles(appDir);
+        UpdaterLog.Info($"설치 진행률 기준 — 앱 폴더 파일 {expectedFiles}개({appDir}, unins*.dat 제외){(expectedFiles == 0 ? " — 진행률 없이 문구만 보입니다" : "")}");
+
         UpdaterLog.Info($"설치 파일 실행 — \"{_args.SetupPath}\" {arguments}");
 
         Process? setup;
+        var sw = Stopwatch.StartNew();
         try
         {
             setup = Process.Start(psi);
@@ -293,8 +303,23 @@ internal sealed class UpdaterFlow
 
         using (setup)
         {
-            var sw = Stopwatch.StartNew();
-            if (!setup.WaitForExit((int)SetupTimeout.TotalMilliseconds))
+            // 계약 C23 — 기다리는 동안 설치 로그를 읽어 진행을 화면에 알린다. 로그 읽기·화면 알림 실패는 설치를 막지 않는다.
+            var tracker = new InstallLogTracker(installLogPath);
+            bool exited;
+            try
+            {
+                exited = InstallProgressPump.WaitForExit(setup, sw, SetupTimeout, tracker, expectedFiles, _onInstallProgress);
+            }
+            catch (Exception ex)
+            {
+                // 진행 표시 쪽 예외(예상 밖) — 진행 표시 없이 원래처럼 남은 시간만큼 기다린다.
+                UpdaterLog.Warn($"설치 진행 표시 예외 — {ex.GetType().Name}: {ex.Message}. 진행 표시 없이 기다립니다");
+                int left = (int)Math.Max(0, (SetupTimeout - sw.Elapsed).TotalMilliseconds);
+                exited = setup.WaitForExit(left);
+            }
+            UpdaterLog.Info(tracker.Summarize(expectedFiles, sw.Elapsed));
+
+            if (!exited)
             {
                 // 설치 파일은 죽이지 않는다(PRD §4.3 — 기다림만 멈춘다). 판정은 새 앱의 버전 비교로.
                 UpdaterLog.Error($"설치 파일이 {Describe(SetupTimeout)} 안에 끝나지 않았습니다(PID {setup.Id}) — 기다림을 멈추고 앱을 다시 실행합니다");

@@ -9,6 +9,7 @@ using System.Net;
 using System.Net.Http;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 using System.Threading.Tasks;
 using System.Web.Script.Serialization;
@@ -38,6 +39,10 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 ///   NonPublic Static <c>RunAll</c>).</item>
 /// </list>
 /// 시나리오 9(지연 20초 → 15초 시간 초과)·10(③ 멈춤 → 무진행 30초)이 있어 전체는 1분 남짓 걸린다.
+///
+/// <para><b>Phase 50 P50-3 추가(#14~#19)</b>: 실서버 실측에 맞춘 가짜 서버 계약 C15~C18(④ 정상 <c>nonce</c>·등록 쌍 검사·<c>confirm-300</c>·
+/// <c>confirm-300-broken</c>·<c>download-accept-strict</c>), 판별기 2-1(C19), ③④ 본문 없는 POST 요청 원문, 원본 덤프(C20). 응답 원문 대조는
+/// RtmsClient를 거치지 않는 직접 요청으로 하고, 기대 문자열은 계약 표에서 그대로 가져온다.</para>
 ///
 /// <para><b>검증 범위</b>: 이 하네스는 <see cref="RtmsClient"/> API 하나하나를 부르므로 "클라이언트가 같은 요청을 다시 보내지
 /// 않음"(서버 요청 개수)까지만 확인한다. 업무 흐름 수준의 "<c>000</c>이 아니면 다음 단계로 가지 않음"(예: ① 거절 뒤 ②를 부르지
@@ -134,6 +139,14 @@ internal static class RtmsMockTestScenarios
         Run("#11 reset", Scenario11Reset);
         Run("#12 연결 거부", Scenario12Refused);
 
+        // Phase 50 P50-3 — 실서버 실측(S13·S14·S11)에 맞춘 가짜 서버 동작(계약 C15~C18)·판별기 2-1(C19)·원본 덤프(C20).
+        Run("#14 ④ 정상·등록 쌍 검사", () => Scenario14ConfirmChecks(tokenErrorCode));
+        Run("#15 confirm-300", Scenario15Confirm300);
+        Run("#16 confirm-300-broken", () => Scenario16Confirm300Broken(tokenErrorCode));
+        Run("#17 download-accept-strict", Scenario17AcceptStrict);
+        Run("#18 ③④ 요청 원문", Scenario18BodylessPost);
+        Run("#19 원본 덤프", () => Scenario19Dump(mockFileSha256));
+
         // 다음 사람이 가짜 서버를 바로 쓸 수 있게 정상 상태로 돌려 둔다.
         TryControl("/__mock/reset");
 
@@ -141,7 +154,7 @@ internal static class RtmsMockTestScenarios
 
         bool allPassed = _failed == 0;
         FileLogger.Info(
-            $"{Prefix} [Phase46 P46-4] 완료 — " +
+            $"{Prefix} [Phase46 P46-4 + Phase50 P50-3] 완료 — " +
             string.Join(", ", results.Select(r => $"{r.name.Split(' ')[0]}={(r.ok ? "통과" : "실패")}({r.ms}ms)")) +
             $" | 시나리오 {results.Count}개(통과 {results.Count(r => r.ok)}, 실패 {results.Count(r => !r.ok)}), " +
             $"검사 {_passed + _failed}건(통과 {_passed}, 실패 {_failed}), 종합={(allPassed ? "통과" : "실패")}");
@@ -218,7 +231,8 @@ internal static class RtmsMockTestScenarios
         for (int i = 0; i < 4; i++)
         {
             RecordedRequest r = requests[i];
-            Expect(n, $"{apiNames[i]} Accept", r.Header("Accept") == "application/json", "application/json", r.Header("Accept") ?? "없음", "§3.1");
+            string wantAccept = i == 2 ? "multipart/form-data, application/json" : "application/json";   // ③만 다름(§10 S11 실측 2026-11-09)
+            Expect(n, $"{apiNames[i]} Accept", r.Header("Accept") == wantAccept, wantAccept, r.Header("Accept") ?? "없음", "§3.1·§10 S11");
             Expect(n, $"{apiNames[i]} User-Agent", r.Header("User-Agent") == "TMSTRANSFER", "TMSTRANSFER", r.Header("User-Agent") ?? "없음", "§3.1");
             if (i > 0)
             {
@@ -265,8 +279,8 @@ internal static class RtmsMockTestScenarios
             $"12345678902(11자, '{TestKioskId}'의 앞 10자리 + 12번째 자리)", $"{pos ?? "null"}({pos?.Length ?? 0}자)", "§3.5");
         Expect(n, "④ 고정값·버전",
             QueryValue(q4, "model_code") == "P92" && QueryValue(q4, "prog_type_code") == "1100" && QueryValue(q4, "prog_ver_code") == "0104"
-            && QueryValue(q4, "reg_no") == "1048145690" && QueryValue(q4, "term_no") == "KO97111399",
-            "P92·1100·0104·1048145690·KO97111399", r4.Query, "§3.5");
+            && QueryValue(q4, "reg_no") == "2208201439" && QueryValue(q4, "term_no") == "010000160000GIRO",
+            "P92·1100·0104·2208201439·010000160000GIRO(실제 쌍 — §10 S6)", r4.Query, "§3.5·§10 S6");
     }
 
     /// <summary>#2 token-900 — ① Rejected 900 + 클라이언트가 ①을 다시 보내지 않음(서버 요청 1건). PRD §3.2 응답코드, §3.1.1.
@@ -543,6 +557,427 @@ internal static class RtmsMockTestScenarios
     }
 
     // ------------------------------------------------------------------
+    // Phase 50 P50-3 — 계약 C15~C20 (기대값 = PRD §3.1.1 2-1·§3.4·§3.5·§8·§10 S11~S14 + 계약 표의 문자열 그대로)
+    // ------------------------------------------------------------------
+
+    private const string ConfirmPath = "/tmstransfer/program/download/confirm";
+    private const string DownloadPath = "/tmstransfer/program/download";
+
+    /// <summary>계약 C15 — ④ 정상 응답 본문 바이트 그대로(S13 실측 순서, <c>"nonce":null</c> 포함).</summary>
+    private const string C15Body = "{\"respCode\":\"000\",\"respMessage\":\"정상 완료\",\"nonce\":null}";
+
+    /// <summary>계약 C16' — ④ 검사(길이·미등록 쌍) <c>323</c> 정상 JSON(tbiz 실측 2026-11-09).</summary>
+    private const string C16Body = "{\"respCode\":\"323\",\"respMessage\":\"터미널 정보 없음\",\"nonce\":null}";
+
+    /// <summary>계약 C17 <c>confirm-300</c> — ④ <c>300</c> 정상 JSON.</summary>
+    private const string C17Body = "{\"respCode\":\"300\",\"respMessage\":\"잘못된 요청\",\"nonce\":null}";
+
+    private const string Reject323Message = "터미널 정보 없음";
+
+    /// <summary>계약 C17 <c>confirm-300-broken</c> — S12 실측 모양(<c>"300</c> 뒤 따옴표 빠짐, Content-Type 없음).</summary>
+    private const string C17BrokenBody = "{\"respCode\": \"300,\"respMessage\": \"잘못된 요청\",\"nonce\":null}";
+
+    private const string Reject300Message = "잘못된 요청";
+
+    /// <summary>PRD §3.5·§10 S6 — 서버 등록 쌍(실제 값, 2026-11-10 tbiz 000). 예전 테스트 쌍은 이제 미등록(D9).</summary>
+    private const string RegisteredRegNo = "2208201439";
+    private const string RegisteredTermNo = "010000160000GIRO";
+    private const string OldTestRegNo = "1048145690";
+    private const string OldTestTermNo = "KO97111399";
+
+    /// <summary>PRD §3.5 — <see cref="TestKioskId"/> "123456789012"의 앞 10자리 + 12번째 자리.</summary>
+    private const string ExpectedTermUniqueNo = "12345678902";
+
+    /// <summary>PRD §3.5 표 순서 그대로 만든 ④ 경로(하네스 자체 조립 — 앱의 조립 함수를 쓰지 않는다).</summary>
+    private static string ConfirmPathAndQuery(string termUniqueNo, string verCode, string regNo, string termNo) =>
+        ConfirmPath + "?term_unique_no=" + Uri.EscapeDataString(termUniqueNo) + "&model_code=P92&prog_type_code=1100&prog_ver_code="
+        + Uri.EscapeDataString(verCode) + "&reg_no=" + Uri.EscapeDataString(regNo) + "&term_no=" + Uri.EscapeDataString(termNo);
+
+    /// <summary>
+    /// #14 — ④ 정상(C15)과 서버 검증 흉내(C16). 정상은 <see cref="UpdateIdentity.CreateConfirmRequest"/>(운영 값), 17자리 <c>term_no</c>·미등록 쌍(예전 테스트 쌍 포함)은
+    /// 하네스가 <see cref="ConfirmRequest"/>를 직접 만들어 운영 <see cref="RtmsClient.ConfirmAsync"/>로 보낸다. 응답 원문은 RtmsClient를 거치지 않는 직접 요청으로 대조.
+    /// </summary>
+    private static void Scenario14ConfirmChecks(string tokenErrorCode)
+    {
+        const string n = "#14 ④ 정상·등록 쌍 검사";
+        Prepare("normal");
+        var client = new RtmsClient(_baseUrl);
+        string? tk = IssueOrFail(n, client);
+        if (tk is null)
+            return;
+
+        RtmsOutcome ok = client.ConfirmAsync(tk, UpdateIdentity.CreateConfirmRequest(TestKioskId, "0104")!).GetAwaiter().GetResult();
+        Expect(n, "정상 ④ 결과", ok.IsSuccess && ok.RespCode == "000" && ok.RespMessage == "정상 완료" && ok.Detail is null,
+            "Success 000 '정상 완료'(설계서에 없는 \"nonce\":null은 영향 없음)", Describe(ok), "§3.5·§10 S13·C15");
+        Expect(n, "정상 ④ Content-Type", IsJsonUtf8(ok.ContentType), "application/json;charset=UTF-8", ok.ContentType ?? "null", "C15");
+
+        RawReply raw = RawPost(ConfirmPathAndQuery(ExpectedTermUniqueNo, "0104", RegisteredRegNo, RegisteredTermNo), tk, "application/json");
+        Expect(n, "정상 ④ 응답 원문(직접 요청)", raw.Status == 200 && IsJsonUtf8(raw.ContentType) && raw.Text == C15Body,
+            $"HTTP 200, application/json;charset=UTF-8, 본문 {C15Body}", raw.Describe(), "C15(S13 키 순서 그대로)");
+
+        foreach ((string label, ConfirmRequest req, string reason) in new[]
+                 {
+                     ("17자리 term_no", new ConfirmRequest(ExpectedTermUniqueNo, "0104", RegisteredRegNo, RegisteredTermNo + "1"), "길이"),
+                     ("예전 테스트 쌍(1048145690/KO97111399)", new ConfirmRequest(ExpectedTermUniqueNo, "0104", OldTestRegNo, OldTestTermNo), "미등록"),
+                     ("미등록 reg_no(9자리 오타 220821439)", new ConfirmRequest(ExpectedTermUniqueNo, "0104", "220821439", RegisteredTermNo), "미등록"),
+                     ("미등록 term_no(16자리, 끝자리 다름)", new ConfirmRequest(ExpectedTermUniqueNo, "0104", RegisteredRegNo, "010000160000GIRP"), "미등록"),
+                 })
+        {
+            RtmsOutcome o = client.ConfirmAsync(tk, req).GetAwaiter().GetResult();
+            Expect(n, $"{label} 결과", o.Kind == RtmsOutcomeKind.Rejected && o.RespCode == "323" && o.RespMessage == Reject323Message
+                                       && o.ServerAnswered && o.Detail is null,
+                "Rejected 323 '터미널 정보 없음', ServerAnswered, 상세 없음(정상 JSON — 2-1 경로 아님)", Describe(o), "§3.5 서버 검증·§10 S14·C16'");
+
+            RecordedRequest? rec = GetRequests().LastOrDefault(r => r.Path == ConfirmPath);
+            Dictionary<string, string> q = rec is null ? new Dictionary<string, string>() : ParseQuery(rec.Query);
+            Expect(n, $"{label} 보낸 reg_no·term_no", QueryValue(q, "reg_no") == req.RegNo && QueryValue(q, "term_no") == req.TermNo,
+                $"reg_no={req.RegNo}, term_no={req.TermNo}", rec?.Query ?? "기록 없음", "§3.5(만든 ConfirmRequest 값 그대로 쿼리로)");
+            Expect(n, $"{label} 요청 기록 결과 칸의 이유", rec is not null && rec.Outcome.IndexOf(reason, StringComparison.Ordinal) >= 0,
+                $"'{reason}' 포함", rec?.Outcome ?? "기록 없음", "C16(요청 기록 결과 칸에 이유 — 길이/미등록)");
+        }
+
+        RawReply bad = RawPost(ConfirmPathAndQuery(ExpectedTermUniqueNo, "0104", RegisteredRegNo, RegisteredTermNo + "1"), tk, "application/json");
+        Expect(n, "17자리 term_no 응답 원문(직접 요청)", bad.Status == 200 && IsJson(bad.ContentType) && bad.Text == C16Body,
+            $"HTTP 200, application/json, 본문 {C16Body}", bad.Describe(), "C16");
+
+        // 검사 순서 — 토큰 검사가 등록 쌍 검사보다 먼저(C16 "토큰 → 필드 누락 → term_no 길이·등록 쌍").
+        RawReply badToken = RawPost(ConfirmPathAndQuery(ExpectedTermUniqueNo, "0104", RegisteredRegNo, RegisteredTermNo + "1"), "invalid.test.token", "application/json");
+        Expect(n, "토큰 오류 + 17자리 term_no → 토큰 오류가 먼저", JsonRespCode(badToken.Text) == tokenErrorCode,
+            $"respCode {tokenErrorCode}(토큰 오류 JSON, 323 아님)", badToken.Describe(), "C16(검사 순서)·§3.1.1 표");
+    }
+
+    /// <summary>#15 — 시나리오 <c>confirm-300</c>: 값과 상관없이 ④ 300 정상 JSON → Rejected 300(C17).</summary>
+    private static void Scenario15Confirm300()
+    {
+        const string n = "#15 confirm-300";
+        Prepare("confirm-300");
+        var client = new RtmsClient(_baseUrl);
+        string? tk = IssueOrFail(n, client);   // 대상 ④ 고정 — ①은 정상
+        if (tk is null)
+            return;
+        RtmsOutcome o = client.ConfirmAsync(tk, UpdateIdentity.CreateConfirmRequest(TestKioskId, "0104")!).GetAwaiter().GetResult();
+        Expect(n, "④ 결과(등록 쌍인데도)", o.Kind == RtmsOutcomeKind.Rejected && o.RespCode == "300" && o.RespMessage == Reject300Message
+                                     && o.ServerAnswered && o.Detail is null && IsJson(o.ContentType),
+            "Rejected 300 '잘못된 요청'(정상 JSON, 상세 없음)", Describe(o), "C17·§3.1.1-2");
+        ExpectRequestCount(n, 2, "§3.1.1", expectedText: "2건(① + ④, 클라이언트 재시도 없음)");
+
+        RawReply raw = RawPost(ConfirmPathAndQuery(ExpectedTermUniqueNo, "0104", RegisteredRegNo, RegisteredTermNo), tk, "application/json");
+        Expect(n, "④ 응답 원문(직접 요청)", raw.Status == 200 && IsJson(raw.ContentType) && raw.Text == C17Body,
+            $"HTTP 200, application/json, 본문 {C17Body}", raw.Describe(), "C17(정상 JSON 300)");
+    }
+
+    /// <summary>
+    /// #16 — 시나리오 <c>confirm-300-broken</c>(S12 실측 모양): 판별기 2-1로 Rejected 300 — 형식 오류(Malformed)가 아니어야 ④ 재전송이 멈춘다
+    /// (PRD §3.1.1 2-1·§4.2, C17·C19).
+    /// </summary>
+    private static void Scenario16Confirm300Broken(string tokenErrorCode)
+    {
+        const string n = "#16 confirm-300-broken";
+        Prepare("confirm-300-broken");
+        var client = new RtmsClient(_baseUrl);
+        string? tk = IssueOrFail(n, client);   // 대상 ④ 고정 — ①은 정상
+        if (tk is null)
+            return;
+        RtmsOutcome o = client.ConfirmAsync(tk, UpdateIdentity.CreateConfirmRequest(TestKioskId, "0104")!).GetAwaiter().GetResult();
+        Expect(n, "④ 결과", o.Kind == RtmsOutcomeKind.Rejected && o.RespCode == "300" && o.ServerAnswered,
+            "Rejected 300, ServerAnswered=true(응답 받음 → 재전송 멈춤)", Describe(o), "§3.1.1 2-1·§4.2·C19");
+        Expect(n, "형식 오류 아님", o.Kind != RtmsOutcomeKind.Malformed, "Malformed 아님", o.Kind.ToString(), "§3.1.1 2-1(S12 깨진 거절을 '응답 없음'으로 보지 않음)");
+        Expect(n, "상세 = 깨진 JSON 표시",
+            o.Detail is not null && o.Detail.StartsWith(RtmsResponseClassifier.BrokenJsonDetailPrefix, StringComparison.Ordinal),
+            $"'{RtmsResponseClassifier.BrokenJsonDetailPrefix}'로 시작", o.Detail ?? "null", "§3.1.1 2-1(로그에 '깨진 JSON에서 respCode 읽음')·C19");
+        Expect(n, "respMessage 읽힘", o.RespMessage == Reject300Message, Reject300Message, o.RespMessage ?? "null",
+            "§3.1.1 2-1(respMessage는 같은 방식으로 읽히면 담음)");
+        Expect(n, "Content-Type 없음", string.IsNullOrEmpty(o.ContentType), "없음", o.ContentType ?? "없음", "C17·§10 S12");
+        Expect(n, "본문 앞부분", o.BodyPreview is not null && o.BodyPreview.StartsWith("{\"respCode\": \"300,", StringComparison.Ordinal),
+            "{\"respCode\": \"300, …(가린 본문 앞부분)", o.BodyPreview ?? "null", "§3.1.1 2-1(본문 앞부분을 남김)·C19");
+        ExpectRequestCount(n, 2, "§3.1.1", expectedText: "2건(① + ④, 클라이언트 재시도 없음)");
+
+        RawReply raw = RawPost(ConfirmPathAndQuery(ExpectedTermUniqueNo, "0104", RegisteredRegNo, RegisteredTermNo), tk, "application/json");
+        Expect(n, "④ 응답 원문(직접 요청)", raw.Status == 200 && raw.ContentType is null && raw.Text == C17BrokenBody,
+            $"HTTP 200, Content-Type 헤더 없음, 본문 {C17BrokenBody}", raw.Describe(), "C17");
+
+        // C17 "토큰·필드 누락 검사를 통과한 뒤(업무 단계)" — 토큰 오류·필드 누락은 시나리오보다 먼저.
+        RawReply badToken = RawPost(ConfirmPathAndQuery(ExpectedTermUniqueNo, "0104", RegisteredRegNo, RegisteredTermNo), "invalid.test.token", "application/json");
+        Expect(n, "토큰 오류가 먼저", JsonRespCode(badToken.Text) == tokenErrorCode && badToken.ContentType is not null,
+            $"토큰 오류 JSON respCode {tokenErrorCode}(깨진 300 아님)", badToken.Describe(), "C17(토큰 검사 통과 뒤)");
+        RawReply missing = RawPost(ConfirmPath + "?term_unique_no=" + ExpectedTermUniqueNo + "&model_code=P92&prog_type_code=1100&prog_ver_code=0104&reg_no=" + RegisteredRegNo,
+            tk, "application/json");
+        Expect(n, "필드 누락(term_no 없음)이 먼저", missing.Text.Contains(TextErrorPhrase) && missing.Text.IndexOf("respCode", StringComparison.Ordinal) < 0,
+            $"text 내부 오류('{TextErrorPhrase}…', respCode 없음)", missing.Describe(), "C16·C17(필드 누락 검사 통과 뒤)·§3.1.1 표(파라미터 오류)");
+    }
+
+    /// <summary>
+    /// #17 — 시나리오 <c>download-accept-strict</c>(C18' — tbiz 실측 2026-11-09 모양): Accept에 multipart가 없으면 HTTP 200 <c>text/plain</c> 내부 오류
+    /// (respCode 없음). 앱의 ③ <c>Accept: multipart/form-data, application/json</c>(C21)은 통과해 정상 다운로드. 조건 경계는 직접 요청으로 대조.
+    /// </summary>
+    private static void Scenario17AcceptStrict()
+    {
+        const string n = "#17 download-accept-strict";
+        Prepare("download-accept-strict");
+        var client = new RtmsClient(_baseUrl);
+        string? tk = IssueOrFail(n, client);   // 대상 ③ 고정 — ①은 정상
+        if (tk is null)
+            return;
+        RtmsResult<DownloadParts> d = client.DownloadAsync(tk, "0104", null).GetAwaiter().GetResult();
+        RtmsOutcome o = d.Outcome;
+        Expect(n, "③ 결과(앱 Accept 통과)", o.IsSuccess && o.RespCode == "000" && d.Value is not null,
+            "Success 000 + 파일", Describe(o), "§3.1·§10 S11·C18'·C21");
+        ExpectRequestCount(n, 2, "§3.1.1", expectedText: "2건(① + ③ 1번)");
+        RecordedRequest? r3 = GetRequests().FirstOrDefault(r => r.Path == DownloadPath);
+        Expect(n, "③ 앱 Accept", r3?.Header("Accept") == "multipart/form-data, application/json", "multipart/form-data, application/json(C21)",
+            r3?.Header("Accept") ?? "없음", "§3.1·§10 S11");
+
+        string path = DownloadPath + "?model_code=P92&prog_type_code=1100&prog_ver_code=0104";
+        foreach ((string? accept, bool pass) in new (string?, bool)[]
+                 {
+                     ("application/json", false),
+                     ("text/plain", false),
+                     ("multipart/form-data", true),
+                     ("multipart/form-data, application/json", true),
+                     ("MULTIPART/FORM-DATA; charset=UTF-8", true),
+                     ("application/json, multipart/*;q=0.8", true),
+                     ("*/*", true),
+                     (null, true),
+                 })
+        {
+            RawReply raw = RawPost(path, tk, accept);
+            string label = accept is null ? "Accept 헤더 없음" : $"Accept '{accept}'";
+            if (pass)
+            {
+                Expect(n, $"{label} → 통과", raw.Status == 200 && (raw.ContentType ?? "").StartsWith("multipart/", StringComparison.OrdinalIgnoreCase),
+                    "HTTP 200 multipart(평소대로)", raw.Describe(), accept is null ? "C18(헤더 없음 = */* — RFC 9110)" : "C18(대소문자 무시·쉼표 구분·파라미터 무시)");
+            }
+            else
+            {
+                Expect(n, $"{label} → text 내부 오류", IsStrictReject(raw),
+                    $"HTTP 200 text/plain + '{TextErrorPhrase}…'(respCode 없음, §10 S11 실측)", raw.Describe(), "C18'");
+            }
+        }
+
+        RawReply badToken = RawPost(path, "invalid.test.token", "application/json");
+        Expect(n, "토큰 오류보다 Accept 검사가 먼저", IsStrictReject(badToken), "text 내부 오류(토큰 오류 JSON 아님)", badToken.Describe(), "C18'");
+
+        // 앱 판별: 이 응답 모양은 형식 오류(Malformed) — "서버 응답을 해석할 수 없습니다"(통신 PC 앱 A단계 실측과 같은 경로).
+        byte[] strictBody = Encoding.UTF8.GetBytes("요청하신 작업을 진행하는 중 내부 오류가 발생했습니다.");
+        RtmsOutcome strictOutcome = RtmsResponseClassifier.Classify(200, "text/plain;charset=UTF-8", strictBody, strictBody.Length);
+        Expect(n, "이 응답의 앱 판별", strictOutcome.Kind == RtmsOutcomeKind.Malformed && !strictOutcome.ServerAnswered,
+            "Malformed(respCode 없음)", Describe(strictOutcome), "§3.1.1-3");
+    }
+
+    private static bool IsStrictReject(RawReply raw) =>
+        raw.Status == 200 && (raw.ContentType ?? "").StartsWith("text/plain", StringComparison.OrdinalIgnoreCase)
+        && raw.Text.Contains(TextErrorPhrase) && raw.Text.IndexOf("respCode", StringComparison.Ordinal) < 0;
+
+    /// <summary>#18 — ③④ 요청 원문: 쿼리 이름·순서·값(원문 문자열 그대로), 본문 0바이트, Content-Length(있으면 0) — 본문 없는 POST(PRD §3.4·§3.5).</summary>
+    private static void Scenario18BodylessPost()
+    {
+        const string n = "#18 ③④ 요청 원문";
+        Prepare("normal");
+        var client = new RtmsClient(_baseUrl);
+        string? tk = IssueOrFail(n, client);
+        if (tk is null)
+            return;
+        RtmsResult<DownloadParts> d = client.DownloadAsync(tk, "0104", null).GetAwaiter().GetResult();
+        RtmsOutcome c = client.ConfirmAsync(tk, UpdateIdentity.CreateConfirmRequest(TestKioskId, "0104")!).GetAwaiter().GetResult();
+        Expect(n, "③④ 결과", d.Outcome.IsSuccess && c.IsSuccess, "둘 다 Success", $"{Describe(d.Outcome)} / {Describe(c)}", "§3.4·§3.5");
+
+        List<RecordedRequest> reqs = GetRequests();
+        foreach ((string api, string path, string expectedQuery, string prd) in new[]
+                 {
+                     ("③", DownloadPath, "model_code=P92&prog_type_code=1100&prog_ver_code=0104", "§3.4(쿼리 문자열, 나열 순서)·§10 S13"),
+                     ("④", ConfirmPath, $"term_unique_no={ExpectedTermUniqueNo}&model_code=P92&prog_type_code=1100&prog_ver_code=0104&reg_no={RegisteredRegNo}&term_no={RegisteredTermNo}",
+                         "§3.5(표 순서)·§10 S13 실측 요청 모양"),
+                 })
+        {
+            RecordedRequest? r = reqs.FirstOrDefault(x => x.Path == path);
+            if (r is null)
+            {
+                Fail(n, $"{api} 요청 기록", "기록 없음", prd);
+                continue;
+            }
+            string q = r.Query.StartsWith("?", StringComparison.Ordinal) ? r.Query.Substring(1) : r.Query;
+            Expect(n, $"{api} 쿼리 원문(순서·값)", q == expectedQuery, expectedQuery, q, prd);
+            Expect(n, $"{api} 본문 0바이트", r.BodyLength == 0 && r.Body.Length == 0, "bodyLength=0, body 없음",
+                $"bodyLength={r.BodyLength}, body {r.Body.Length}자", "§3.4·§3.5(본문 없음)·§3.1");
+            string? cl = r.Header("Content-Length");
+            Expect(n, $"{api} Content-Length", cl is null || cl == "0", "헤더 없음 또는 0", cl is null ? "헤더 없음" : $"'{cl}'", "§3.4·§3.5(본문 없는 POST)");
+            string? te = r.Header("Transfer-Encoding");
+            Expect(n, $"{api} Transfer-Encoding 없음", te is null, "없음(chunked 아님)", te ?? "없음", "§3.4·§3.5(본문 없는 POST)");
+            FileLogger.Info($"{Prefix} [{n}] {api} 실제 요청 헤더(기록용) — " +
+                            string.Join(", ", r.Headers.Select(h => $"{h.Key}: {(string.Equals(h.Key, "Authorization", StringComparison.OrdinalIgnoreCase) ? MaskAuth(h.Value) : h.Value)}")));
+        }
+    }
+
+    /// <summary>
+    /// #19 — 원본 덤프(PRD §8, C20): 덮어쓰기(<see cref="RtmsDump.EnabledOverride"/>·<see cref="RtmsDump.DirectoryOverride"/>)로 임시 폴더에 켜고 ①~④ 정상 +
+    /// ④ 깨진 거절을 보낸 뒤 파일·토큰 가림·③ 파트 요약을 확인한다. 끝나면 덮어쓰기를 null로 되돌리고 임시 폴더를 지운다.
+    /// </summary>
+    private static void Scenario19Dump(string mockFileSha256)
+    {
+        const string n = "#19 원본 덤프";
+        if (!RtmsDump.IsCompiledIn)
+        {
+            FileLogger.Info($"{Prefix} [{n}] 배포 빌드 — 덤프 코드가 없어 건너뜀(C20)");
+            return;
+        }
+
+        string dir = Path.Combine(Path.GetTempPath(), "KFTCTaxCAP rtms-dump-test", DateTime.Now.ToString("yyyyMMddHHmmssfff", CultureInfo.InvariantCulture));
+        try
+        {
+            RtmsDump.EnabledOverride = true;
+            RtmsDump.DirectoryOverride = dir;
+
+            Prepare("normal");
+            var client = new RtmsClient(_baseUrl);
+            string? tk = IssueOrFail(n, client);
+            if (tk is null)
+                return;
+            RtmsResult<VersionResponse> v = client.GetVersionAsync(tk, CurrentVerCode).GetAwaiter().GetResult();
+            RtmsResult<DownloadParts> d = client.DownloadAsync(tk, "0104", null).GetAwaiter().GetResult();
+            RtmsOutcome c = client.ConfirmAsync(tk, UpdateIdentity.CreateConfirmRequest(TestKioskId, "0104")!).GetAwaiter().GetResult();
+            Expect(n, "①~④ 결과(덤프가 결과를 바꾸지 않음)", v.Outcome.IsSuccess && d.Outcome.IsSuccess && c.IsSuccess,
+                "②③④ Success", $"{v.Outcome.Kind}/{d.Outcome.Kind}/{c.Kind}", "§8(덤프 실패는 통신 결과에 영향 없음)");
+
+            string[] files = WaitDumpFiles(dir, 4);
+            string today = DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture);
+            string names = string.Join(", ", files.Select(f => Path.GetFileName(Path.GetDirectoryName(f)) + "\\" + Path.GetFileName(f)));
+            bool namesOk = files.Length == 4
+                           && files.All(f => Path.GetFileName(Path.GetDirectoryName(f)) == today)
+                           && files.Select(f => Regex.Match(Path.GetFileName(f), @"^\d{6}_\d{3}_([1-4])\.txt$")).All(m => m.Success)
+                           && string.Join(",", files.Select(f => Regex.Match(Path.GetFileName(f), @"_([1-4])\.txt$").Groups[1].Value)) == "1,2,3,4";
+            Expect(n, "파일(요청 한 건 = 파일 한 개)", namesOk, $"4개, {today}\\HHmmss_fff_<1~4>.txt(①②③④ 순)", $"{files.Length}개 [{names}]", "§8·C20");
+            if (files.Length != 4)
+                return;
+
+            string[] texts = files.Select(f => File.ReadAllText(f, Encoding.UTF8)).ToArray();
+            string[] markers = { "## 요청", "## 응답", "## 응답 본문", "## 판별 결과", "## 시간", "## 예외" };
+            string missing = string.Join(" ", texts.Select((t, i) => $"{i + 1}:" + string.Join("/", markers.Where(m => !t.Contains(m)))).Where(s => !s.EndsWith(":", StringComparison.Ordinal)));
+            Expect(n, "구성(요청·응답·본문·판별·시간·예외)", missing.Length == 0, "파일마다 표식 6개", missing.Length == 0 ? "모두 있음" : "빠짐 " + missing, "§8(덤프 내용)·C20");
+
+            string all = string.Join("\n", texts);
+            int jwtLike = Regex.Matches(all, @"eyJ[A-Za-z0-9_\-]{12,}").Count;
+            Expect(n, "토큰 원문 없음", !all.Contains(tk) && jwtLike == 0, "토큰 원문 0번, eyJ 12자 이상 0번",
+                $"원문 {CountOccurrences(all, tk)}번, eyJ 12자 이상 {jwtLike}번", "§8(Authorization 앞 10자 + …, 본문 토큰 가림)·C20");
+            string maskedAuth = tk.Substring(0, 10) + "…";
+            string tokenLen = $"(토큰 {tk.Length}자)";
+            bool authOk = texts.Skip(1).All(t => t.Contains(maskedAuth) && t.Contains(tokenLen) && !t.Contains("Bearer " + tk));
+            Expect(n, "②③④ Authorization 가림", authOk, $"'{RtmsLogText.MaskToken(tk)}'·'{tokenLen}' 있음, Bearer 원문 없음",
+                authOk ? "맞음" : "다름", "§8·C20");
+
+            string t3 = texts[2];
+            bool partsOk = t3.Contains("multipart 파트") && t3.Contains("(바이트 기록 안 함)") && t3.Contains("원문: (파일 파트가 있어 기록 안 함")
+                           && t3.IndexOf(mockFileSha256, StringComparison.OrdinalIgnoreCase) >= 0 && !t3.Contains("PK\u0003\u0004");
+            Expect(n, "③ 파트 요약만(zip 바이트 없음)", partsOk,
+                "파트 요약 + 받은 파일 SHA-256 + '원문: (파일 파트가 있어 기록 안 함', zip 서명 PK\\x03\\x04 없음", partsOk ? "맞음" : Clip(t3.Replace("\r", " ").Replace("\n", " ")) ?? "", "§8(③은 파트 요약)·C20");
+
+            string t4 = texts[3];
+            bool confirmOk = t4.Contains(ConfirmPath + "?term_unique_no=" + ExpectedTermUniqueNo)
+                             && Regex.IsMatch(t4, @"종류:\s*Success") && Regex.IsMatch(t4, @"respCode:\s*000");
+            Expect(n, "④ URL(쿼리)·판별 결과", confirmOk, "URL에 쿼리 포함, 종류: Success, respCode: 000", confirmOk ? "맞음" : "다름", "§8(요청 URL 쿼리 포함·판별 결과)");
+            Expect(n, "LastWrittenPath = 마지막 파일", string.Equals(RtmsDump.LastWrittenPath, files[3], StringComparison.OrdinalIgnoreCase),
+                files[3], RtmsDump.LastWrittenPath ?? "null", "C20(하네스용 지점)");
+
+            // S14 분석용 — 깨진 거절 응답도 본문 원문과 판별 결과가 남는다.
+            Prepare("confirm-300-broken");
+            string? tk2 = IssueOrFail(n, client);
+            if (tk2 is null)
+                return;
+            RtmsOutcome broken = client.ConfirmAsync(tk2, UpdateIdentity.CreateConfirmRequest(TestKioskId, "0104")!).GetAwaiter().GetResult();
+            string[] files2 = WaitDumpFiles(dir, 6);
+            string t6 = files2.Length == 6 ? File.ReadAllText(files2[5], Encoding.UTF8) : string.Empty;
+            bool brokenOk = broken.Kind == RtmsOutcomeKind.Rejected && files2.Length == 6 && files2[5].EndsWith("_4.txt", StringComparison.Ordinal)
+                            && t6.Contains(C17BrokenBody) && Regex.IsMatch(t6, @"종류:\s*Rejected") && Regex.IsMatch(t6, @"respCode:\s*300")
+                            && Regex.IsMatch(t6, @"상세:[^\r\n]*" + Regex.Escape(RtmsResponseClassifier.BrokenJsonDetailPrefix));
+            Expect(n, "④ 깨진 거절 덤프", brokenOk, "파일 2개 추가(_1·_4), 본문 원문 그대로 + 종류: Rejected + respCode: 300 + 상세에 깨진 JSON 표시",
+                $"{Describe(broken)}, 파일 {files2.Length}개{(t6.Length == 0 ? "" : brokenOk ? ", 내용 맞음" : ", 내용 다름")}", "§8(텍스트 본문 전부)·§10 S14");
+        }
+        finally
+        {
+            RtmsDump.EnabledOverride = null;
+            RtmsDump.DirectoryOverride = null;
+            try
+            {
+                if (Directory.Exists(dir))
+                    Directory.Delete(dir, true);
+                // CP1 L-3 — 상위 임시 폴더(%TEMP%\KFTCTaxCAP rtms-dump-test)도 비어 있으면 지운다(다른 실행이 쓰는 중이면 남김).
+                string? parent = Path.GetDirectoryName(dir);
+                if (parent is not null && Directory.Exists(parent) && !Directory.EnumerateFileSystemEntries(parent).Any())
+                    Directory.Delete(parent, false);
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Warn($"{Prefix} [{n}] 임시 덤프 폴더 삭제 실패(결과에는 영향 없음): {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+        Expect(n, "덮어쓰기 원복", RtmsDump.EnabledOverride is null && RtmsDump.DirectoryOverride is null && !Directory.Exists(dir),
+            "EnabledOverride·DirectoryOverride = null, 임시 폴더 삭제", $"{RtmsDump.EnabledOverride?.ToString() ?? "null"}·{RtmsDump.DirectoryOverride ?? "null"}·폴더 {(Directory.Exists(dir) ? "남음" : "없음")}",
+            "P50-3(끝나면 원복)");
+    }
+
+    private static string[] WaitDumpFiles(string dir, int expected)
+    {
+        var sw = Stopwatch.StartNew();
+        string[] files;
+        do
+        {
+            files = Directory.Exists(dir)
+                ? Directory.GetFiles(dir, "*.txt", SearchOption.AllDirectories).OrderBy(f => f, StringComparer.Ordinal).ToArray()
+                : Array.Empty<string>();
+            if (files.Length >= expected)
+                break;
+            Thread.Sleep(100);
+        } while (sw.ElapsedMilliseconds < 3000);
+        return files;
+    }
+
+    /// <summary>RtmsClient를 거치지 않는 직접 POST — 가짜 서버 응답 원문(상태·Content-Type 유무·본문 바이트)을 계약 문자열과 대조할 때만 쓴다.</summary>
+    private static RawReply RawPost(string pathAndQuery, string? bearerToken, string? accept)
+    {
+        using var request = new HttpRequestMessage(HttpMethod.Post, _baseUrl + pathAndQuery);
+        if (accept is not null)
+            request.Headers.TryAddWithoutValidation("Accept", accept);
+        request.Headers.TryAddWithoutValidation("User-Agent", "TMSTRANSFER");
+        if (bearerToken is not null)
+            request.Headers.TryAddWithoutValidation("Authorization", "Bearer " + bearerToken);
+        using HttpResponseMessage response = ControlHttp.SendAsync(request).GetAwaiter().GetResult();
+        byte[] body = response.Content.ReadAsByteArrayAsync().GetAwaiter().GetResult();
+        IEnumerable<string>? ct = null;
+        bool hasCt = response.Content.Headers.TryGetValues("Content-Type", out ct);
+        return new RawReply((int)response.StatusCode, hasCt ? string.Join(",", ct!) : null, body);
+    }
+
+    private sealed class RawReply
+    {
+        internal RawReply(int status, string? contentType, byte[] body)
+        {
+            Status = status;
+            ContentType = contentType;
+            Body = body;
+            Text = new UTF8Encoding(false).GetString(body);
+        }
+
+        internal int Status { get; }
+        internal string? ContentType { get; }
+        internal byte[] Body { get; }
+        internal string Text { get; }
+
+        internal string Describe()
+        {
+            bool binary = ContentType is not null && ContentType.StartsWith("multipart/", StringComparison.OrdinalIgnoreCase);
+            return $"HTTP {Status}, Content-Type {(ContentType ?? "없음")}, 본문 {Body.Length}바이트" +
+                   (binary ? "" : " " + (RtmsLogText.Sanitize(Text, 160) ?? ""));
+        }
+    }
+
+    private static bool IsJson(string? contentType) =>
+        contentType is not null && contentType.Split(';')[0].Trim().Equals("application/json", StringComparison.OrdinalIgnoreCase);
+
+    private static bool IsJsonUtf8(string? contentType) =>
+        IsJson(contentType) && contentType!.Split(';').Skip(1).Any(p => p.Replace(" ", "").Equals("charset=UTF-8", StringComparison.OrdinalIgnoreCase));
+
+    private static string? JsonRespCode(string json) => TryParseObject(json) is Dictionary<string, object> d ? Str(d, "respCode") : null;
+
+    // ------------------------------------------------------------------
     // 판정·로그
     // ------------------------------------------------------------------
 
@@ -661,20 +1096,25 @@ internal static class RtmsMockTestScenarios
             }
             list.Add(new RecordedRequest(
                 GetString(d, "method") ?? "", GetString(d, "path") ?? "", GetString(d, "query") ?? "",
-                GetString(d, "body") ?? "", headers));
+                GetString(d, "body") ?? "", headers,
+                d.TryGetValue("bodyLength", out object? bl) && bl is not null ? Convert.ToInt64(bl, CultureInfo.InvariantCulture) : -1,
+                GetString(d, "outcome") ?? ""));
         }
         return list;
     }
 
     private sealed class RecordedRequest
     {
-        internal RecordedRequest(string method, string path, string query, string body, List<KeyValuePair<string, string>> headers)
+        internal RecordedRequest(string method, string path, string query, string body, List<KeyValuePair<string, string>> headers,
+            long bodyLength = -1, string outcome = "")
         {
             Method = method;
             Path = path;
             Query = query;
             Body = body;
             Headers = headers;
+            BodyLength = bodyLength;
+            Outcome = outcome;
         }
 
         internal string Method { get; }
@@ -682,6 +1122,12 @@ internal static class RtmsMockTestScenarios
         internal string Query { get; }
         internal string Body { get; }
         internal List<KeyValuePair<string, string>> Headers { get; }
+
+        /// <summary>가짜 서버가 받은 본문 바이트 수(<c>bodyLength</c> 칸). 칸이 없으면 -1.</summary>
+        internal long BodyLength { get; }
+
+        /// <summary>가짜 서버가 남긴 처리 결과 설명(<c>outcome</c> 칸 — C16의 "이유(길이/미등록)").</summary>
+        internal string Outcome { get; }
 
         /// <summary>헤더 이름은 대소문자 무시(HTTP 규칙). 같은 이름이 둘 이상이면 쉼표로 합친다(중복 전송을 드러내기 위해).</summary>
         internal string? Header(string name)

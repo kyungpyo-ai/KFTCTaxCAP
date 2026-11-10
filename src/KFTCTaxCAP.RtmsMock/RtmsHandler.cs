@@ -5,7 +5,6 @@ using System.Linq;
 using System.Net.Sockets;
 using System.Text;
 using System.Threading;
-using System.Web.Script.Serialization;
 
 namespace KFTCTaxCAP.RtmsMock
 {
@@ -14,9 +13,11 @@ namespace KFTCTaxCAP.RtmsMock
     ///
     /// ①~④ 처리 순서(API 공통):
     ///   1) 대상이 지정 가능한 시나리오(reset·html-500·empty-502·delay) 적용
+    ///   1-1) ③ download-accept-strict: Accept 검사 → 맞지 않으면 HTTP 200 + text/plain 내부 오류 문장(토큰 검사보다 먼저 — C18', PRD §10 S11 실측 2026-11-09)
     ///   2) ②③④ 토큰 검사(token-invalid면 강제 실패) → HTTP 401 + JSON(③도 JSON — PRD §3.1.1)
-    ///   3) 파라미터 검사 → 빠지면 HTTP 200 + text/plain 내부 오류 문장(PRD §3.1 실측 모양)
-    ///   4) 업무 응답(시나리오에 따라 900·320·크기/해시 변조 등)
+    ///   3) 쿼리 파라미터 검사 → 빠지면 HTTP 200 + text/plain 내부 오류 문장(PRD §3.1 실측 모양)
+    ///   4) 업무 응답(시나리오에 따라 900·320·크기/해시 변조, ④ confirm-300(-broken) 300·등록 쌍 검사 323 등)
+    /// 요청 값은 ①~④ 모두 쿼리 문자열이다(본문은 읽어 기록만 하고 해석하지 않는다 — PRD §3.1).
     /// </summary>
     internal sealed class RtmsHandler
     {
@@ -216,14 +217,52 @@ namespace KFTCTaxCAP.RtmsMock
         /// <summary>③ POST /tmstransfer/program/download — 쿼리 {model_code, prog_type_code, prog_ver_code}</summary>
         private string HandleDownload(HttpExchange ex, ScenarioSetting sc)
         {
-            string? tokenFail = CheckToken(ex, sc, MockConstants.ApiDownload);
-            if (tokenFail != null) return tokenFail;
+            // C18' download-accept-strict — 토큰 검사보다 먼저 본다. 실패 응답은 파라미터 누락과 같은 HTTP 200 text/plain
+            // 내부 오류 문장(PRD §10 S11 실측 2026-11-09 — 406 Spring 오류 JSON이 아니었다).
+            string acceptNote = "";
+            if (sc.Is("download-accept-strict", MockConstants.ApiDownload))
+            {
+                string? accept = ex.Request.Header("Accept");
+                if (!AcceptsMultipart(accept))
+                    return TextError(ex, "download-accept-strict, Accept=\"" + accept + "\"");
+                acceptNote = "Accept 통과(" + (accept == null ? "헤더 없음 = */*" : "\"" + accept + "\"") + ") → ";
+            }
 
-            var body = ex.Request.QueryParams();
-            if (!Has(body, MockConstants.FModelCode) || !Has(body, MockConstants.FProgTypeCode) || !Has(body, MockConstants.FProgVerCode))
+            string? tokenFail = CheckToken(ex, sc, MockConstants.ApiDownload);
+            if (tokenFail != null) return acceptNote + tokenFail;
+            return acceptNote + HandleDownloadAuthorized(ex, sc);
+        }
+
+        /// <summary>
+        /// C18' — Accept 헤더에 <c>multipart/form-data</c>·<c>multipart/*</c>·<c>*/*</c> 중 하나가 있는가. 쉼표로 미디어 범위를 나누고,
+        /// <c>;</c> 뒤 파라미터(q 등)는 무시, 대소문자 무시. 헤더가 없으면 true — RFC 9110 §12.5.1: Accept가 없으면 클라이언트가
+        /// 모든 미디어 타입을 받는다는 뜻(= <c>*/*</c>)이다(조정자 확인 2026-11-05).
+        /// </summary>
+        private static bool AcceptsMultipart(string? accept)
+        {
+            if (accept == null) return true;
+            foreach (string range in accept.Split(','))
+            {
+                string media = range;
+                int semi = media.IndexOf(';');
+                if (semi >= 0) media = media.Substring(0, semi);
+                media = media.Trim();
+                if (string.Equals(media, "multipart/form-data", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(media, "multipart/*", StringComparison.OrdinalIgnoreCase) ||
+                    string.Equals(media, "*/*", StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
+        }
+
+        private string HandleDownloadAuthorized(HttpExchange ex, ScenarioSetting sc)
+        {
+
+            var query = ex.Request.QueryParams();
+            if (!Has(query, MockConstants.FModelCode) || !Has(query, MockConstants.FProgTypeCode) || !Has(query, MockConstants.FProgVerCode))
                 return TextError(ex, "쿼리 필드 누락(model_code/prog_type_code/prog_ver_code)");
 
-            string ver = body[MockConstants.FProgVerCode];
+            string ver = query[MockConstants.FProgVerCode];
             bool known = _state.Versions.Any(v => v.VerCode == ver);
             if (sc.Is("download-320", MockConstants.ApiDownload) || !known)
             {
@@ -276,13 +315,55 @@ namespace KFTCTaxCAP.RtmsMock
             string? tokenFail = CheckToken(ex, sc, MockConstants.ApiConfirm);
             if (tokenFail != null) return tokenFail;
 
-            var body = ex.Request.QueryParams();
+            var query = ex.Request.QueryParams();
             string[] required = { MockConstants.FPosUniqueNo, MockConstants.FModelCode, MockConstants.FProgTypeCode,
                                   MockConstants.FProgVerCode, MockConstants.FRegNo, MockConstants.FTermNo };
-            if (required.Any(f => !Has(body, f)))
-                return TextError(ex, "쿼리 필드 누락(" + string.Join("/", required.Where(f => !Has(body, f))) + ")");
-            return SendJson(ex, 200, RespOnly(MockConstants.RespOk, MockConstants.MsgOk), "respCode=000 완료 보고 " + body[MockConstants.FProgVerCode]);
+            if (required.Any(f => !Has(query, f)))
+                return TextError(ex, "쿼리 필드 누락(" + string.Join("/", required.Where(f => !Has(query, f))) + ")");
+
+            // C17 — 값과 상관없이 300. -broken은 S12 실측 모양(Content-Type 헤더 없음 + 따옴표 빠진 본문).
+            if (sc.Is("confirm-300-broken", MockConstants.ApiConfirm))
+            {
+                ex.Send(200, null, Encoding.UTF8.GetBytes(MockConstants.BrokenConfirm300Body));
+                return "HTTP 200 Content-Type 없음 깨진 JSON respCode=300 (confirm-300-broken)";
+            }
+            if (sc.Is("confirm-300", MockConstants.ApiConfirm))
+                return SendJson(ex, 200, Confirm300Json(), "respCode=300 (confirm-300)");
+
+            // C16' — 서버 검증(PRD §3.5): term_no 16자리 초과 또는 (reg_no, term_no)가 등록 쌍이 아니면 323 터미널 정보 없음
+            // (통신 PC 1차 실측 2026-11-09 — 이전 가정 300 잘못된 요청에서 정정).
+            // 2026-11-10(D9): 서버 DB term_no VARCHAR2(16) — 제한 10 → 16, 등록 쌍은 실제 쌍 2208201439 / 010000160000GIRO 하나만.
+            string regNo = query[MockConstants.FRegNo];
+            string termNo = query[MockConstants.FTermNo];
+            if (termNo.Length > MockConstants.TermNoMaxLength)
+                return SendJson(ex, 200, Confirm323Json(),
+                    "respCode=323 (term_no 길이 " + termNo.Length + " > " + MockConstants.TermNoMaxLength + ")");
+            if (regNo != MockConstants.RegisteredRegNo || termNo != MockConstants.RegisteredTermNo)
+                return SendJson(ex, 200, Confirm323Json(),
+                    "respCode=323 (미등록 쌍 reg_no=" + regNo + " term_no=" + termNo + ")");
+
+            // C15 — S13 실측 정상 응답(키 순서 respCode → respMessage → nonce, nonce는 JSON null).
+            string ok = new JsonObj()
+                .S("respCode", MockConstants.RespOk)
+                .S("respMessage", MockConstants.MsgOk)
+                .Null("nonce")
+                .ToString();
+            return SendJson(ex, 200, ok, "respCode=000 완료 보고 " + query[MockConstants.FProgVerCode]);
         }
+
+        /// <summary>C16' — ④ 323 JSON(키 순서 respCode → respMessage → nonce, 실측 2026-11-09).</summary>
+        private static string Confirm323Json() => new JsonObj()
+            .S("respCode", MockConstants.Resp323)
+            .S("respMessage", MockConstants.Msg323)
+            .Null("nonce")
+            .ToString();
+
+        /// <summary>C17 — ④ 300 정상 JSON(키 순서는 S13 정상 응답과 같게, confirm-300 시나리오).</summary>
+        private static string Confirm300Json() => new JsonObj()
+            .S("respCode", MockConstants.Resp300)
+            .S("respMessage", MockConstants.Msg300)
+            .Null("nonce")
+            .ToString();
 
         // ---------------- 공통 ----------------
 
@@ -309,26 +390,6 @@ namespace KFTCTaxCAP.RtmsMock
         }
 
         private static bool Has(Dictionary<string, string> d, string key) => d.TryGetValue(key, out string? v) && !string.IsNullOrEmpty(v);
-
-        /// <summary>평평한 JSON 객체 → 이름별 문자열 값. 객체가 아니면 null.</summary>
-        private static Dictionary<string, string>? ParseJsonBody(byte[] body)
-        {
-            if (body.Length == 0) return null;
-            try
-            {
-                object? o = new JavaScriptSerializer().DeserializeObject(Encoding.UTF8.GetString(body));
-                if (!(o is Dictionary<string, object> dict)) return null;
-                var result = new Dictionary<string, string>(StringComparer.Ordinal);
-                foreach (var kv in dict)
-                {
-                    if (kv.Value == null || kv.Value is Dictionary<string, object> || kv.Value is object[]) continue;
-                    result[kv.Key] = Convert.ToString(kv.Value, CultureInfo.InvariantCulture) ?? "";
-                }
-                return result;
-            }
-            catch (ArgumentException) { return null; }
-            catch (InvalidOperationException) { return null; }
-        }
 
         /// <summary>"0104" → "1.04"(version-malformed 시나리오).</summary>
         private static string DottedVersion(string code)

@@ -236,6 +236,55 @@ internal static class UpdateAutoTestScenarios
             Expect(n, $"{label} [{raw ?? "null"} / 실행 {running}]", ok,
                 kind + (runningDisplay is null ? "" : $", 문구 버전 {runningDisplay}"), $"{d.Kind}, 문구 버전 {actualRunning} ({d.Reason})", prd);
         }
+
+        // 계약 C24(2026-11-10) — 결과 알림 모양: 수동 + 홈 창 → 알림창, 자동·값 없음·알 수 없는 값·트레이 → 카드. 성공·실패 같은 규칙.
+        var presentations = new (string label, string? raw, bool inTray, UpdateResultNoticePresentation expected)[]
+        {
+            ("manual + 홈", UpdatePendingStore.TriggerManualText, false, UpdateResultNoticePresentation.Alert),
+            ("auto + 홈", UpdatePendingStore.TriggerAutoText, false, UpdateResultNoticePresentation.Card),
+            ("값 없음 + 홈", null, false, UpdateResultNoticePresentation.Card),
+            ("알 수 없는 값 \"Manual\" + 홈", "Manual", false, UpdateResultNoticePresentation.Card),
+            ("알 수 없는 값 \"x\" + 홈", "x", false, UpdateResultNoticePresentation.Card),
+            ("manual + 트레이", UpdatePendingStore.TriggerManualText, true, UpdateResultNoticePresentation.Card),
+            ("auto + 트레이", UpdatePendingStore.TriggerAutoText, true, UpdateResultNoticePresentation.Card),
+        };
+        foreach ((string label, string? raw, bool inTray, UpdateResultNoticePresentation expected) in presentations)
+        {
+            UpdateResultNoticePresentation actual = UpdateResultNotice.ChoosePresentation(UpdatePendingStore.ParseTrigger(raw), inTray);
+            Expect(n, $"모양 — {label}", actual == expected, expected.ToString(), actual.ToString(), "C24(수동 → 알림창, 자동·값 없음 → 카드)");
+        }
+
+        // 기동 읽기 왕복(테스트 하위 키) — 앱 기동처럼 INSTALL_RESULT와 PENDING_TRIGGER를 함께 읽어 판정 → 보고기처럼 함께 지움.
+        _realKeyExistedAtStart = RealUpdateKeyExists();
+        string realBefore = string.Join(";", SnapshotRealUpdateKey().OrderBy(kv => kv.Key).Select(kv => kv.Key + "=" + kv.Value));
+        var store = new UpdatePendingStore(TestKeyPath);
+        foreach ((string label, string install, string running, string? trigger, UpdateResultNoticeKind kind, UpdateResultNoticePresentation shape) in new[]
+                 {
+                     ("수동 성공", $"0104|0|{ts}|-", "0104", (string?)UpdatePendingStore.TriggerManualText, UpdateResultNoticeKind.Success, UpdateResultNoticePresentation.Alert),
+                     ("수동 실패(롤백)", $"0104|1|{ts}|-", "0103", (string?)UpdatePendingStore.TriggerManualText, UpdateResultNoticeKind.Failure, UpdateResultNoticePresentation.Alert),
+                     ("자동 성공", $"0104|0|{ts}|-", "0104", (string?)UpdatePendingStore.TriggerAutoText, UpdateResultNoticeKind.Success, UpdateResultNoticePresentation.Card),
+                     ("자동 실패", $"0104|1|{ts}|-", "0103", (string?)UpdatePendingStore.TriggerAutoText, UpdateResultNoticeKind.Failure, UpdateResultNoticePresentation.Card),
+                     ("값 없음 성공", $"0104|0|{ts}|-", "0104", (string?)null, UpdateResultNoticeKind.Success, UpdateResultNoticePresentation.Card),
+                 })
+        {
+            store.TryWriteInstallResultRaw(install, out _);
+            if (trigger is null)
+                store.TryClearPending(out _);
+            else
+                store.TryWriteTriggerRaw(trigger, out _);
+            InstallResultRecord? rec = store.ReadInstallResult();
+            UpdateTrigger read = store.ReadTrigger(out _);
+            UpdateResultNoticeDecision d = UpdateResultNotice.Evaluate(rec, running);
+            UpdateResultNoticePresentation actual = UpdateResultNotice.ChoosePresentation(read, inTray: false);
+            Expect(n, $"기동 읽기 — {label}", d.Kind == kind && actual == shape, $"{kind} / {shape}", $"{d.Kind} / {actual} (시작 경로 {read})", "C24·C11");
+            bool cleared = store.TryClearInstallResultAndTrigger(out _);
+            Expect(n, $"기동 읽기 — {label} 뒤 함께 삭제", cleared && store.ReadInstallResult() is null && store.ReadTrigger(out string? left) == UpdateTrigger.Unspecified && left is null,
+                "INSTALL_RESULT·PENDING_TRIGGER 없음", $"설치 결과 {(store.ReadInstallResult() is null ? "없음" : "남음")}", "C24(읽고 지움)");
+        }
+        DeleteTestKey();
+        string realAfter = string.Join(";", SnapshotRealUpdateKey().OrderBy(kv => kv.Key).Select(kv => kv.Key + "=" + kv.Value));
+        Expect(n, "실제 UPDATE 키 불변(테스트 하위 키만 사용)", RealUpdateKeyExists() == _realKeyExistedAtStart && realBefore == realAfter,
+            $"존재 {_realKeyExistedAtStart}, 값 \"{realBefore}\"", $"존재 {RealUpdateKeyExists()}, 값 \"{realAfter}\"", "P47-6 규칙(테스트 하위 키)");
     }
 
     /// <summary>S3 — 시나리오 2 문구·조사: PRD §5.6·D24 문구, 아이콘 종류(성공 녹색 체크 / 실패 빨강 — C11 <c>AlertSuccessFg</c>/<c>AlertErrorFg</c>), 끝자리 0~9 조사.</summary>
@@ -441,7 +490,7 @@ internal static class UpdateAutoTestScenarios
             finally
             {
                 ctx.Store.TryClearPending(out _);
-                ctx.Store.TryClearInstallResult(out _);
+                ctx.Store.TryClearInstallResultAndTrigger(out _);
                 TryDeleteChildren(ctx.BaseDir);
                 TryDeleteChildren(ctx.TempRoot);
                 TryControl("/__mock/versions?set=" + BaseVersions);
@@ -675,6 +724,9 @@ internal static class UpdateAutoTestScenarios
             Expect(m, "진행 단계 내려받기까지", p.Stages.Contains(UpdateStage.Downloading) && p.Stages.Contains(UpdateStage.StartingInstall),
                 "Downloading … StartingInstall 포함", stages, "C10(progress를 로딩창으로)·§6.2-3");
             Expect(m, "PENDING_VER = 0104(테스트 키)", ctx.Store.ReadPending().VerCode == "0104", "0104", ctx.Store.ReadPending().ToString(), "§4.2 3단계·C1");
+            UpdateTrigger trigger = ctx.Store.ReadTrigger(out string? triggerRaw);
+            Expect(m, "PENDING_TRIGGER = auto(테스트 키)", trigger == UpdateTrigger.Auto && triggerRaw == UpdatePendingStore.TriggerAutoText,
+                "\"auto\"", $"{trigger} 원문 {triggerRaw ?? "없음"}", "C24(자동 업데이트 → 새 앱은 카드)");
             ctx.Store.TryClearPending(out _);
             TryDeleteChildren(ctx.BaseDir);
         }

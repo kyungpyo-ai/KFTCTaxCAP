@@ -283,8 +283,12 @@
         버튼만 Width/Height를 명시적으로 고정)과 결합되면 컴팩트 높이(28)에서 여유가 거의 없는데,
         Malgun Gothic이 Pretendard보다 줄 높이가 커 실제로 잘렸다 — 이 두 버튼에 한해 Padding을
         오버라이드(ModernButtonBase 기본값을 다른 버튼에까지 건드리지 않기 위해).
+        2026-11-10(docs/app_update/development_plan.md D10·계약 C22, 통신 PC 실기 "글씨가 눌려 보임"): 일반 화면도
+        16,8 → 16,2(컴팩트와 같은 값). 높이 32 − 위아래 여백 16 − 테두리 2 = 글씨 공간 14px가 Pretendard 굵은 14의
+        줄 높이(약 17px)보다 작아 글씨 위아래가 잘렸다. 16,2면 32 − 4 − 2 = 26px. 이 키를 쓰는 아래 버튼 전부
+        (업데이트 창·전체 내역·가맹점 설정·리더기 설정)에 적용된다.
     -->
-    <Thickness x:Key="ReaderBottomBtnPadding">16,8</Thickness>
+    <Thickness x:Key="ReaderBottomBtnPadding">16,2</Thickness>
 
     <!--
         ===================== 결제 화면 (Phase 29 P29-6, docs/payment_relay/PRD.md §12) =====================

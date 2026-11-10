@@ -764,7 +764,7 @@ internal static class UpdateUiTestScenarios
             finally
             {
                 ctx.Store.TryClearPending(out _);
-                ctx.Store.TryClearInstallResult(out _);
+                ctx.Store.TryClearInstallResultAndTrigger(out _);
                 TryDeleteChildren(ctx.BaseDir);
                 TryDeleteChildren(ctx.TempRoot);
                 TryControl("/__mock/versions?set=" + BaseVersions); // 다음 시나리오는 기본 표에서
@@ -877,7 +877,7 @@ internal static class UpdateUiTestScenarios
         internal Func<UpdateTarget, bool, IProgress<UpdateProgress>, CancellationToken, Task<UpdateRunResult>> Engine(RtmsVersion current) =>
             (target, tray, progress, ct) =>
                 new UpdateEngine(() => new ShopSettings { KioskId = TestKioskId, VanMode = "OT" }, _ => _baseUrl, current.ToCode(), Extractor, Store, (Handoff ?? RecordHandoff)())
-                    .RunAsync(target, tray, progress, ct);
+                    .RunAsync(target, tray, progress, ct, UpdateTrigger.Manual); // 운영과 같이 수동(계약 C24)
 
         /// <summary>①→② — 운영 <see cref="UpdateWindowViewModel.DefaultQueryVersionAsync"/>와 같은 순서, 주소만 가짜 서버(또는 <paramref name="baseUrl"/>).</summary>
         internal static Func<CancellationToken, Task<RtmsResult<VersionResponse>>> Query(RtmsVersion current, Func<string> baseUrl) =>
@@ -943,6 +943,9 @@ internal static class UpdateUiTestScenarios
         Expect(n, "로딩창 마지막 단계 = 3 설치", p.Vm.Progress?.CurrentStep == 3, "3", p.Vm.Progress?.CurrentStep.ToString(CultureInfo.InvariantCulture) ?? "Progress 없음", "C7(StartingInstall → 3)");
         Expect(n, "로딩창 단계 순서", p.Snap?.StepsDistinct == "1,2,3", "1,2,3(버전 확인 → 내려받기 → 설치)", p.Snap?.StepsDistinct ?? "-", "C7");
         Expect(n, "PENDING_VER = 0104(테스트 키)", ctx.Store.ReadPending().VerCode == "0104", "0104", ctx.Store.ReadPending().ToString(), "§4.2 3단계");
+        UpdateTrigger trigger = ctx.Store.ReadTrigger(out string? triggerRaw);
+        Expect(n, "PENDING_TRIGGER = manual(테스트 키)", trigger == UpdateTrigger.Manual && triggerRaw == UpdatePendingStore.TriggerManualText,
+            "\"manual\"", $"{trigger} 원문 {triggerRaw ?? "없음"}", "C24(수동 업데이트 → 새 앱은 알림창)");
         ExpectFreshToken(n);
     }
 
@@ -965,8 +968,12 @@ internal static class UpdateUiTestScenarios
             Expect(n, $"{input} 확인창", p.Questions.Count == 1 && SameText(p.Questions[0], expected), Flat(expected), Flat(p.Questions.FirstOrDefault() ?? ""), "§5.3·§5.4-3·D15");
             List<RecordedRequest> reqs = GetRequests();
             RecordedRequest? dl = reqs.FirstOrDefault(r => r.Api == "download");
-            Expect(n, $"{input} ③ prog_ver_code", dl is not null && JsonField(dl.Body, "prog_ver_code") == code && ApiSeq(reqs) == "token,version,token,download",
-                $"{code}, token,version,token,download", $"{(dl is null ? "③ 없음" : JsonField(dl.Body, "prog_ver_code"))}, {ApiSeq(reqs)}", "§3.4(받을 버전)·§3.2 2번");
+            // Phase 50 P50-3: ③ 요청 값은 쿼리 문자열(본문 없음 — PRD §3.4, 서버팀 확인 2026-11-04·커밋 9ed0c1e)이라 JSON 본문 대신 쿼리에서 읽는다.
+            Expect(n, $"{input} ③ prog_ver_code", dl is not null && QueryField(dl.Query, "prog_ver_code") == code && dl.Body.Length == 0
+                                                  && ApiSeq(reqs) == "token,version,token,download",
+                $"쿼리 prog_ver_code={code}, 본문 없음, token,version,token,download",
+                $"{(dl is null ? "③ 없음" : $"쿼리 prog_ver_code={QueryField(dl.Query, "prog_ver_code") ?? "없음"}, 본문 {dl.Body.Length}자")}, {ApiSeq(reqs)}",
+                "§3.4(받을 버전, 쿼리 문자열·본문 없음)·§3.2 2번");
             Expect(n, $"{input} 핸드오프 → 종료 요청", p.LastResult is { IsHandedOff: true } && p.Shutdown == 1, "HandedOff, 종료 1", $"{p.LastResult?.Kind}, {p.Shutdown}", "§5.4");
             TryDeleteChildren(ctx.BaseDir);
             TryDeleteChildren(ctx.TempRoot);
@@ -1662,16 +1669,18 @@ internal static class UpdateUiTestScenarios
         }
     }
 
-    private static string? JsonField(string json, string key)
+    /// <summary>쿼리 문자열에서 이름이 정확히 같은 첫 값(퍼센트 디코딩). 없으면 null.</summary>
+    private static string? QueryField(string query, string key)
     {
-        try
+        string q = query.StartsWith("?", StringComparison.Ordinal) ? query.Substring(1) : query;
+        foreach (string pair in q.Split(new[] { '&' }, StringSplitOptions.RemoveEmptyEntries))
         {
-            return Json.DeserializeObject(json) is Dictionary<string, object> d && d.TryGetValue(key, out object? v) ? v as string : null;
+            int eq = pair.IndexOf('=');
+            string name = Uri.UnescapeDataString(eq < 0 ? pair : pair.Substring(0, eq));
+            if (string.Equals(name, key, StringComparison.Ordinal))
+                return eq < 0 ? string.Empty : Uri.UnescapeDataString(pair.Substring(eq + 1));
         }
-        catch (Exception)
-        {
-            return null;
-        }
+        return null;
     }
 
     private static string? GetString(Dictionary<string, object> d, string key) =>

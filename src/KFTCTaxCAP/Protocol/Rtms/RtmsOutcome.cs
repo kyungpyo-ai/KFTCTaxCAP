@@ -61,7 +61,8 @@ internal sealed class RtmsOutcome
     /// <summary>본문의 <c>respMessage</c> — <see cref="RtmsLogText.Sanitize"/>를 거친 값(토큰 가림, 한 줄, 200자 상한). 없으면 null.</summary>
     internal string? RespMessage { get; }
 
-    /// <summary>형식 오류 요약(Malformed) 또는 네트워크 오류·시간 초과 설명. Success/Rejected는 null.</summary>
+    /// <summary>형식 오류 요약(Malformed) 또는 네트워크 오류·시간 초과 설명. Success는 null, Rejected는 깨진 JSON에서 읽은 경우(PRD §3.1.1 2-1)만
+    /// "깨진 JSON에서 respCode 읽음(…)", 그 밖은 null.</summary>
     internal string? Detail { get; }
 
     /// <summary>
@@ -95,10 +96,12 @@ internal sealed class RtmsOutcome
     /// <param name="bodyPreview">거절 응답의 본문 앞부분(JSON 응답일 때 — PRD §3.1.1 "모든 경우에 본문 앞부분", 2026-11-02 사용자 결정).
     /// 토큰 가림·한 줄·200자 정리는 생성자가 한다.</param>
     /// <param name="bodyPreviewNote"><paramref name="bodyPreview"/>가 없는 이유(예: multipart → 파트 요약으로 대체).</param>
+    /// <param name="detail">보통 null. PRD §3.1.1 2-1(깨진 JSON에서 거절 코드를 읽음, Phase 50 계약 C19)일 때만 그 경로를 밝히는 문장
+    /// (<see cref="RtmsResponseClassifier.BrokenJsonDetailPrefix"/>로 시작).</param>
     internal static RtmsOutcome Rejected(
         string respCode, string? respMessage, int? httpStatus, string? contentType,
-        string? bodyPreview = null, string? bodyPreviewNote = null) =>
-        new(RtmsOutcomeKind.Rejected, respCode, respMessage, null, bodyPreview, httpStatus, contentType, bodyPreviewNote);
+        string? bodyPreview = null, string? bodyPreviewNote = null, string? detail = null) =>
+        new(RtmsOutcomeKind.Rejected, respCode, respMessage, detail, bodyPreview, httpStatus, contentType, bodyPreviewNote);
 
     /// <param name="bodyPreviewNote"><paramref name="bodyPreview"/>가 null일 때 그 이유(고정 문구).</param>
     internal static RtmsOutcome Malformed(

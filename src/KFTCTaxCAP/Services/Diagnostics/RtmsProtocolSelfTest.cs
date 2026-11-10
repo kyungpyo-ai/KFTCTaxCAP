@@ -87,10 +87,15 @@ internal static class RtmsProtocolSelfTest
         RunSecretAndLengthCases();
         bool secretOk = _failed == before;
 
+        before = _failed;
+        RunBrokenJsonCases();
+        bool brokenJsonOk = _failed == before;
+
         bool allPassed = _failed == 0;
         FileLogger.Info(
             $"{Prefix} [Phase46 P46-1 Protocol/Rtms] 완료 — " +
             $"버전={(versionOk ? "통과" : "실패")}, multipart={(multipartOk ? "통과" : "실패")}, 가림·길이={(secretOk ? "통과" : "실패")}, " +
+            $"깨진JSON(P50-2)={(brokenJsonOk ? "통과" : "실패")}, " +
             $"판별={(classifierOk ? "통과" : "실패")}, 요청={(requestOk ? "통과" : "실패")}, " +
             $"검사 {_passed + _failed}건(통과 {_passed}, 실패 {_failed}), 종합={(allPassed ? "통과" : "실패")}");
         return allPassed;
@@ -447,6 +452,7 @@ internal static class RtmsProtocolSelfTest
             Throws(() => RtmsConstants.BuildConfirmPathAndQuery(new ConfirmRequest("", "0104", "1234567890", "010000160000GIRO"))), "ArgumentException");
         Check("요청 상수 헤더 값",
             RtmsConstants.UserAgent == "TMSTRANSFER" && RtmsConstants.Accept == "application/json"
+            && RtmsConstants.AcceptDownload == "multipart/form-data, application/json"
             && RtmsConstants.DownloadPath == "/tmstransfer/program/download" && RtmsConstants.ConfirmPath == "/tmstransfer/program/download/confirm",
             "상수 불일치");
     }
@@ -571,6 +577,117 @@ internal static class RtmsProtocolSelfTest
             verification is not null && !verification.IsValid && OneLine(verification.ExpectedLength, 40)
             && OneLine(verification.ToString(), 600) && OneLine(download.Multipart!.Describe(), 600),
             $"{download.Outcome} / {verification}");
+    }
+
+    // ------------------------------------------------------------------
+    // 깨진 JSON에서 거절 코드 읽기 — PRD §3.1.1 2-1, Phase 50 계약 C19 (P50-2)
+    // ------------------------------------------------------------------
+
+    /// <summary>S12 실측 ④ 거절 본문 — <c>"300</c> 뒤 닫는 따옴표가 빠졌다(PRD §3.1.1 2-1 근거).</summary>
+    private const string S12BrokenBody = "{\"respCode\": \"300,\"respMessage\": \"잘못된 요청\",\"nonce\":null}";
+
+    private static bool IsBrokenJsonReject(RtmsOutcome o, string code, string? message) =>
+        o.Kind == RtmsOutcomeKind.Rejected && o.RespCode == code && o.RespMessage == message && o.ServerAnswered
+        && o.Detail is not null && o.Detail.StartsWith(RtmsResponseClassifier.BrokenJsonDetailPrefix, StringComparison.Ordinal)
+        && o.BodyPreview is not null;
+
+    private static void RunBrokenJsonCases()
+    {
+        // (1) S12 모양 그대로 — Content-Type 헤더 없음 → Rejected 300(형식 오류 아님 → ④ 재전송 멈춤, PRD §4.2).
+        RtmsOutcome s12 = Classify(200, null, S12BrokenBody);
+        Check("깨진JSON S12 모양(Content-Type 없음) → Rejected 300 + 상세 '깨진 JSON에서 respCode 읽음'",
+            IsBrokenJsonReject(s12, "300", "잘못된 요청") && s12.Detail!.Contains("Content-Type 없음")
+            && s12.BodyPreview!.StartsWith("{\"respCode\": \"300,", StringComparison.Ordinal),
+            $"{s12} 미리보기={s12.BodyPreview}");
+
+        // (2) 같은 본문 + application/json → JSON 해석 실패 → 2-1 → Rejected.
+        RtmsOutcome s12Json = Classify(200, JsonContentType, S12BrokenBody);
+        Check("깨진JSON 같은 본문 + application/json(해석 실패) → Rejected 300",
+            IsBrokenJsonReject(s12Json, "300", "잘못된 요청") && s12Json.Detail!.Contains("JSON 해석 실패"), s12Json.ToString());
+
+        // (3) 같은 본문 + text/plain(본문이 '{'로 시작) → Content-Type이 JSON 아님 → Rejected.
+        RtmsOutcome s12Plain = Classify(200, "text/plain;charset=UTF-8", S12BrokenBody);
+        Check("깨진JSON 같은 본문 + text/plain → Rejected 300",
+            IsBrokenJsonReject(s12Plain, "300", "잘못된 요청") && s12Plain.Detail!.Contains("text/plain"), s12Plain.ToString());
+
+        // (4) ①~④ 공통 — 모델 판별(① 토큰·② 버전·③ 다운로드)도 같은 Rejected를 그대로 돌려준다.
+        byte[] s12Bytes = Utf8.GetBytes(S12BrokenBody);
+        RtmsOutcome viaToken = RtmsResponseClassifier.ClassifyToken(200, null, s12Bytes, s12Bytes.Length).Outcome;
+        RtmsOutcome viaVersion = RtmsResponseClassifier.ClassifyVersion(200, null, s12Bytes, s12Bytes.Length).Outcome;
+        RtmsResult<DownloadParts> viaDownload = RtmsResponseClassifier.ClassifyDownload(200, null, s12Bytes, s12Bytes.Length);
+        Check("깨진JSON ①②③ 모델 판별도 Rejected 300(값 없음)",
+            IsBrokenJsonReject(viaToken, "300", "잘못된 요청") && IsBrokenJsonReject(viaVersion, "300", "잘못된 요청")
+            && IsBrokenJsonReject(viaDownload.Outcome, "300", "잘못된 요청") && viaDownload.Value is null,
+            $"{viaToken} / {viaVersion} / {viaDownload.Outcome}");
+
+        // (5) 깨진 000 → 성공 처리하지 않음 → Malformed(Content-Type 없음·JSON 두 경우).
+        const string broken000 = "{\"respCode\": \"000,\"respMessage\": \"정상 완료\",\"nonce\":null}";
+        RtmsOutcome b000NoCt = Classify(200, null, broken000);
+        RtmsOutcome b000Json = Classify(200, JsonContentType, broken000);
+        RtmsOutcome b000Token = RtmsResponseClassifier.ClassifyToken(200, null, Utf8.GetBytes(broken000), Utf8.GetByteCount(broken000)).Outcome;
+        Check("깨진JSON respCode 000 → Malformed(성공 아님, ServerAnswered=false)",
+            b000NoCt.Kind == RtmsOutcomeKind.Malformed && b000Json.Kind == RtmsOutcomeKind.Malformed && b000Token.Kind == RtmsOutcomeKind.Malformed
+            && !b000NoCt.ServerAnswered && !b000Json.ServerAnswered,
+            $"{b000NoCt} / {b000Json} / {b000Token}");
+
+        // (6) text/plain 내부 오류 문장(실측 S9) → '{'로 시작하지 않으므로 계속 Malformed.
+        RtmsOutcome internalError = Classify(200, "text/plain;charset=UTF-8", "요청하신 작업을 진행하는 중 내부 오류가 발생했습니다.");
+        RtmsOutcome internalErrorNoCt = Classify(200, null, "요청하신 작업을 진행하는 중 내부 오류가 발생했습니다. \"respCode\":\"300\"");
+        Check("깨진JSON text 내부 오류 문장 → Malformed('{' 시작 아님, respCode 문자열이 섞여도)",
+            internalError.Kind == RtmsOutcomeKind.Malformed && internalErrorNoCt.Kind == RtmsOutcomeKind.Malformed,
+            $"{internalError} / {internalErrorNoCt}");
+
+        // (7) 숫자 respCode(따옴표 없음) 깨진 본문 → 정규식 불일치 → Malformed.
+        RtmsOutcome numeric = Classify(200, null, "{\"respCode\": 300, \"respMessage\": \"잘못된 요청\"");
+        RtmsOutcome numericJson = Classify(200, JsonContentType, "{\"respCode\": 300, \"respMessage\": \"잘못된 요청\"");
+        Check("깨진JSON 숫자 respCode(따옴표 없음) → Malformed(정규식 불일치)",
+            numeric.Kind == RtmsOutcomeKind.Malformed && numericJson.Kind == RtmsOutcomeKind.Malformed, $"{numeric} / {numericJson}");
+
+        // (8) S13 실측 ④ 정상 응답(nonce:null) → Success. Content-Type 없는 정상 JSON 모양의 000은 2-1 대상이지만 000이라 Malformed(기존과 같음).
+        const string s13Ok = "{\"respCode\":\"000\",\"respMessage\":\"정상 완료\",\"nonce\":null}";
+        RtmsOutcome s13 = Classify(200, JsonContentType, s13Ok);
+        Check("깨진JSON 대조 — S13 ④ 정상 JSON(nonce:null) → Success",
+            s13.IsSuccess && s13.RespCode == "000" && s13.RespMessage == "정상 완료" && s13.Detail is null, s13.ToString());
+        RtmsOutcome s13NoCt = Classify(200, null, s13Ok);
+        Check("깨진JSON 대조 — 정상 JSON 000이라도 Content-Type 없음 → Malformed(2-1은 거절만 인정)",
+            s13NoCt.Kind == RtmsOutcomeKind.Malformed, s13NoCt.ToString());
+
+        // (9) 정상 JSON 거절은 기존 경로(2) — 상세 없음(2-1 표시가 붙지 않음).
+        RtmsOutcome normalReject = Classify(200, JsonContentType, "{\"respCode\":\"300\",\"respMessage\":\"잘못된 요청\",\"nonce\":null}");
+        Check("깨진JSON 대조 — 정상 JSON 300 → Rejected, 2-1 상세 없음",
+            normalReject.Kind == RtmsOutcomeKind.Rejected && normalReject.RespCode == "300" && normalReject.Detail is null, normalReject.ToString());
+
+        // (10) BOM·앞 공백 — UTF-8 BOM 바이트 + 공백·줄바꿈 뒤 '{' → Rejected.
+        byte[] bomBody = new byte[] { 0xEF, 0xBB, 0xBF }.Concat(Utf8.GetBytes(" \r\n\t " + S12BrokenBody)).ToArray();
+        RtmsOutcome bomNoCt = RtmsResponseClassifier.Classify(200, null, bomBody, bomBody.Length);
+        RtmsOutcome bomJson = RtmsResponseClassifier.Classify(200, JsonContentType, bomBody, bomBody.Length);
+        Check("깨진JSON BOM + 앞 공백·줄바꿈 → Rejected 300(Content-Type 없음·JSON 두 경우)",
+            IsBrokenJsonReject(bomNoCt, "300", "잘못된 요청") && IsBrokenJsonReject(bomJson, "300", "잘못된 요청"), $"{bomNoCt} / {bomJson}");
+        RtmsOutcome leadingText = Classify(200, null, "x " + S12BrokenBody);
+        Check("깨진JSON '{' 앞에 다른 글자 → Malformed", leadingText.Kind == RtmsOutcomeKind.Malformed, leadingText.ToString());
+
+        // (11) respMessage가 읽히지 않으면 비운다.
+        RtmsOutcome noMessage = Classify(200, null, "{\"respCode\":\"301\",\"respMessage\":잘못");
+        Check("깨진JSON respMessage 못 읽음 → Rejected 301 + respMessage 없음",
+            IsBrokenJsonReject(noMessage, "301", null), noMessage.ToString());
+
+        // (12) 미리보기는 기존 가리기를 거친다(토큰 원문 없음).
+        RtmsOutcome withToken = Classify(401, null, "{\"respCode\": \"901,\"respMessage\": \"토큰 만료\",\"token\":\"" + SecretJwt + "\"}");
+        Check("깨진JSON 미리보기 토큰 가림",
+            IsBrokenJsonReject(withToken, "901", "토큰 만료") && NoSecret(withToken.BodyPreview, withToken.Detail, withToken.ToString())
+            && withToken.BodyPreview!.Contains("eyJhbGciOi…"),
+            withToken.BodyPreview ?? "(null)");
+
+        // (13) multipart는 2-1 대상 아님 — respCode 파트 없는 multipart 본문 안에 respCode 문자열이 있어도 Malformed.
+        byte[] mpWithJsonText = BuildMultipart(SuccessBoundary, "\r\n",
+            new List<SamplePart> { SamplePart.Text("respMessage", "{\"respCode\":\"300\"}") }, true);
+        Check("깨진JSON multipart는 대상 아님 → Malformed",
+            RtmsResponseClassifier.Classify(200, "multipart/form-data; boundary=" + SuccessBoundary, mpWithJsonText, mpWithJsonText.Length).Kind
+            == RtmsOutcomeKind.Malformed, "multipart");
+
+        // (14) 정규식은 ASCII 숫자만(유니코드 숫자 ٣٠٠ 불인정).
+        RtmsOutcome arabicDigits = Classify(200, null, "{\"respCode\":\"٣٠٠\",\"respMessage\":\"x\"");
+        Check("깨진JSON 유니코드 숫자 respCode → Malformed", arabicDigits.Kind == RtmsOutcomeKind.Malformed, arabicDigits.ToString());
     }
 
     private static RtmsOutcome ClassifyTokenText(string contentType, string text)

@@ -108,7 +108,7 @@ internal static class RtmsServiceSelfTest
         ConfirmRequest? request = UpdateIdentity.CreateConfirmRequest(" 123456789012 ", "0104");
         Check("식별값 ④ 요청 값",
             request is not null && request.PosUniqueNo == "12345678902" && request.ProgVerCode == "0104"
-            && request.RegNo == "1048145690" && request.TermNo == "KO97111399",
+            && request.RegNo == "2208201439" && request.TermNo == "010000160000GIRO",   // 실제 쌍(§10 S6, 2026-11-10)
             "ConfirmRequest 불일치");
         Check("식별값 ④ 키오스크 번호 빈 값 → null", UpdateIdentity.CreateConfirmRequest("  ", "0104") is null, "null이어야 함");
         Check("식별값 ① 고정값",

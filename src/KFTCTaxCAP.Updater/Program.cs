@@ -13,7 +13,8 @@ namespace KFTCTaxCAP.Updater;
 /// 인자 검사·준비됨 이벤트 열기에서 실패하면 창을 띄우지 않고 아무것도 설치·실행하지 않는다 — 앱은 준비됨을 받지 못해
 /// 업데이트를 취소하고 현재 버전으로 계속 동작한다(실행계획서 D5·계약 C2).
 /// </para>
-/// <para>개발용 <c>--demo [compact] [3|4]</c>(계약 C14): 아무것도 설치·실행하지 않고 창만 띄운다(클릭하면 닫힘, 준비됨 이벤트·로그 없음). 실화면 대조용.</para>
+/// <para>개발용 <c>--demo [compact] [3|4]</c>(계약 C14): 아무것도 설치·실행하지 않고 창만 띄운다(클릭하면 닫힘, 준비됨 이벤트·로그 없음). 실화면 대조용.
+/// Debug 빌드만 <c>--demo [compact] install "&lt;시험 설치 파일&gt;" "&lt;폴더&gt;"</c>(P50-13) — 시험 설치 파일을 실제로 돌려 3단계 설치 진행을 보인다.</para>
 /// </summary>
 internal static class Program
 {
@@ -111,12 +112,14 @@ internal static class Program
 
                 // 앱 재실행 직전 4단계 "다시 시작"(계약 C13) — 흐름은 백그라운드 스레드라 UI 스레드로 넘긴다(기다리지 않음).
                 Action onRestartStage = () => app.Dispatcher.BeginInvoke(new Action(viewModel.EnterRestartStage));
+                // 설치 진행(계약 C23) — 같은 디스패처 큐라 4단계 전환보다 앞서 보낸 알림이 먼저 처리되고, 늦은 알림은 ViewModel이 무시한다.
+                Action<InstallProgressSnapshot> onInstallProgress = snap => app.Dispatcher.BeginInvoke(new Action(() => viewModel.ApplyInstallProgress(snap)));
 
                 Task.Run(() =>
                 {
                     try
                     {
-                        new UpdaterFlow(parsed, onRestartStage).Run();
+                        new UpdaterFlow(parsed, onRestartStage, onInstallProgress).Run();
                     }
                     catch (Exception ex)
                     {
@@ -149,6 +152,10 @@ internal static class Program
     {
         bool compact = false;
         int step = 3;
+#if DEBUG
+        string? demoSetup = null;
+        string? demoAppDir = null;
+#endif
         for (int i = 1; i < args.Length; i++)
         {
             switch (args[i])
@@ -156,6 +163,14 @@ internal static class Program
                 case "compact": compact = true; break;
                 case "3": step = 3; break;
                 case "4": step = 4; break;
+#if DEBUG
+                // 개발용(Debug 빌드만, P50-13): --demo [compact] install "<시험 설치 파일>" "<예상 파일 수를 셀 폴더>" — 운영과 같은 인자로
+                // 설치 파일을 실제로 돌려 3단계 설치 진행을 보인다. 끝나면 4단계로 넘어가고 클릭하면 닫힌다. 레지스트리·updater 로그·앱 재실행 없음.
+                case "install" when i + 2 < args.Length:
+                    demoSetup = args[++i];
+                    demoAppDir = args[++i];
+                    break;
+#endif
                 default: return ExitBadArguments;
             }
         }
@@ -167,10 +182,59 @@ internal static class Program
         var window = new UpdaterWindow(viewModel);
         window.Title = $"{UpdaterTexts.WindowTitle} — 데모 {(compact ? "컴팩트 " : "")}{step}단계";
         window.CloseOnClick(() => app.Shutdown(ExitOk));
+#if DEBUG
+        if (demoSetup != null && demoAppDir != null)
+        {
+            string setupPath = demoSetup;
+            string appDir = demoAppDir;
+            window.Title = $"{UpdaterTexts.WindowTitle} — 데모 {(compact ? "컴팩트 " : "")}설치 진행";
+            bool started = false;
+            window.ContentRendered += (_, _) =>
+            {
+                if (started) return;
+                started = true;
+                Task.Run(() => RunDemoInstall(app, viewModel, setupPath, appDir));
+            };
+        }
+#endif
         window.Show();
         app.Run();
         return ExitOk;
     }
+
+#if DEBUG
+    /// <summary>개발용 설치 진행 데모(P50-13) — 운영 <see cref="UpdaterFlow"/> 3단계와 같은 인자·같은 <see cref="InstallProgressPump"/>로 돌린다. 요약은 표준 출력이 아닌 로그 파일 옆 .summary.txt에.</summary>
+    private static void RunDemoInstall(Application app, UpdaterViewModel viewModel, string setupPath, string appDir)
+    {
+        string logDir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "KFTCTaxCAP_UpdaterDemo");
+        string summary;
+        try
+        {
+            System.IO.Directory.CreateDirectory(logDir);
+            string logPath = System.IO.Path.Combine(logDir, "install_demo_" + DateTime.Now.ToString("yyyyMMddHHmmss", System.Globalization.CultureInfo.InvariantCulture) + ".log");
+            int expected = InstallLogTracker.CountExpectedFiles(appDir);
+            var psi = new System.Diagnostics.ProcessStartInfo(setupPath, $"/VERYSILENT /SUPPRESSMSGBOXES /NORESTART /LOG=\"{logPath}\"")
+            {
+                UseShellExecute = false,
+                WorkingDirectory = System.IO.Path.GetDirectoryName(setupPath) ?? "",
+            };
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            using var setup = System.Diagnostics.Process.Start(psi)!;
+            var tracker = new InstallLogTracker(logPath);
+            bool exited = InstallProgressPump.WaitForExit(setup, sw, TimeSpan.FromMinutes(5), tracker, expected,
+                snap => app.Dispatcher.BeginInvoke(new Action(() => viewModel.ApplyInstallProgress(snap))));
+            summary = tracker.Summarize(expected, sw.Elapsed) + $", 종료 {(exited ? setup.ExitCode.ToString(System.Globalization.CultureInfo.InvariantCulture) : "TIMEOUT")}, 로그 {logPath}";
+            System.IO.File.WriteAllText(logPath + ".summary.txt", summary);
+            Thread.Sleep(1500); // 99/100% 상태를 잠깐 보이게(데모 전용)
+        }
+        catch (Exception ex)
+        {
+            summary = "데모 설치 예외 — " + ex.GetType().Name + ": " + ex.Message;
+            try { System.IO.File.WriteAllText(System.IO.Path.Combine(logDir, "install_demo_error.txt"), summary); } catch (Exception) { }
+        }
+        app.Dispatcher.BeginInvoke(new Action(viewModel.EnterRestartStage));
+    }
+#endif
 
     /// <summary>
     /// 관리자 권한으로 떠 있는지(로그용). 앱은 ShellExecute로 이 exe를 띄운다(P49-6 A0 — 핸들 상속 방지). 이 exe는 asInvoker라 관리자 앱이

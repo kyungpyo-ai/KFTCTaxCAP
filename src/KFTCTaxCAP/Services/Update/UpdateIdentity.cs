@@ -15,16 +15,14 @@ internal static class UpdateIdentity
     internal const string TerminalId = "010000160000GIRO";
 
     /// <summary>
-    /// ④ <c>term_no</c> — <b>개발·테스트용 고정값</b>(사용자 확정 2026-11-05). 서버는 <c>term_no</c>를 10자리까지만 받고, <c>reg_no</c>+<c>term_no</c> 쌍이
-    /// 서버에 등록된 값인지 검증해 아니면 오류를 준다(서버 로직 확인, PRD §3.5). 그래서 서버에 등록된 테스트 쌍을 쓴다.
-    /// 실제 값은 <c>010000160000GIRO</c> — 서버의 10자리 제한이 풀리면 이 값으로 바꾼다.
+    /// ④ <c>term_no</c> — 실제 값(PRD §3.5·§10 S6, 사용자 확정 2026-11-10). 서버는 <c>reg_no</c>+<c>term_no</c> 쌍이 등록된 값인지 검증해
+    /// 아니면 <c>323 터미널 정보 없음</c>을 준다. 서버 DB <c>term_no</c>가 16자리로 늘어(2026-11-10) 예전 테스트 쌍(<c>1048145690</c>/<c>KO97111399</c>) 대신
+    /// 실제 쌍을 쓴다 — tbiz 실측 <c>000</c>(2026-11-10).
     /// </summary>
-    internal const string TermNo = "KO97111399";
+    internal const string TermNo = "010000160000GIRO";
 
-    /// <summary>
-    /// ④ <c>reg_no</c> — <b>개발·테스트용 고정값</b>(<see cref="TermNo"/>와 한 쌍으로 서버에 등록됨). 실제 값은 <c>2208201439</c>.
-    /// </summary>
-    internal const string RegNo = "1048145690";
+    /// <summary>④ <c>reg_no</c> — 실제 값(<see cref="TermNo"/>와 한 쌍으로 서버에 등록됨, 사용자 확정 2026-11-10).</summary>
+    internal const string RegNo = "2208201439";
 
     /// <summary>
     /// 키오스크 고유번호(<c>ShopSettings.KioskId</c>) → ④ <c>term_unique_no</c>(서버 DB가 11자리까지만 받음, 사용자 확정 2026-11-05).

@@ -224,7 +224,8 @@ internal sealed class AutoUpdateCheck
         Task<UpdateRunResult> engineTask = Task.Run(async () =>
         {
             UpdateEngine engine = _createEngine();
-            return await engine.RunAsync(UpdateTarget.Latest, input.RelaunchInTray, forwarding, ct).ConfigureAwait(false);
+            // 시작 경로 = 자동(계약 C24 — 새 앱은 오른쪽 아래 카드).
+            return await engine.RunAsync(UpdateTarget.Latest, input.RelaunchInTray, forwarding, ct, UpdateTrigger.Auto).ConfigureAwait(false);
         });
 
         Task timerTask = WaitThenRequestShowAsync(engineTask, timerCts.Token);

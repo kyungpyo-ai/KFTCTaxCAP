@@ -223,6 +223,7 @@ namespace KFTCTaxCAP.RtmsMock
                 case 401: return "Unauthorized";
                 case 404: return "Not Found";
                 case 405: return "Method Not Allowed";
+                case 406: return "Not Acceptable";
                 case 500: return "Internal Server Error";
                 case 502: return "Bad Gateway";
                 default: return "Status";

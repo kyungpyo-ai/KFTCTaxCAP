@@ -89,10 +89,14 @@ internal sealed class RtmsClient
         string path = RtmsConstants.BuildTokenPathAndQuery(UpdateIdentity.TerminalProductNumber, UpdateIdentity.TerminalId);
         RawResponse raw = await SendAsync(api, HttpMethod.Get, path, null, null, false, null, cancellationToken).ConfigureAwait(false);
         if (raw.Failure is not null)
+        {
+            FinishDump(raw, raw.Failure);
             return RtmsResult<TokenResponse>.Failed(raw.Failure);
+        }
 
         RtmsResult<TokenResponse> result = RtmsResponseClassifier.ClassifyToken(raw.Status, raw.ContentType, raw.Body, raw.Length);
         LogOutcome(api, result.Outcome, result.Multipart, raw.Length);
+        FinishDump(raw, result.Outcome);
         if (result.Value is not null)
             FileLogger.Info(LogCategory.Update,
                 $"[RTMS {api}] 토큰 발급 {RtmsLogText.MaskToken(result.Value.Token)} 만료 {RtmsLogText.Sanitize(result.Value.ExpireDatetime, 20) ?? "-"}");
@@ -108,12 +112,16 @@ internal sealed class RtmsClient
         string path = RtmsConstants.BuildVersionPathAndQuery(currentProgVerCode);
         RawResponse raw = await SendAsync(api, HttpMethod.Get, path, token, null, false, null, cancellationToken).ConfigureAwait(false);
         if (raw.Failure is not null)
+        {
+            FinishDump(raw, raw.Failure);
             return RtmsResult<VersionResponse>.Failed(raw.Failure);
+        }
 
         RtmsResult<VersionResponse> result = RtmsResponseClassifier.ClassifyVersion(raw.Status, raw.ContentType, raw.Body, raw.Length);
         result = CheckVersionConsistency(result, currentProgVerCode,
             () => RtmsResponseClassifier.Preview(raw.Body, raw.Length, raw.ContentType));
         LogOutcome(api, result.Outcome, result.Multipart, raw.Length);
+        FinishDump(raw, result.Outcome);
         if (result.Value is VersionResponse version)
         {
             FileLogger.Info(LogCategory.Update,
@@ -166,10 +174,14 @@ internal sealed class RtmsClient
         RawResponse raw = await SendAsync(api, HttpMethod.Post, path, token, null, true, progress, cancellationToken)
             .ConfigureAwait(false);
         if (raw.Failure is not null)
+        {
+            FinishDump(raw, raw.Failure);
             return RtmsResult<DownloadParts>.Failed(raw.Failure);
+        }
 
         RtmsResult<DownloadParts> result = RtmsResponseClassifier.ClassifyDownload(raw.Status, raw.ContentType, raw.Body, raw.Length);
         LogOutcome(api, result.Outcome, result.Multipart, raw.Length);
+        FinishDump(raw, result.Outcome);
         if (result.Value is DownloadParts parts)
         {
             FileLogger.Info(LogCategory.Update,
@@ -188,10 +200,14 @@ internal sealed class RtmsClient
         RawResponse raw = await SendAsync(api, HttpMethod.Post, path, token, null, false, null, cancellationToken)
             .ConfigureAwait(false);
         if (raw.Failure is not null)
+        {
+            FinishDump(raw, raw.Failure);
             return raw.Failure;
+        }
 
         RtmsOutcome outcome = RtmsResponseClassifier.Classify(raw.Status, raw.ContentType, raw.Body, raw.Length);
         LogOutcome(api, outcome, null, raw.Length);
+        FinishDump(raw, outcome);
         return outcome;
     }
 
@@ -201,22 +217,24 @@ internal sealed class RtmsClient
 
     private readonly struct RawResponse
     {
-        internal RawResponse(int status, string? contentType, byte[] body, int length)
+        internal RawResponse(int status, string? contentType, byte[] body, int length, RtmsDumpEntry? dump)
         {
             Status = status;
             ContentType = contentType;
             Body = body;
             Length = length;
             Failure = null;
+            Dump = dump;
         }
 
-        internal RawResponse(RtmsOutcome failure)
+        internal RawResponse(RtmsOutcome failure, RtmsDumpEntry? dump)
         {
             Status = failure.HttpStatus ?? 0;
             ContentType = failure.ContentType;
             Body = Array.Empty<byte>();
             Length = 0;
             Failure = failure;
+            Dump = dump;
         }
 
         internal int Status { get; }
@@ -226,7 +244,14 @@ internal sealed class RtmsClient
 
         /// <summary>본문을 끝까지 받지 못함(네트워크 오류·시간 초과·크기 상한). null이면 판별기로 넘긴다.</summary>
         internal RtmsOutcome? Failure { get; }
+
+        /// <summary>원본 덤프(PRD §8, 계약 C20) — 꺼져 있거나 배포본이면 null. 판별 뒤 <see cref="FinishDump"/>가 파일을 쓴다.</summary>
+        internal RtmsDumpEntry? Dump { get; }
     }
+
+    /// <summary>원본 덤프 마무리(판별 결과 + 본문/파트 요약). 덤프가 꺼져 있으면 아무것도 하지 않고, 실패해도 결과에 영향이 없다.</summary>
+    private static void FinishDump(in RawResponse raw, RtmsOutcome outcome) =>
+        raw.Dump?.Complete(outcome, raw.Body, raw.Length, raw.ContentType);
 
     private async Task<RawResponse> SendAsync(
         string api, HttpMethod method, string pathAndQuery, string? bearerToken, string? jsonBody, bool isDownload,
@@ -239,6 +264,9 @@ internal sealed class RtmsClient
             (bearerToken is null ? string.Empty : $" 토큰 {RtmsLogText.MaskToken(bearerToken)}"));
 
         externalToken.ThrowIfCancellationRequested();
+
+        // 원본 덤프(개발용 빌드 + RTMS 덤프 켜짐일 때만, 계약 C20) — 요청마다 켜짐을 읽는다. 배포본은 언제나 null.
+        RtmsDumpEntry? dump = RtmsDump.Begin(api, method, _baseUrl + pathAndQuery);
 
         TimeSpan window = isDownload ? _noProgressTimeout : _requestTimeout;
         long cap = isDownload ? _maxDownloadBytes : MaxSmallResponseBytes;
@@ -253,7 +281,8 @@ internal sealed class RtmsClient
         try
         {
             using var request = new HttpRequestMessage(method, _baseUrl + pathAndQuery);
-            request.Headers.TryAddWithoutValidation("Accept", RtmsConstants.Accept);
+            // ③만 multipart를 받는다고 밝힌다(PRD §10 S11 — tbiz는 application/json만이면 ③을 text/plain 내부 오류로 돌려줌).
+            request.Headers.TryAddWithoutValidation("Accept", isDownload ? RtmsConstants.AcceptDownload : RtmsConstants.Accept);
             request.Headers.TryAddWithoutValidation("User-Agent", RtmsConstants.UserAgent);
             if (bearerToken is not null)
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", bearerToken);
@@ -261,21 +290,23 @@ internal sealed class RtmsClient
             request.Headers.ExpectContinue = false;
             if (jsonBody is not null)
                 request.Content = new StringContent(jsonBody, Utf8, "application/json");
+            dump?.CaptureRequest(request, bearerToken);
 
             response = await Http.SendAsync(request, HttpCompletionOption.ResponseHeadersRead, cts.Token).ConfigureAwait(false);
             HttpResponseMessage current = response;
             status = (int)current.StatusCode;
             contentType = ReadRawContentType(current);
+            dump?.CaptureResponse(current, contentType);
             long? total = current.Content?.Headers.ContentLength;
 
             if (total.HasValue && total.Value > cap)
             {
-                return Fail(api, RtmsOutcome.Malformed(
+                return Fail(api, dump, RtmsOutcome.Malformed(
                     $"응답 크기 상한 초과(Content-Length {total.Value} > {cap}바이트) — 받지 않음", null, status, contentType,
                     bodyPreviewNote: "(받지 않음)"));
             }
             if (current.Content is null)
-                return new RawResponse(status.Value, contentType, Array.Empty<byte>(), 0);
+                return new RawResponse(status.Value, contentType, Array.Empty<byte>(), 0, dump);
 
             // net48의 응답 스트림 ReadAsync는 취소 토큰을 지키지 않을 수 있다 — 취소(시간 초과·외부)되면 응답을 닫아 읽기를 깨운다.
             using (cts.Token.Register(() => current.Dispose()))
@@ -295,7 +326,7 @@ internal sealed class RtmsClient
                     received += read;
                     if (received > cap)
                     {
-                        return Fail(api, RtmsOutcome.Malformed(
+                        return Fail(api, dump, RtmsOutcome.Malformed(
                             $"응답 크기 상한 초과({cap}바이트 넘게 받음) — 받기 중단", null, status, contentType,
                             bodyPreviewNote: "(받기 중단 — 기록 안 함)"));
                     }
@@ -308,17 +339,18 @@ internal sealed class RtmsClient
 
                 if (total.HasValue && received < total.Value)
                 {
-                    return Fail(api, RtmsOutcome.NetworkError(
+                    return Fail(api, dump, RtmsOutcome.NetworkError(
                         $"응답이 중간에 끊김(받은 {received} / Content-Length {total.Value}바이트)", status, contentType));
                 }
 
                 // GetBuffer — 다시 복사하지 않는다(x86 메모리). 유효 길이는 buffer.Length.
-                return new RawResponse(status.Value, contentType, buffer.GetBuffer(), checked((int)buffer.Length));
+                return new RawResponse(status.Value, contentType, buffer.GetBuffer(), checked((int)buffer.Length), dump);
             }
         }
-        catch (OutOfMemoryException)
+        catch (OutOfMemoryException ex)
         {
-            return Fail(api, RtmsOutcome.Malformed($"메모리 부족(OutOfMemoryException) — 응답을 메모리에 담지 못함(받은 {received}바이트)",
+            dump?.CaptureException(ex, "메모리 부족");
+            return Fail(api, dump, RtmsOutcome.Malformed($"메모리 부족(OutOfMemoryException) — 응답을 메모리에 담지 못함(받은 {received}바이트)",
                 null, status, contentType, bodyPreviewNote: "(받기 중단 — 기록 안 함)"));
         }
         catch (Exception ex)
@@ -326,18 +358,22 @@ internal sealed class RtmsClient
             if (externalToken.IsCancellationRequested)
             {
                 FileLogger.Info(LogCategory.Update, $"[RTMS {api}] 호출자가 취소함(받은 {received}바이트)");
+                dump?.CaptureException(ex, "호출자 취소");
+                dump?.Complete(null, null, 0, contentType);
                 throw new OperationCanceledException($"RTMS {api} 호출자 취소", ex, externalToken);
             }
 
             if (cts.IsCancellationRequested)
             {
+                dump?.CaptureException(ex, "시간 초과");
                 string detail = isDownload
                     ? $"{window.TotalSeconds:0.#}초 동안 데이터를 받지 못함(받은 {received}바이트)"
                     : $"요청 전체 {window.TotalSeconds:0.#}초 초과";
-                return Fail(api, RtmsOutcome.Timeout(detail, status, contentType));
+                return Fail(api, dump, RtmsOutcome.Timeout(detail, status, contentType));
             }
 
-            return Fail(api, RtmsOutcome.NetworkError(DescribeException(ex), status, contentType));
+            dump?.CaptureException(ex, "네트워크 오류");
+            return Fail(api, dump, RtmsOutcome.NetworkError(DescribeException(ex), status, contentType));
         }
         finally
         {
@@ -345,10 +381,10 @@ internal sealed class RtmsClient
         }
     }
 
-    private static RawResponse Fail(string api, RtmsOutcome failure)
+    private static RawResponse Fail(string api, RtmsDumpEntry? dump, RtmsOutcome failure)
     {
         LogOutcome(api, failure, null, 0);
-        return new RawResponse(failure);
+        return new RawResponse(failure, dump);
     }
 
     // ------------------------------------------------------------------

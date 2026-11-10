@@ -1,5 +1,7 @@
 using System;
+using System.Globalization;
 using System.IO;
+using System.Linq;
 using System.Threading.Tasks;
 
 namespace KFTCTaxCAP.Services.Diagnostics;
@@ -11,6 +13,7 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 ///   2026-09-17 변경)에서 파싱한 날짜</b>다. <c>LastWriteTime</c>은
 ///   복사·백업으로 바뀔 수 있어 쓰지 않는다(PRD.md §1.2). Phase 47(2026-11-02 사용자 결정)부터 같은 폴더의
 ///   업데이트 로딩창 exe 로그 <c>updater_{yyyyMMdd}.log</c>도 같은 90일 규칙으로 지운다(docs/app_update/PRD.md §4.3).
+///   Phase 50(CP1 L-1)부터 RTMS 원본 덤프의 날짜 폴더 <c>rtms_dump\{yyyyMMdd}</c>도 폴더째 지운다(docs/app_update/PRD.md §8).
 /// - 파일명 패턴에 맞지 않는 파일(사용자가 넣어둔 파일 등)은 건드리지 않는다.
 /// - 실행 시점은 둘 — 앱 기동 시 1회(<see cref="RunAtStartup"/>, <c>App.xaml.cs</c> <c>OnStartup</c>)와
 ///   날짜가 바뀌어 새 로그 파일을 처음 쓸 때(<see cref="NotifyLogWritten"/>, <see cref="FileLogSink"/>가
@@ -103,7 +106,8 @@ public static class LogRetentionCleaner
 
     /// <summary>
     /// 폴더 하나를 정리한다(로그·알림 없이 건수만 돌려줌 — 자체 검사가 임시 폴더로 부른다). 대상은 앱 로그
-    /// (<c>KFTCTaxCAP{yyMMdd}.log</c>)와 로딩창 exe 로그(<c>updater_{yyyyMMdd}.log</c>, Phase 47 — PRD §4.3)이고, 그 밖 이름은 건드리지 않는다.
+    /// (<c>KFTCTaxCAP{yyMMdd}.log</c>)와 로딩창 exe 로그(<c>updater_{yyyyMMdd}.log</c>, Phase 47 — PRD §4.3), 하위 <c>rtms_dump\{yyyyMMdd}</c> 덤프 날짜 폴더
+    /// (Phase 50 — PRD §8, 폴더 하나 = 1건)이고, 그 밖 이름은 건드리지 않는다.
     /// </summary>
     internal static (int Deleted, int Failed) CleanDirectory(string directory, DateTime today)
     {
@@ -138,6 +142,48 @@ public static class LogRetentionCleaner
             }
         }
 
-        return (deletedCount, failedCount);
+        (int dumpDeleted, int dumpFailed) = CleanRtmsDumpFolders(Path.Combine(directory, LogPaths.RtmsDumpFolderName), cutoff);
+        return (deletedCount + dumpDeleted, failedCount + dumpFailed);
+    }
+
+    /// <summary>
+    /// RTMS 원본 덤프(docs/app_update/PRD.md §8 "로그 폴더라 90일 정리 대상", Phase 50 CP1 L-1) — <c>rtms_dump\yyyyMMdd</c> 날짜 폴더를 앱 로그와
+    /// 같은 기준(폴더 이름의 날짜가 <paramref name="cutoff"/>보다 앞이면 — 정확히 90일 전은 남김)으로 폴더째 지운다. 이름이 정확히 숫자 8자리이고 실제
+    /// 날짜인 폴더만 대상이고, 그 밖 폴더·파일은 건드리지 않는다. <c>rtms_dump</c>가 없으면 아무것도 하지 않는다(배포본은 덤프를 만들지 않으므로 보통 없음).
+    /// 폴더 하나를 지우지 못하면(잠긴 파일 등) 실패 1건으로 세고 다음 트리거 때 다시 시도한다 — 로그 파일 정리와 같은 처리.
+    /// </summary>
+    private static (int Deleted, int Failed) CleanRtmsDumpFolders(string dumpRoot, DateTime cutoff)
+    {
+        int deleted = 0;
+        int failed = 0;
+        if (!Directory.Exists(dumpRoot))
+            return (0, 0);
+
+        foreach (string folder in Directory.EnumerateDirectories(dumpRoot))
+        {
+            string name = Path.GetFileName(folder);
+            if (name.Length != 8 || !name.All(c => c >= '0' && c <= '9')
+                || !DateTime.TryParseExact(name, "yyyyMMdd", CultureInfo.InvariantCulture, DateTimeStyles.None, out DateTime folderDate))
+            {
+                continue;
+            }
+
+            if (folderDate.Date >= cutoff.Date)
+            {
+                continue;
+            }
+
+            try
+            {
+                Directory.Delete(folder, recursive: true);
+                deleted++;
+            }
+            catch
+            {
+                failed++;
+            }
+        }
+
+        return (deleted, failed);
     }
 }

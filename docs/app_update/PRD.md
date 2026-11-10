@@ -57,7 +57,7 @@ API의 프로그램 버전(`prog_ver_code`, `latestProgVerCode`, `progVerCode`)�
 | 항목 | 값 |
 |---|---|
 | 프로토콜 | HTTPS. 요청 값은 전부 **쿼리 문자열**(JSON 본문 없음, 서버팀 확인 2026-11-04), 응답은 ①②④ JSON·③ multipart |
-| 고정 헤더 | `Accept: application/json`, `User-Agent: TMSTRANSFER` |
+| 고정 헤더 | `Accept: application/json`(③만 `multipart/form-data, application/json` — §10 S11, 2026-11-09 실측·사용자 확정), `User-Agent: TMSTRANSFER` |
 | 인증 | ②③④는 `Authorization: Bearer <token>`(① 응답의 `token`) |
 | 서버 | VAN Mode `R` → `https://biz.kftcvan.or.kr`, `OT`/`IT` → `https://tbiz.kftcvan.or.kr` (사용자 확정. 설계서의 토큰 API URL 기준, ②③④ URL은 설계서에 비어 있음 → 서버팀 확인) |
 | 응답 공통 | `respCode`(3자리, `000` 정상), `respMessage` |
@@ -80,7 +80,13 @@ API의 프로그램 버전(`prog_ver_code`, `latestProgVerCode`, `progVerCode`)�
 
 1. `multipart/*` → 파트에서 `respCode`·`respMessage`를 읽는다.
 2. `application/json` → JSON에서 `respCode`·`respMessage`를 읽는다. **③ 다운로드라도 토큰 오류는 JSON으로 온다**(사용자 확정 2026-11-02).
-3. 그 밖(`text/plain`·HTML 등) 또는 1·2에서 `respCode`를 못 찾음 → **응답 형식 오류**. 본문 앞부분(최대 200자)을 메시지로 남긴다.
+2-1. **깨진 JSON에서 거절 코드 읽기**(사용자 확정 2026-11-05, Phase 50): multipart가 아니고, 2에서 JSON으로 읽지 못했거나
+   `Content-Type`이 JSON이 아닌데(없음 포함), 본문이 (BOM·앞 공백을 빼고) `{`로 시작하고 `"respCode"` 뒤에 따옴표로 시작하는 숫자 3자리가
+   보이면(정규식 `"respCode"\s*:\s*"(\d{3})`) — 그 코드가 **`000`이 아닐 때만 거절(Rejected)**로 본다. `000`이면 이 경로로 성공 처리하지
+   않고 3(응답 형식 오류)으로 둔다. `respMessage`는 같은 방식으로 읽히면 담고 아니면 비운다. 근거: S12 실측 ④ `300` 응답
+   `{"respCode": "300,"respMessage": …}`(따옴표 빠짐·`Content-Type` 없음) — 이걸 "응답 없음"으로 보면 ④를 끝없이 재전송한다(§4.2).
+   판별기 한 곳에서 처리하므로 ①~④ 모두 같은 규칙. 로그에는 "깨진 JSON에서 respCode 읽음"과 본문 앞부분을 남긴다.
+3. 그 밖(`text/plain`·HTML 등) 또는 1·2·2-1에서 `respCode`를 못 찾음 → **응답 형식 오류**. 본문 앞부분(최대 200자)을 메시지로 남긴다.
 4. 판정은 여전히 `respCode`로만 한다(§3.1). HTTP 상태는 로그에 남기되, 본문이 없거나 비어 있으면(HTTP 4xx·5xx 등) 3과 같이 처리한다.
 - 모든 경우에 **HTTP 상태·`Content-Type`·본문 앞부분을 로그에 남긴다**(토큰 원문은 남기지 않음) — 서버팀에 그대로 전달할 수 있게.
 - **`respCode` ≠ `000`이면 응답코드 종류와 상관없이 그 자리에서 종료한다 — 재시도하지 않는다**(사용자 확정 2026-11-02). 토큰 만료는
@@ -173,7 +179,7 @@ API의 프로그램 버전(`prog_ver_code`, `latestProgVerCode`, `progVerCode`)�
   - .NET Framework 4.8에는 multipart **응답** 파서가 기본 제공되지 않는다 → boundary(응답 `Content-Type`)로 바이트 단위 분리하는
     파서를 직접 둔다(파일 파트는 바이너리이므로 문자열로 바꾸지 않는다). 패키지 추가(`Microsoft.AspNet.WebApi.Client`)는 하지 않는다(제안).
 - **검증**: 받은 `fileAttachment` 파트 바이트 수 = `fileLength`, 해시 = `fileProgHash`. 하나라도 다르면 설치하지 않고 중단한다.
-  `fileProgHash`는 **`fileAttachment` 파트 바이트의 SHA-256, 소문자 hex 64자**(사용자 확정 2026-11-02) — 대소문자 무시로 비교한다.
+  `fileProgHash`는 **`fileAttachment` 파트 바이트의 SHA-256, 소문자 hex 64자**(사용자 확정 2026-11-02) — 대소문자 무시로 비교한다. 서버가 첨부파일 등록 때 직접 계산한다(등록 화면에 입력하지 않음 — 사용자 확인 2026-11-09).
 - **오류 응답도 multipart**다(2026-11-02 샘플) — `respCode`·`respMessage` 두 파트만 오고 파일 파트는 없다. 예: 없는 버전 요청 →
   `respCode=320`, `respMessage=프로그램 버전 정보 없음`. 앱은 `respCode`를 먼저 읽고 `000`이 아니면 파일 파트를 찾지 않는다.
   응답이 multipart가 아니면(토큰 오류 등) §3.1.1 순서로 처리한다 — JSON이면 그 `respCode`를 쓰고, text 등이면 응답 형식 오류.
@@ -189,10 +195,10 @@ API의 프로그램 버전(`prog_ver_code`, `latestProgVerCode`, `progVerCode`)�
 | `model_code` | 3 | `P92` |
 | `prog_type_code` | 4 | `1100` |
 | `prog_ver_code` | 4 | 설치를 마친(= 지금 실행 중인) 새 버전 |
-| `reg_no` | 10 | `1048145690` — **개발·테스트용 고정값**(서버 등록 쌍). 실제 값 `2208201439` (사용자 확정 2026-11-05) |
-| `term_no` | 10 | `KO97111399` — **개발·테스트용 고정값**(서버 등록 쌍). 실제 값 `010000160000GIRO`(16자)는 서버의 10자리 제한이 풀린 뒤 사용 (사용자 확정 2026-11-05) |
+| `reg_no` | 10 | `2208201439` — 실제 값(서버 등록 쌍, 2026-11-10 사용자 확정·tbiz `000`). 이전 테스트 고정값 `1048145690`은 쓰지 않음 |
+| `term_no` | 16 | `010000160000GIRO` — 실제 값(서버 등록 쌍). 서버 DB `term_no`가 `VARCHAR2(16)`으로 늘어(2026-11-10) 10자리 테스트 고정값 `KO97111399` 대신 사용 |
 
-- **서버 검증(서버 로직 확인 2026-11-05)**: 서버는 `term_no`를 **10자리까지만** 받고, `reg_no`+`term_no` 조합이 서버에 **등록된 값**인지 확인해 아니면 오류코드를 준다. 앞선 `300`은 16자리 `term_no`·미등록 쌍 때문이었다.
+- **서버 검증(서버 로직 확인 2026-11-05, 갱신 2026-11-10)**: 서버는 `reg_no`+`term_no` 조합이 서버에 **등록된 값**인지 확인해 아니면 `323 터미널 정보 없음`(정상 JSON)을 준다. `term_no` 길이는 10자리 → **16자리**(서버 DB 변경 2026-11-10). 앞선 `300`(S12)은 16자리 `term_no`·미등록 쌍 때문이었다.
 - 필드명은 **`term_unique_no`**다(서버팀 확인 2026-11-04 — 설계서의 `pos_uniqure_no`는 틀림. `pos_uniqure_no`·`pos_unique_no`로 보냈을 때는 `300 잘못된 요청`).
 - 설계서 샘플 JSON의 `current_ver_code`는 표의 `prog_ver_code`와 다르다 → 표를 따른다(서버팀 확인).
 - **키오스크 고유번호가 비어 있으면 업데이트 자체를 시작하지 않는다**(사용자 확정, §5.4·§6.3).
@@ -233,6 +239,7 @@ KFTCTaxCAP_Update_<4자리>.zip            ← 서버(RTMS)에 등록하는 파�
     시도 횟수 상한은 두지 않는다. 매 시도마다 토큰을 새로 발급한다(§3.2).
   - **재전송하는 경우 = 서버 응답을 받지 못했을 때만**: 네트워크 오류, 시간 초과, `respCode`가 없는 응답(text·HTML 오류, 본문 없는 HTTP 5xx 등, §3.1.1).
     HTTP 상태는 보지 않는다 — HTTP 5xx라도 본문에 `respCode`가 있으면 아래 "멈추는 경우"를 따른다(§3.1 "`respCode`로만 판정", 2026-11-02 CP1에서 문구 정리).
+    깨진 JSON이라도 §3.1.1 2-1로 `000`이 아닌 `respCode`를 읽으면 "응답 받음(거절)"이라 멈춘다(2026-11-05).
   - **멈추는 경우**: ① `000` → 대기 삭제 ② `respCode`가 있는데 `000`이 아님 → 서버가 명확히 거절한 것이므로 대기 삭제 + ERROR 로그
     ("`000`이 아니면 종료" 원칙, §3.1.1) ③ 그사이 다시 업데이트돼 실행 버전이 바뀜 → 이전 대기는 버리고 새 목표 버전으로 다시 시작.
   - 실패한 시도마다 WARN, 멈출 때(성공·거절) INFO/ERROR를 남긴다.
@@ -367,6 +374,9 @@ KFTCTaxCAP_Update_<4자리>.zip            ← 서버(RTMS)에 등록하는 파�
 | 업데이트 뒤 홈 창 | 새 버전이 홈 화면으로 뜰 때(수동 업데이트, 자동 업데이트 중 직접 실행) **홈 창을 맨 앞으로** — 로딩창 exe가 새 앱에 앞으로 올 권한을 넘기고(`AllowSetForegroundWindow`), 새 앱도 업데이트 직후 기동이면 홈 창을 활성화(둘 다) | 2026-11-04 사용자 확정(Phase 48 M6 인계) |
 | 로딩창 exe 글꼴 | **Pretendard 3개(Regular·Bold·Medium)를 exe 내부 리소스로 넣는다**(단일 exe 유지, exe 약 8MB). 컴팩트 모드는 앱처럼 맑은 고딕 + 컴팩트 수치. **컴팩트 여부는 앱이 실행 인자로 넘긴다**(앱이 실제로 쓴 모드 — 규칙을 두 곳에 두지 않음) | 2026-11-04 사용자 확정 |
 | 업데이트 결과 알림 수치(실화면 확정) | 카드 폭 **340 / 컴팩트 310**, 모서리 12, 안쪽 여백 18,16,20,16 / 16,14,18,14, 아이콘(알림창 `AlertIcon` 40) 옆 글자 간격 14 / 12, 제목 15 / 14 · 본문 13 / 12(본문 위 3 / 2), 그림자 여백 32,24,32,40(알림창 계열) — 창은 작업 영역 오른쪽 아래 모서리에 붙고 카드는 그림자 여백만큼 안쪽. 문구 폭 검사는 카드 글자 영역(246 / 222) 기준(`AlertFixedPhraseSelfTest`) | 2026-11-04 사용자 확정 — **일반(1920×1080)·컴팩트(1024×768 실제 해상도, 자동 선택) 실화면 확인**(`--update-gallery`). 클릭 닫기·포커스는 E2E에서 확인 |
+| 업데이트 결과 알림 — 수동 업데이트(실기 개선) | **수동 업데이트 뒤에는 오른쪽 아래 카드 대신 알림창(확인 버튼)** — 성공 `AlertKind.Success` "업데이트 완료" / "Ver 1.0.3으로 업데이트했습니다", 설치 실패(롤백) `AlertKind.Error` "업데이트에 실패했습니다" / "Ver 1.0.2로 계속 사용합니다"(카드와 같은 문구·조사 규칙). 홈 창 위에 뜨고 확인을 눌러야 닫힘. **자동 업데이트는 오른쪽 아래 카드 그대로(5초)**. 수동·자동 구분은 앱이 핸드오프 때 남기는 값으로 한다 | 2026-11-10 사용자 확정(통신 PC 실기 — 자리를 비우면 5초 카드를 놓침) |
+| 로딩창 exe 설치 진행률(실기 개선) | 3단계 "설치"에서 **실제 진행률 + 경과 시간** — 로딩창 exe가 설치 로그(`/LOG`)를 읽어 파일 복사 수로 막대를 채우고(예: "파일 복사 중 12/21"), 경과 시간("0:42")을 함께 보인다(막대 오른쪽 "굵은 % · m:ss" — 앱 로딩창 2단계 "% · MB" 자리). 예상 파일 수 = 설치 전 앱 폴더 파일 수(`unins*.dat`·하위 폴더 제외), 99% 상한. 단계 문구: 설치를 준비하는 중 / 파일 복사 중 n/N / 설치를 마무리하는 중 / Visual C++ 런타임 설치 중. 로그를 못 읽으면 흐르는 막대 + 기존 문구 + 경과 시간(실측: Inno 로그는 설치 중 실시간으로 써짐, 2026-11-10) | 2026-11-10 사용자 확정(통신 PC 실기 — 멈춘 건지 알 수 없음) |
+| 아래 버튼 안쪽 여백(일반 화면) | `ReaderBottomBtnPadding` **16,8 → 16,2**(컴팩트와 같은 값) — 높이 32에서 글씨 공간이 14px라 Pretendard 굵은 14 위아래가 잘려 "눌려 보임". 업데이트 창·전체 내역·가맹점 설정·리더기 설정 아래 버튼 모두 | 2026-11-10 사용자 확정(통신 PC 실기) |
 | 로딩창 exe 디자인(실화면 대조) | 앱 로딩창과 **같음** — 일반 524×402·컴팩트 484×341, 픽셀 비교에서 다른 곳은 흐르는 막대 위치뿐, `Themes` 95개 키 값 일치(CP1) | 2026-11-04 메인·CP1 확인 |
 | 앱 로딩창 구현 시점 | **Phase 48에서 A안 그대로 완성**(수동 업데이트가 씀). Phase 49는 버전 확인 단계 진입(자동)·로딩창 exe 맞추기·결과 알림(토스트에서 변경, 아래 행) | 2026-11-03 사용자 확정 — ROADMAP의 "로딩창 디자인 = Phase 49"를 앞당김 |
 | 로딩창 취소 | 없음(§9 #6) | 2026-11-03 사용자 확정 |
@@ -450,6 +460,16 @@ KFTCTaxCAP_Update_<4자리>.zip            ← 서버(RTMS)에 등록하는 파�
     다시 띄운 새 버전은 실행 인자를 받지 않으므로(배포본은 `--tray` 외 인자를 무시, `App.xaml.cs`) 인자로는 ④까지 가짜 서버로 보낼 수 없다.
   - **배포본(`KFTC_DISTRIBUTION`)은 이 값을 읽지 않는다**(현장에 남은 값 때문에 엉뚱한 서버로 가는 것 방지). 설치까지 하는 E2E는 배포
     플래그 없이 빌드한 **개발용 설치 파일**로 한다(ROADMAP Phase 47).
+- **다른 PC 실측 자료 — 원본 덤프 + 수집 스크립트**(사용자 요구 2026-11-05, Phase 50): 개발 PC는 tbiz에 연결되지 않아 실측은 통신 PC에서
+  사용자가 하고, 그 결과를 **zip 하나**로 받아 개발 PC에서 분석한다.
+  - **원본 덤프**: 개발용 빌드(배포 플래그 없음)에서 레지스트리 `UPDATE\RTMS_DUMP`가 `1`이면 ①~④ 요청·응답을 한 건씩 파일로 남긴다
+    (`C:\KFTC_PosAgent\KFTCTaxLog\rtms_dump\yyyyMMdd\HHmmss_fff_<api>.txt` — 로그 폴더라 90일 정리 대상). 내용: 요청 메서드·URL(쿼리 포함)·
+    요청 헤더(`Authorization`은 앞 10자 + `…`), 응답 HTTP 상태·응답 헤더 전체·본문(텍스트면 전부, 상한 64KB — 토큰은 §8 로그 가리기와 같이 가림),
+    ③ 성공 응답은 zip 바이트 대신 파트 요약(이름·Content-Type·바이트 수·`fileLength`·`fileProgHash`·받은 파일 SHA-256), 판별 결과(종류·respCode·
+    상세), 걸린 시간·실패 예외. **배포본은 이 값을 읽지 않는다**(`RTMS_BASE_URL`과 같은 규칙). 덤프 실패는 통신 결과에 영향을 주지 않는다.
+  - **통신 PC 스크립트**(`scripts/tbiz_check/`): `1_준비.bat`(덤프 켜기·`RTMS_BASE_URL` 지우기·현재 상태 표시) → 절차서대로 시험 →
+    `2_수집.bat`(바탕화면에 `KFTCTaxCAP_tbiz_<시각>.zip` — 앱·updater 로그, 덤프, `%TEMP%` 설치 로그, 레지스트리 `UPDATE` 키·VAN Mode·키오스크
+    고유번호(세무서 사업자번호 + 일련번호라 가리지 않음 — 앱 로그 ④ 요청 줄에도 이미 남음), 설치 exe 버전, OS·.NET 버전, 같은 폴더 `rtms_test_*` 결과). 사용자는 **이 zip만** 개발 PC로 가져온다.
 - **버전 변환**(§2)은 한 곳(예: `AppVersionInfo` 또는 별도 클래스)에만 두고 단위 검증한다.
 - **TLS 설정은 프로세스 전역**: `ServicePointManager.SecurityProtocol |= Tls12`. 앱 기본값이 SystemDefault(0)라 결과는 "TLS 1.2만"이다
   (Win10+의 TLS 1.3 협상도 꺼짐). Win7은 SystemDefault로는 1.2가 켜지지 않으므로 명시가 필요하다. 이후 다른 HTTPS 기능(로그 서버 전송 등)도 이 설정을
@@ -484,15 +504,34 @@ KFTCTaxCAP_Update_<4자리>.zip            ← 서버(RTMS)에 등록하는 파�
 | S2 | ② GET 요청값을 쿼리 문자열로 보내면 되는지(설계서에는 Request Body로 적힘) |
 | S3 | ~~② `progDetail` / `progDeatil` 철자, `updateList` 정렬 순서, 최신 버전 항목 포함 여부~~ → **샘플로 확인(2026-11-02)**: `progDetail`, 오름차순, 최신 포함(§3.3). 정렬이 항상 보장되는지만 남음(앱에서 재정렬하므로 영향 없음) |
 | S4 | ③ 요청 `prog_ver_code` = 받을 버전이 맞는지, 이전(하향) 버전도 내려주는지 |
-| S5 | ~~③ 응답 형식~~ → **완료(2026-11-02)**: 파트 이름 설계서대로 서버 반영 확인, `fileProgHash` = SHA-256, 오류도 multipart(`respCode`·`respMessage`만) — §3.4. 남은 것: 실제 업데이트 zip으로 SHA-256 일치 실측 |
-| S6 | ~~④ `term_no` 길이 10 vs `010000160000GIRO`(16자), `pos_uniqure_no` 철자, 샘플의 `current_ver_code`~~ → **해소(2026-11-05)**: 서버는 `term_no`를 10자리까지만 받고 `reg_no`+`term_no` 등록 쌍을 검증한다(§3.5) — 개발은 등록된 테스트 쌍 고정값. 필드명은 `term_unique_no`(설계서 `pos_uniqure_no`는 틀림). 샘플의 `current_ver_code`는 표의 `prog_ver_code`를 따른다. 남은 것: 10자리 제한이 풀리면 실제 값(`reg_no=2208201439`, `term_no=010000160000GIRO`)으로 교체 |
+| S5 | ~~③ 응답 형식~~ → **완료(2026-11-02)**: 파트 이름 설계서대로 서버 반영 확인, `fileProgHash` = SHA-256, 오류도 multipart(`respCode`·`respMessage`만) — §3.4. **2026-11-09 tbiz 실측: 앱 zip 0102·0103·0104 모두 `fileAttachment` SHA-256 = 개발 PC에서 만든 zip의 SHA-256 = 서버가 계산한 `fileProgHash`** |
+| S6 | ~~④ `term_no` 길이 10 vs `010000160000GIRO`(16자), `pos_uniqure_no` 철자, 샘플의 `current_ver_code`~~ → **해소(2026-11-05)**: 서버는 `term_no`를 10자리까지만 받고 `reg_no`+`term_no` 등록 쌍을 검증한다(§3.5) — 개발은 등록된 테스트 쌍 고정값. 필드명은 `term_unique_no`(설계서 `pos_uniqure_no`는 틀림). 샘플의 `current_ver_code`는 표의 `prog_ver_code`를 따른다. **2026-11-10 완료**: 서버 DB `term_no` → `VARCHAR2(16)`, 실제 쌍(`reg_no=2208201439`, `term_no=010000160000GIRO`) tbiz ④ `000` → 앱 고정값 교체(사용자 확정) |
 | S7 | ① 응답코드 `900` 외 오류 코드, ②③④ 오류 코드 목록(설계서에는 `000`만 있음). 확인된 것: ③ `320` 프로그램 버전 정보 없음(2026-11-02) |
 | S8 | 서버 TLS 설정이 Win7 SP1 클라이언트와 맞는지 |
 | S9 | **2026-10-26 실측**: tbiz ① `GET /token/tmstransfer?terminalProductNumber=010000160000GIRO&terminalId=010000160000GIRO` → HTTP 200, `text/plain;charset=UTF-8`, 본문 "요청하신 작업을 진행하는 중 내부 오류가 발생했습니다."(`respCode` 없음). → **원인: 파라미터 이름 오류**(카멜 표기로 보냄 — 스네이크 표기가 맞음, §3.2). 잘못된 파라미터에도 JSON 응답코드 없이 text/plain이 오는 점은 서버팀 참고. (참고: 개발 PC에서는 tbiz 443 TCP 연결 자체가 시간 초과 — 접속 허용 IP 확인) |
-| S11 | ③ 다운로드 요청에도 고정 헤더 `Accept: application/json`을 보낸다(§3.1). 서버가 응답 형식을 엄격히 따지면 multipart 응답에 406이 올 수 있다 — 실서버로 확인(2026-11-02 CP1) · **2026-11-05 상태: 미확인** — 쿼리 방식 실측은 ③에 `Accept: multipart/form-data`로만 했다. 앱의 `application/json`으로도 정상인지 `scripts/rtms_api_test.ps1`의 `$ACCEPT_DOWNLOAD`를 바꿔 확인 필요 |
+| S11 | ③ 다운로드 요청에도 고정 헤더 `Accept: application/json`을 보낸다(§3.1). 서버가 응답 형식을 엄격히 따지면 multipart 응답에 406이 올 수 있다 — 실서버로 확인(2026-11-02 CP1) · **2026-11-05 상태: 미확인** — 쿼리 방식 실측은 ③에 `Accept: multipart/form-data`로만 했다. 앱의 `application/json`으로도 정상인지 `scripts/rtms_api_test.ps1`의 `$ACCEPT_DOWNLOAD`를 바꿔 확인 필요 · **Phase 50(2026-11-05 사용자 확정)**: 앱 값은 실측 뒤 정한다. 가짜 서버는 평소 Accept를 보지 않고, 엄격 시나리오 `download-accept-strict`(Accept에 `multipart/form-data`·`multipart/*`·`*/*`가 없으면 HTTP 406 + Spring 오류 JSON, `respCode` 없음)로 406일 때 앱 동작(응답 형식 오류)을 미리 확인한다. 실측은 통신 PC 절차서(`scripts/tbiz_check/`) |
 | S10 | ~~토큰 오류·만료 응답~~ → **종료(2026-11-02)**: 모양은 JSON 확정. 응답코드 값은 재시도를 하지 않기로 해 확인 불필요(`000`이 아니면 종료, §3.1.1) |
 | S12 | **2026-11-04 tbiz 실측**(다른 PC, `scripts/rtms_api_test.ps1` — 오늘 수정본: ③④ 쿼리 문자열, `pos_unique_no`, ③ `Accept: multipart/form-data`, 주석 "서버팀 안내/확인 2026-11-04"). ① JSON `000` / ② 쿼리 문자열 `000`(내역 0102~0104, S2 확인) / ③ **쿼리 문자열 POST**로 multipart `000`(파트 이름 §3.4와 같음, `Content-Type: multipart/form-data; boundary=…;charset=UTF-8`, chunked, 파일은 서버팀 테스트 로그 zip) / ④ **쿼리 문자열**·`pos_unique_no=1234567890B`로 `300 잘못된 요청`(필드명은 이후 `term_unique_no`로 확정) — **응답 JSON이 깨짐**(`{"respCode": "300,"respMessage": …}` 따옴표 빠짐, `Content-Type` 없음). **앱 구현과 다른 점**: ③④ 요청 방식(앱 = JSON 본문), ④ 필드 철자(앱 = 설계서 `pos_uniqure_no`), ③ `Accept`(앱 = `application/json`, S11). 깨진 ④ 응답은 앱이 "응답 없음"으로 보아 백그라운드 재전송을 끝없이 반복하게 됨 → 서버팀에 응답 형식 수정 요청 + ④ `300`의 원인(값·필드·방식) 확인. **반영은 Phase 50**(사용자 결정 2026-11-04) → **2026-11-05 S13에서 원인 규명·앱 반영 완료**(아래 "앱 구현과 다른 점"은 해소됨) |
 | S13 | **2026-11-05 tbiz 실측 재확인**(`scripts/rtms_api_test.ps1`): ①~④ 전부 `000`. ③ 쿼리 문자열 POST(`Accept: multipart/form-data`)로 multipart 정상, ④ 쿼리 문자열 `term_unique_no=12345678912&model_code=P92&prog_type_code=1100&prog_ver_code=0102&reg_no=1048145690&term_no=KO97111399` → `{"respCode":"000","respMessage":"정상 완료","nonce":null}`(정상 JSON, `Content-Type: application/json`). S12의 `300`은 `term_no` 16자리(서버 10자리 제한)와 `reg_no`+`term_no` 미등록 쌍 때문이었고, 응답 JSON 깨짐도 그 오류 경로에서만 보였다. ④ 응답에 설계서에 없는 `"nonce":null`이 온다(앱은 `respCode`만 읽어 영향 없음 — 용도는 서버팀 확인). 서버 토큰의 `authorizedUris`는 `/tmstransfer/program/download/confirm` 앞 `/`가 채워졌다. **앱 반영 완료**: ③④ 쿼리 방식·`term_unique_no`·테스트 고정값(커밋 `9ed0c1e`) |
+| S14 | **2026-11-09 확인 — §10 정리 표 S14 행** · (이전 기록) **④ 거절(`300`) 응답 모양 — 미확인**(2026-11-05): S13은 정상 경로(`000`)만 지났다. S12의 깨진 JSON이 오류 경로에 아직 남았는지는 통신 PC에서 `term_no`를 일부러 16자리로 보내 확인한다(절차서). 앱은 깨진 본문에서도 `000`이 아닌 `respCode`를 읽어 멈춘다(§3.1.1 2-1, 사용자 확정 2026-11-05). 가짜 서버: 등록 쌍(`1048145690`/`KO97111399`)이 아니거나 `term_no` 10자리 초과면 `300` 정상 JSON(`"nonce":null` 포함), 깨진 모양은 시나리오 `confirm-300-broken` |
+
+### §10 정리 (Phase 50, 2026-11-05)
+
+개발 PC는 tbiz에 연결되지 않는다. 그래서 아래 "통신 PC 실측 대기"는 사용자가 통신 PC에서 `scripts/tbiz_check/절차서.md`대로 확인하고, 결과 zip을 받아 이 표를 갱신한다.
+
+| # | 상태 | 내용 |
+|---|---|---|
+| S1 URL | **tbiz 확정 / 운영 확인 불가** | tbiz는 ①~④가 같은 호스트·설계서 경로다(S12·S13 실측). 운영(`biz`)은 확인 불가 — 사유: 운영 서버에 ②③④가 아직 배포되지 않았고 개발 PC에서는 접속할 수 없다. 운영 배포 때 `rtms_api_test.bat -HostUrl https://biz.kftcvan.or.kr`로 확인한다 |
+| S2 ② 쿼리 | 확정 | S12 |
+| S3 정렬 | 종료 | 앱이 다시 정렬하므로 서버 보장 여부는 영향이 없다 |
+| S4 하향 다운로드 | **확정(2026-11-10 앱 E2E)** | ③ 요청에는 받을 버전만 있어 서버는 상향·하향을 구분하지 않고 등록된 버전이면 내려준다. 통신 PC 앱 하향(1.0.3 → 1.0.2) 끝까지 성공 — ③ `000`·해시 일치·설치 0·④ `000` |
+| S5 실제 zip SHA-256 | **확인(2026-11-09)** | 0102·0103·0104 일치(스크립트 ③, 통신 PC) |
+| S6 실제 `reg_no`·`term_no` | **확인(2026-11-10) → 앱 교체** | 서버 DB `term_no` 16자리, 실제 쌍 스크립트 ④ `000`. `UpdateIdentity`를 실제 값으로, 가짜 서버 등록 쌍도 실제 쌍 하나(길이 16 초과·미등록 → `323`). 앱으로 하는 ④ 실측은 통신 PC 3단계 |
+| S7 오류 코드 목록 | 종료 | 확인된 코드: ① `900`, ③ `320`, ④ `300`(S12)·`323 터미널 정보 없음`(미등록 쌍, 2026-11-09~10). 앱은 `000`이 아니면 종료하므로 목록이 없어도 동작은 같다. 목록은 서버팀 문서가 나오면 기록만 한다 |
+| S8 TLS·Win7 | **확인 불가** | 사유: Win7 실기가 없다. `2_수집.bat`이 TLS 1.2 핸드셰이크 시험 결과를 담으므로, Win7 PC에서 실행하면 확인할 수 있다(WMF 5.1 필요) |
+| S11 ③ Accept | **확인(2026-11-09) → 앱 수정** | `application/json`만이면 HTTP 200 `text/plain;charset=UTF-8` "요청하신 작업을 진행하는 중 내부 오류가 발생했습니다."(앱 → "서버 응답을 해석할 수 없습니다"), `multipart/form-data`·`multipart/form-data, application/json`은 multipart `000`. 앱 ③ = `multipart/form-data, application/json`(사용자 확정). 가짜 서버 `download-accept-strict`도 이 모양으로 |
+| S13 ④ `nonce` | **확인 불가(앱 영향 없음)** | 사유: 용도는 서버팀 답변을 기다리는 중이다. 앱은 `respCode`만 읽고, 가짜 서버도 `"nonce":null`을 보낸다(하네스 통과) |
+| S14 ④ 거절 모양 | **확인(2026-11-09)** | 16자리 `term_no` → `{"respCode":"323","respMessage":"터미널 정보 없음","nonce":null}`, `Content-Type: application/json;charset=UTF-8` — 정상 JSON(S12 깨진 모양 안 나옴, 코드 `300` → `323`). 앱은 거절로 멈춤. 2-1 방어(깨진 JSON)는 유지. 가짜 서버 검사 코드도 `323`(사용자 확정) |
 
 ## §11 추후 고려 (이번 범위 밖 — 기록만)
 
