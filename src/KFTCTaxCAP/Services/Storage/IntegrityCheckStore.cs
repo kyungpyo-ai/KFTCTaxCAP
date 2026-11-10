@@ -14,8 +14,8 @@ namespace KFTCTaxCAP.Services.Storage;
 /// 것은 Storage의 책임이지 Protocol이 아니며, WPF 타입(Visibility/Dispatcher 등)은 알지 못한다.
 ///
 /// - 패키지: <c>Microsoft.Data.Sqlite</c>(P11-1에서 채택 — 이유는 development_plan.md 참고).
-/// - DB 파일 위치: <c>%LOCALAPPDATA%\KFTCTaxCAP\</c> — Phase 8의 <see cref="FileLogger"/>가
-///   로그를 두는 폴더와 같은 규칙(설치 폴더는 쓰기 권한 문제로 부적합).
+/// - DB 파일 위치: <c>C:\KFTC_PosAgent\KFTCTaxData\</c>(<see cref="DataDirectory"/>) — 계정과 무관한 고정 경로(2026-11-10 변경,
+///   이전은 <c>%LOCALAPPDATA%\KFTCTaxCAP\</c>). 설치 폴더는 업데이트·제거 때 지워질 수 있어 부적합.
 /// - 모든 공개 메서드는 예외를 밖으로 던지지 않는다(P11-4, PRD §9) — DB 파일 손상/잠김/디스크
 ///   문제가 있어도 앱이 죽지 않아야 한다. 실패는 반환값으로 표현하고 <see cref="FileLogger"/>에
 ///   원인을 남긴다.
@@ -64,10 +64,56 @@ public sealed class IntegrityCheckStore
     /// </summary>
     internal static string DefaultDatabasePath()
     {
-        string dir = Path.Combine(
-            Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
-            "KFTCTaxCAP");
-        return Path.Combine(dir, "integrity_check.db");
+        string path = Path.Combine(DataDirectory, DatabaseFileName);
+        MigrateLegacyDatabaseOnce(path);
+        return path;
+    }
+
+    /// <summary>
+    /// DB 폴더 — Windows 사용자 계정과 무관한 고정 경로(2026-11-10 사용자 결정). 이전에는 <c>%LOCALAPPDATA%\KFTCTaxCAP\</c>
+    /// 였고 로그인 계정(또는 UAC 승격 계정)에 따라 파일이 갈릴 수 있었다. 로그 폴더(<c>KFTCTaxLog</c>, 90일 정리·반출 대상)와는
+    /// 섞지 않고 같은 <c>C:\KFTC_PosAgent\</c> 아래 별도 폴더로 둔다.
+    /// </summary>
+    internal const string DataDirectory = @"C:\KFTC_PosAgent\KFTCTaxData";
+
+    private const string DatabaseFileName = "integrity_check.db";
+
+    private static readonly object MigrationSync = new();
+    private static bool _legacyMigrationDone;
+
+    /// <summary>
+    /// 이전 경로(<c>%LOCALAPPDATA%\KFTCTaxCAP\integrity_check.db</c>)에 DB가 있고 새 경로에는 없으면 한 번 복사한다 — 이미 설치된 PC에서
+    /// 직전 거래 데이터가 끊기지 않게 하려는 것이다. 옛 파일은 지우지 않는다(되돌릴 수 있게). 프로세스당 1회만 시도하고, 실패는 WARN만
+    /// 남기고 삼킨다(새 경로에 빈 DB가 생겨 정상 동작 — 이 클래스의 "예외 미전파" 원칙, PRD §9).
+    /// </summary>
+    private static void MigrateLegacyDatabaseOnce(string newPath)
+    {
+        lock (MigrationSync)
+        {
+            if (_legacyMigrationDone)
+                return;
+            _legacyMigrationDone = true;
+        }
+
+        try
+        {
+            if (File.Exists(newPath))
+                return;
+
+            string legacyPath = Path.Combine(
+                Environment.GetFolderPath(Environment.SpecialFolder.LocalApplicationData),
+                "KFTCTaxCAP", DatabaseFileName);
+            if (!File.Exists(legacyPath))
+                return;
+
+            Directory.CreateDirectory(DataDirectory);
+            File.Copy(legacyPath, newPath, overwrite: false);
+            FileLogger.Info(LogCategory.App, "DB 경로 이전 — 이전 위치의 DB를 새 위치로 복사함");
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.App, $"DB 경로 이전 실패(새 위치에 빈 DB로 시작): {ex.GetType().Name} - {ex.Message}");
+        }
     }
 
     /// <summary>

@@ -105,7 +105,7 @@ Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "설치 후 �
 [UninstallRun]
 Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""{#AppName}"" /f"; Flags: runhidden; RunOnceId: "DeleteTask"
 
-; 제거 시 데이터는 남긴다(2026-10-15 결정): C:\KFTC_PosAgent\KFTCTaxLog\(로그), %LOCALAPPDATA%\KFTCTaxCAP\(DB),
+; 제거 시 데이터는 남긴다(2026-10-15 결정): C:\KFTC_PosAgent\KFTCTaxLog\(로그), C:\KFTC_PosAgent\KFTCTaxData\(DB — 2026-11-10 계정 무관 고정 경로로 이전),
 ; HKCU\Software\KFTC_VAN\KFTCTaxCAP\(설정)은 지우지 않는다. 그래서 [UninstallDelete]·레지스트리 삭제 항목이 없다.
 
 [Code]
