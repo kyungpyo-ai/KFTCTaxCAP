@@ -238,17 +238,19 @@ public sealed class UpdaterViewModel : INotifyPropertyChanged
     /// <summary>
     /// 3단계 설치 진행(계약 C23). 3단계가 아니면(이미 4단계로 넘어간 뒤 늦게 온 알림) 무시한다.
     /// <list type="bullet">
-    /// <item>로그 못 읽음(<see cref="InstallStage.Unknown"/>) — 흐르는 막대 + "새 버전을 설치하는 중" + 경과 시간(대체 표시).</item>
+    /// <item>로그 못 읽음(<see cref="InstallStage.Unknown"/>) — 흐르는 막대 + "새 버전을 설치하는 중".</item>
     /// <item>준비 — 흐르는 막대 + "설치를 준비하는 중".</item>
     /// <item>복사 — 예상 수가 있으면 확정 막대(복사 수/예상 수, 최대 99%) + "파일 복사 중 12/21", 없으면 흐르는 막대 + "파일 복사 중 12".</item>
-    /// <item>복사 뒤 — 확정 막대 99%(예상 수가 없으면 흐르는 막대) + "설치를 마무리하는 중"(VC++ 런타임 설치 중이면 그 문구). 종료 코드 0이면 100%.</item>
+    /// <item>복사 뒤 — 흐르는 막대 + "설치를 마무리하는 중"(VC++ 런타임 설치 중이면 그 문구). 종료 코드 0이면 확정 막대 100%.</item>
+    /// <item>경과 시간은 표시하지 않는다(2026-11-10 사용자 확정).</item>
     /// </list>
     /// </summary>
     internal void ApplyInstallProgress(InstallProgressSnapshot p)
     {
         if (CurrentStep != 3) return;
 
-        ElapsedText = InstallProgressTexts.FormatElapsed(p.Elapsed);
+        // 경과 시간은 보이지 않는다(2026-11-10 사용자 확정 — 일반 설치 화면처럼 %만). 요약 로그에는 그대로 남는다.
+        ElapsedText = "";
         int expected = p.ExpectedFiles;
         int shown = expected > 0 ? System.Math.Min(p.CopiedFiles, expected) : p.CopiedFiles;
         double? pct = null;
@@ -266,7 +268,8 @@ public sealed class UpdaterViewModel : INotifyPropertyChanged
             case InstallStage.Finishing:
             case InstallStage.Runtime:
                 Caption = p.Stage == InstallStage.Runtime ? InstallProgressTexts.CaptionRuntime : InstallProgressTexts.CaptionFinishing;
-                if (expected > 0) pct = 99;
+                // 마무리(수 초)는 흐르는 막대 — 99%에 멈춰 보이지 않게(2026-11-10 사용자 확정). 종료 코드 0이면 100%.
+                if (expected > 0 && p.Succeeded) pct = 100;
                 break;
             default:
                 Caption = UpdaterTexts.CaptionInstalling;

@@ -124,6 +124,28 @@ Invoke-Collect 'tbiz 443 연결 시험(tbiz_connection.txt)' {
     $conn.Summary
 }
 
+# ---- 3-1. 앱 실행 상태 · 결제 포트 8002 · 작업 스케줄러(추가 시험 2026-11-10) ----
+Invoke-Collect '앱 실행·결제 포트 8002·작업 스케줄러(app_state.txt)' {
+    $lines = New-Object System.Collections.Generic.List[string]
+    $lines.Add("시각: $(Get-Date -Format 'yyyy-MM-dd HH:mm:ss')")
+    $procs = @(Get-WmiObject Win32_Process -Filter "Name='KFTCTaxCAP.exe'" -ErrorAction SilentlyContinue)
+    if ($procs.Count -eq 0) { $lines.Add('KFTCTaxCAP.exe: 실행 중 아님') }
+    foreach ($p in $procs) {
+        $start = try { [Management.ManagementDateTimeConverter]::ToDateTime($p.CreationDate).ToString('yyyy-MM-dd HH:mm:ss') } catch { '?' }
+        $lines.Add("KFTCTaxCAP.exe: PID $($p.ProcessId), 시작 $start, 명령줄 $($p.CommandLine)")
+    }
+    $listen = @(netstat -ano -p TCP | Select-String -Pattern ':8002\s' | ForEach-Object { $_.Line.Trim() })
+    if ($listen.Count -eq 0) { $lines.Add('포트 8002: 열린 소켓 없음') } else { $lines.Add('포트 8002:'); foreach ($l in $listen) { $lines.Add("  $l") } }
+    $listenOk = @($listen | Where-Object { $_ -match 'LISTENING' }).Count -gt 0
+    $lines.Add('')
+    $lines.Add('작업 스케줄러(KFTCTaxCAP):')
+    $task = @(schtasks /query /tn KFTCTaxCAP /v /fo LIST 2>&1 | ForEach-Object { "  $_" })
+    foreach ($t in $task) { $lines.Add($t) }
+    [IO.File]::WriteAllLines((Join-Path $stage 'app_state.txt'), $lines, $utf8Bom)
+    $pidText = if ($procs.Count -gt 0) { "실행 중(PID $(($procs | ForEach-Object { $_.ProcessId }) -join ','))" } else { '실행 중 아님' }
+    "$pidText, 8002 $(if ($listenOk) { 'LISTENING' } else { '열림 없음' })"
+}
+
 # ---- 4. 앱 로그(최근 7일) · updater 로그 ----
 Invoke-Collect "앱 로그 최근 7일·updater 로그(logs\)" {
     if (-not (Test-Path -LiteralPath $LogDir)) { throw "로그 폴더 없음: $LogDir" }
