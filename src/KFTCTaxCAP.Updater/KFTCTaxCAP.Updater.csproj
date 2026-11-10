@@ -34,6 +34,8 @@
     <Resource Include="..\KFTCTaxCAP\Assets\Fonts\Pretendard-Regular.ttf" Link="Assets\Fonts\Pretendard-Regular.ttf" />
     <Resource Include="..\KFTCTaxCAP\Assets\Fonts\Pretendard-Medium.ttf" Link="Assets\Fonts\Pretendard-Medium.ttf" />
     <Resource Include="..\KFTCTaxCAP\Assets\Fonts\Pretendard-Bold.ttf" Link="Assets\Fonts\Pretendard-Bold.ttf" />
+    <!-- 금융결제원 CI 마크 — 앱 원본 파일 그대로 링크(2026-11-10, 로딩창 로고) -->
+    <Resource Include="..\KFTCTaxCAP\Assets\Images\img_ci_mark.png" Link="Assets\Images\img_ci_mark.png" />
   </ItemGroup>
 
   <!--

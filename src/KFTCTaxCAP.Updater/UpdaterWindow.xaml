@@ -74,15 +74,10 @@
             <StackPanel>
                 <!-- 로고 줄 -->
                 <StackPanel Orientation="Horizontal" Margin="{StaticResource UpdateProgressLogoMargin}">
-                    <Border Width="{StaticResource UpdateProgressLogoBoxSize}" Height="{StaticResource UpdateProgressLogoBoxSize}"
-                            CornerRadius="{StaticResource UpdateProgressLogoCornerRadius}" Background="{StaticResource Blue500Brush}">
-                        <Viewbox Width="{StaticResource UpdateProgressLogoGlyphSize}" Height="{StaticResource UpdateProgressLogoGlyphSize}">
-                            <Canvas Width="24" Height="24">
-                                <Path Data="{StaticResource UpdateRefreshGlyph}" Stroke="{StaticResource CardBgBrush}" StrokeThickness="2.4"
-                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                            </Canvas>
-                        </Viewbox>
-                    </Border>
+                    <!-- 금융결제원 CI 마크 그대로(색·모양 변경 금지 — 홈 화면 로고와 같은 이미지, 2026-11-10 사용자 요청). 업데이트 창 아이콘은 그대로 -->
+                    <Image Source="/Assets/Images/img_ci_mark.png"
+                           Width="{StaticResource UpdateProgressLogoBoxSize}" Height="{StaticResource UpdateProgressLogoBoxSize}"
+                           Stretch="Uniform" VerticalAlignment="Center" RenderOptions.BitmapScalingMode="HighQuality"/>
                     <TextBlock Text="{x:Static local:UpdaterTexts.LogoText}" Margin="{StaticResource UpdateFieldGapMargin}" VerticalAlignment="Center"
                                Style="{StaticResource UpdateProgressTextStyle}" FontFamily="{StaticResource PretendardMediumFontFamily}"
                                FontSize="{StaticResource UpdateProgressLogoFontSize}" Foreground="{StaticResource SubTextBrush}"/>
