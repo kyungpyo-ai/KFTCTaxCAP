@@ -1193,7 +1193,7 @@ Phase 28이 여전히 별도인 이유는 **판정·전송 로직**과 **수집 
 | 항목 | 저장 | 인코딩 | 기본값 |
 |---|---|---|---|
 | ~~자동 리부팅~~ | ~~`SERIALPORT\AUTO_REBOOT`~~ | ~~ON="0" / OFF="1" (반전)~~ | ~~ON~~ |
-| 자동 업데이트 | `SERIALPORT\AUTO_UPDATE` | 반전 | OFF |
+| 자동 업데이트 | `SERIALPORT\AUTO_UPDATE` | 반전 | **ON**(2026-11-12 사용자 결정 — 값이 없을 때 ON. 이전 OFF. 사용자가 저장해 `"1"`이 있으면 그대로 OFF) |
 | 결제 화면 잠금 | `SERIALPORT\KEYIN_DIM` | 반전 | OFF |
 
 반전 인코딩은 `ShopSettingsService` 안에서만 다루고 화면·ViewModel은 `bool`만 본다(§0.3).

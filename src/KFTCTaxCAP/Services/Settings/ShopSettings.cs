@@ -46,8 +46,8 @@ public sealed class ShopSettings
     /// </summary>
     public int CardReadTimeoutSeconds { get; set; } = 120;
 
-    /// <summary>자동 업데이트(PRD §2.5). 값 저장만.</summary>
-    public bool AutoUpdate { get; set; }
+    /// <summary>자동 업데이트(운영 PRD §2.5, 7차 Phase 49에서 동작 구현). 기본값 ON(2026-11-12 사용자 결정 — 레지스트리에 값이 없을 때).</summary>
+    public bool AutoUpdate { get; set; } = true;
 
     /// <summary>결제 화면 잠금(PRD §2.5). 값 저장만.</summary>
     public bool KeyinDim { get; set; }

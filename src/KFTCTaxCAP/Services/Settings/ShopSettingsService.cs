@@ -117,7 +117,8 @@ public sealed class ShopSettingsService
             VanMode = ResolveVanMode(vanMode),
             KioskId = ResolveKioskId(kioskId),
             CardReadTimeoutSeconds = ResolveCardReadTimeoutSeconds(timeoutText),
-            AutoUpdate = autoUpdate == "0",
+            // 2026-11-12 사용자 결정 — 기본값 ON: 값이 없으면 ON. "0"=ON, "1"=OFF(사용자가 끈 경우), 그 밖의 값은 OFF(보수적).
+            AutoUpdate = autoUpdate is null || autoUpdate == "0",
             KeyinDim = keyinDim == "0",
             // PRD §2.8.2 — "1"만 ON, 그 외(값 없음 포함)는 전부 OFF. 원본(:517)과 동일하게 WARN 없음.
             SlipPrintEnabled = printerCheck == "1",

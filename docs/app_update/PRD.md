@@ -31,7 +31,7 @@
 | 항목 | 현재 |
 |---|---|
 | 홈 화면 버튼 | `HomeWindow.xaml` 헤더 "최신 버전 업데이트" → `HomeViewModel.UpdateVersionCommand` → "준비 중인 기능입니다" 안내만(`UpdateNotReadyMessage`) |
-| 자동 업데이트 옵션 | `ShopSettings.AutoUpdate`, 레지스트리 `SERIALPORT\AUTO_UPDATE`(반전: ON="0"). **값 저장만 하고 동작 없음**(운영 PRD §2.5) |
+| 자동 업데이트 옵션 | `ShopSettings.AutoUpdate`, 레지스트리 `SERIALPORT\AUTO_UPDATE`(반전: ON="0"). **값 저장만 하고 동작 없음**(운영 PRD §2.5) → Phase 49에서 동작 구현. **기본값 ON**(2026-11-12 사용자 결정 — 값이 없으면 ON, `"1"`이면 OFF) |
 | 앱 버전 | csproj `<Version>1.0.1</Version>`이 유일한 정본(`AppVersionInfo.AppVersion`, 주.부.수정 세 자리). `<KftcReleaseLabel>테스트</KftcReleaseLabel>` |
 | HTTP 통신 | **앱 안에 HTTP 클라이언트 코드가 없다**(로그 전송 Phase 28은 보류). 이번 범위에서 처음 만든다 |
 | 설치 파일 | `installer/KFTCTaxCAP_Setup.iss`(Inno Setup), `{pf32}\KFTCTaxCAP`, `PrivilegesRequired=admin`, `[Files] Source: "{#BinDir}\*" ... ignoreversion`. 설치 후 실행 항목은 `skipifsilent`(무인 설치 때 건너뜀) |

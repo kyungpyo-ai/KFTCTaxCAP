@@ -229,7 +229,7 @@ function Get-StatusRows {
     }
 
     $au = Get-KftcValue $SerialSubKey 'AUTO_UPDATE'
-    $auText = if ($au -eq '0') { 'ON' } else { 'OFF' }   # 반전 인코딩: "0" = ON, 그 밖(값 없음 포함) = OFF
+    $auText = if ($null -eq $au -or $au -eq '0') { 'ON' } else { 'OFF' }   # 반전 인코딩: "0" = ON, 값 없음 = ON(2026-11-12 기본값 ON), 그 밖 = OFF
     $auRaw = if ($null -eq $au) { '값 없음' } else { "값 `"$au`"" }
     $rows.Add((New-Row '자동 업데이트' "$auText ($auRaw)" 'INFO' ''))
 

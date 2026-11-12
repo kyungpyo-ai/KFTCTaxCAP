@@ -311,7 +311,7 @@ public partial class ShopSetupWindow : Window
         {
             "프로그램 시작 시 최신 버전 자동 확인",
             "· 새 버전이 있으면 자동으로 업데이트 후 다시 실행",
-            "· 기본값 : 사용 안 함",
+            "· 기본값 : 사용",
         }),
         "KeyinDim" => ("결제 화면 잠금", new[]
         {
