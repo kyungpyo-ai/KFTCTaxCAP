@@ -86,6 +86,12 @@ public partial class PaymentNoticeWindow : Window
     // IC/MS 중 어느 쪽 채널을 보여줄지 직전 카드 상태로 판단해야 한다. 기본값은 IC(가장 흔한 경로).
     private PaymentNoticeState _lastCardState = PaymentNoticeState.IcCardRequest;
 
+    /// <summary>
+    /// 결제 화면 잠금(가맹점 설정 <c>KEYIN_DIM</c>) — true면 알림창이 떠 있는 동안 바깥 클릭 차단막을 깐다(<see cref="PaymentNoticeTopmostGuard"/>).
+    /// <see cref="Window.Show"/> 전에 정한다. 맨 앞 유지 자체는 이 값과 무관하게 항상 동작한다.
+    /// </summary>
+    public bool LockScreen { get; set; }
+
     public PaymentNoticeWindow() : this(new PaymentNoticeViewModel())
     {
         // 기본 실행 시 3초 주기로 4가지 상태(IC -> MS -> PIN -> PROCESSING) 자동 순환 데모.
@@ -154,6 +160,8 @@ public partial class PaymentNoticeWindow : Window
         {
             ApplyState(_viewModel.State, animate: false);
             _keyboardHook.Install();
+            // 2026-11-11 사용자 결정 — 항상 맨 앞 유지 + 결제 화면 잠금(KEYIN_DIM)이면 차단막. 닫힐 때 스스로 정리한다.
+            PaymentNoticeTopmostGuard.Attach(this, LockScreen);
         };
         Closed += PaymentNoticeWindow_Closed;
 

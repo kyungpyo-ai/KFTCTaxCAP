@@ -452,12 +452,22 @@ public partial class App : Application
                 revealTimer.Start();
             }
         }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--notice-card-test")
+        {
+            // 개발용(2026-11-11): 카드 요청(IC) 상태로 고정해 띄운다 — 맨 앞 유지·결제 화면 잠금 확인용. `lock`이면 차단막까지.
+            var vm = new PaymentNoticeViewModel { State = PaymentNoticeState.IcCardRequest };
+            var window = new PaymentNoticeWindow(vm) { LockScreen = args.Length > 1 && args[1].ToLowerInvariant() == "lock" };
+            MainWindow = window;
+            vm.Canceled += (_, _) => window.Close();
+            window.Show();
+        }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--notice-pin-test")
         {
             // 개발/회귀 검증용(P18-2 완료 조건 "PIN 상태로 띄워 스크린샷 대조"): State를 PinEntry로
             // 고정한 채(순환 없이) 띄워 레이아웃을 확인한다. --notice-van-processing-test와 같은 패턴.
             var vm = new PaymentNoticeViewModel { State = PaymentNoticeState.PinEntry };
-            var window = new PaymentNoticeWindow(vm);
+            // `--notice-pin-test lock` — 결제 화면 잠금(차단막)까지 켜서 확인(2026-11-11).
+            var window = new PaymentNoticeWindow(vm) { LockScreen = args.Length > 1 && args[1].ToLowerInvariant() == "lock" };
             MainWindow = window;
             // 취소를 받아 줄 결제 흐름이 없으므로 취소하면 창을 닫아 종료한다(2026-10-12 사용자 요청).
             vm.Canceled += (_, _) => window.Close();

@@ -62,7 +62,7 @@ public sealed class PaymentNoticePresenter : IPaymentNoticePresenter
             _viewModel.Canceled += OnViewModelCanceled;
             _viewModel.PinEntered += OnViewModelPinEntered;
 
-            _window = new PaymentNoticeWindow(_viewModel);
+            _window = new PaymentNoticeWindow(_viewModel) { LockScreen = ReadLockScreenSetting() };
             _window.Closed += OnWindowClosed;
             _window.Show();
         });
@@ -111,6 +111,20 @@ public sealed class PaymentNoticePresenter : IPaymentNoticePresenter
 
         _window = null;
         _viewModel = null;
+    }
+
+    /// <summary>결제 화면 잠금(<c>KEYIN_DIM</c>)을 알림창을 띄울 때마다 읽는다 — 설정을 바꾸면 다음 결제부터 반영. 읽기 실패는 꺼짐으로.</summary>
+    private static bool ReadLockScreenSetting()
+    {
+        try
+        {
+            return new Services.Settings.ShopSettingsService().Load().KeyinDim;
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.Ui, $"[결제 화면 잠금] 설정 읽기 실패 — 끔으로 처리: {ex.GetType().Name}: {ex.Message}");
+            return false;
+        }
     }
 
     private void OnViewModelCanceled(object? sender, EventArgs e) => Canceled?.Invoke(this, EventArgs.Empty);
