@@ -463,7 +463,7 @@ csproj 참조 `System.Web.Extensions` + `System.Web`(WPF 마크업 컴파일러 
 |---|---|---|
 | D5 | 로딩창 exe를 띄우지 못할 때(PRD §9 #4) | **업데이트 취소** — 앱은 종료하지 않고 현재 버전 유지, 대기 삭제 + ERROR. 설치 파일 직접 실행 대체 경로 없음 |
 | D6 | 설치 스크립트 `AppMutex`(PRD §4.4) | **넣지 않음** — 기존 `PrepareToInstall` `taskkill` 유지(수동 설치 동작 불변) |
-| D7 | 로딩창 exe 로그 | **앱 로그 폴더 별도 파일** `C:\KFTC_PosAgent\KFTCTaxLog\updater_YYYYMMDD.log` + 새 앱이 설치 결과를 자기 로그 `UPDATE` 줄로 다시 남김 |
+| D7 | 로딩창 exe 로그 | **앱 로그 폴더 별도 파일** `C:\KFTC_PosAgent\KFTCTaxLog\updater_YYYYMMDD.log` + 새 앱이 설치 결과를 자기 로그 `UPDATE` 줄로 다시 남김. **2026-11-11 사용자 결정: 파일 이름 `KFTCUpdater{yyMMdd}.log`, 줄 형식은 앱 로그(`LogLineRenderer`)와 똑같이**(이전 이름도 90일 정리 대상) |
 | D8 | 화면 없는 E2E 진입점 | **개발용 인자 `--update-apply latest|x.y.z [tray]`** — 정상 기동(단일 인스턴스 포함) 뒤 엔진 실행. 배포본은 무시 |
 
 PRD 제안값을 그대로 쓰는 것(Phase 50·실기에서 바꿀 수 있음): 설치 대기 상한 **5분**(PRD §4.3), vc_redist 이미 설치돼 있으면 건너뛰기(§4.4),
@@ -516,7 +516,7 @@ KFTCTaxCAP.Updater.exe --setup "<설치 파일 전체 경로>" --app "<{app}\KFT
 4. `INSTALL_RESULT` 기록(C1). **설치 실패(종료 코드 ≠ 0·`TIMEOUT`)면 설치 로그 내용을 `updater_YYYYMMDD.log`에 이어 붙인다**(시작·끝 표시 줄, 파일이 없으면 WARN — 사용자 확정 2026-11-03, CP1 M-1: `%TEMP%`는 정리되므로 원인 자료를 로그 폴더에 90일 남김). 성공이면 붙이지 않는다.
 5. **성공·실패와 관계없이** `--app` 경로를 작업 폴더 `{app}`으로 실행 — `--mode tray`면 인자 `--tray`, `normal`이면 인자 없음.
 6. 새 앱 Mutex(`Global\KFTCTaxCAP_SingleInstance`, 없으면 `Local\…`)가 생길 때까지 **최대 60초** 확인 → 창 닫고 종료. 넘으면 WARN 후 종료.
-- 모든 단계를 `updater_YYYYMMDD.log`(D7)에 남긴다. 줄 형식은 앱 로그와 비슷하게 `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [UPDATER] 메시지`, UTF-8, 추가 쓰기.
+- 모든 단계를 `updater_YYYYMMDD.log`(D7)에 남긴다. 줄 형식은 앱 로그와 비슷하게 `yyyy-MM-dd HH:mm:ss.fff [LEVEL] [UPDATER] 메시지`, UTF-8, 추가 쓰기. → **2026-11-11 변경(D7)**: 파일 `KFTCUpdater{yyMMdd}.log`, 줄 `[yyyy-MM-dd HH:mm:ss.fff] [레벨5] [UPDATER ] [-  ] [-           ] 메시지`(앱 로그와 같음).
 - 예외가 나도 5단계(앱 재실행)는 반드시 시도한다(`finally`). 단 1단계 인자 검사에서 실패하면 재실행할 앱 경로를 믿을 수 없으므로 아무것도 실행하지 않는다.
 
 **C4. 업데이트 zip 형식**

@@ -99,19 +99,19 @@ internal sealed class InstallResultRecord
     internal string? LogPath { get; }
 
     /// <summary>
-    /// 설치 실패(종료 코드 ≠ 0 또는 <see cref="TimeoutCode"/>) — 로딩창 exe가 설치 로그 내용을 <c>updater_yyyyMMdd.log</c>에 붙인 경우(계약 C3 4단계,
+    /// 설치 실패(종료 코드 ≠ 0 또는 <see cref="TimeoutCode"/>) — 로딩창 exe가 설치 로그 내용을 <c>KFTCUpdater{yyMMdd}.log</c>에 붙인 경우(계약 C3 4단계,
     /// CP1 M-1). <see cref="StartFailedCode"/>는 설치 로그가 없으므로 해당하지 않는다.
     /// </summary>
     internal bool IsInstallFailure =>
         IsWellFormed && (ResultCode == TimeoutCode || (ResultCode != StartFailedCode && ResultCode != "0"));
 
     /// <summary>
-    /// 설치 실패면 "설치 로그 내용은 …updater_yyyyMMdd.log에 있음" 안내(앞에 <c>. </c> 포함), 아니면 빈 문자열. <c>%TEMP%</c>의 설치 로그는 곧 정리되므로
+    /// 설치 실패면 "설치 로그 내용은 …KFTCUpdater{yyMMdd}.log에 있음" 안내(앞에 <c>. </c> 포함), 아니면 빈 문자열. <c>%TEMP%</c>의 설치 로그는 곧 정리되므로
     /// 로그 폴더의 updater 로그를 가리킨다(날짜는 기록 시각 기준).
     /// </summary>
     internal string UpdaterLogHint =>
         IsInstallFailure && Timestamp is { Length: >= 8 }
-            ? $". 설치 로그 내용은 {System.IO.Path.Combine(LogPaths.LogDirectory, "updater_" + Timestamp.Substring(0, 8) + ".log")}에 있음"
+            ? $". 설치 로그 내용은 {System.IO.Path.Combine(LogPaths.LogDirectory, LogPaths.UpdaterFileNamePrefix + Timestamp.Substring(2, 6) + ".log")}에 있음"
             : string.Empty;
 
     /// <summary>종료 코드가 정수 0 — 설치 파일이 성공으로 끝남(최종 판정은 새 앱의 자기 버전 = 목표, PRD §4.2 8단계).</summary>

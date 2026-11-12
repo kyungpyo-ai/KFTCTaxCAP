@@ -68,7 +68,7 @@ KioskSim은 범위 밖. 원본 캡처는 `docs/alert_dialog/screenshots/`(캡처
 `Protocol/Rtms/`·`Services/Update/` + 가짜 서버 `src/KFTCTaxCAP.RtmsMock/` + 하네스 `--rtms-test self|mock`) 완료(2026-11-02).
 Phase 47(업데이트 적용 엔진 `Services/Update/UpdateEngine` 등 + 로딩창 exe `src/KFTCTaxCAP.Updater/`(기능용, 외부 dll 없음) + 설치 스크립트 vc_redist
 건너뛰기 + `make_installer.ps1 -Dev`·`-UpdatePackage`(→ `installer\dev_out\`) + 개발용 인자 `--update-apply latest|x.y.z [tray]`·하네스 `--update-test self|mock`)
-완료(2026-11-03, 이 PC 실제 설치 E2E 포함). 로딩창 exe 로그는 `C:\KFTC_PosAgent\KFTCTaxLog\updater_YYYYMMDD.log`(90일 정리 대상, 설치 실패 시 Inno 설치 로그 포함).
+완료(2026-11-03, 이 PC 실제 설치 E2E 포함). 로딩창 exe 로그는 `C:\KFTC_PosAgent\KFTCTaxLog\KFTCUpdater{yyMMdd}.log`(앱 로그와 같은 이름 규칙·줄 형식 — 2026-11-11, 이전 `updater_YYYYMMDD.log`. 90일 정리 대상, 설치 실패 시 Inno 설치 로그 포함).
 Phase 48(수동 업데이트 — 업데이트 창·앱 로딩창·전체 내역 창) 완료(2026-11-04). Phase 49(자동 업데이트 — 기동 시 결제 서버 전 확인(①② 5초, 1초 넘으면 로딩창),
 오른쪽 아래 업데이트 결과 알림, 로딩창 exe를 앱 로딩창과 같은 디자인(Pretendard 내장)으로, 새 앱 준비 신호(환경 변수 `KFTCTAXCAP_APP_READY_EVENT`)로 끊김 없는 전환,
 업데이트 뒤 홈 맨 앞) 완료(2026-11-04, 실제 설치 E2E). E2E에서 찾은 **업데이트 뒤 결제 포트 8002 미개방 결함**(핸들 상속)은 로딩창 exe ShellExecute 실행 + 결제 소켓

@@ -151,7 +151,8 @@ Invoke-Collect "앱 로그 최근 7일·updater 로그(logs\)" {
     if (-not (Test-Path -LiteralPath $LogDir)) { throw "로그 폴더 없음: $LogDir" }
     $since = (Get-Date).Date.AddDays(-6)
     $app = @(Get-ChildItem -LiteralPath $LogDir -File | Where-Object { $_.Name -match '^KFTCTaxCAP\d{6}\.log$' -and $_.LastWriteTime -ge $since })
-    $upd = @(Get-ChildItem -LiteralPath $LogDir -File | Where-Object { $_.Name -like 'updater_*.log' })
+    # 설치 화면 로그: KFTCUpdater<yyMMdd>.log(2026-11-11~) + 이전 이름 updater_<yyyyMMdd>.log
+    $upd = @(Get-ChildItem -LiteralPath $LogDir -File | Where-Object { $_.Name -match '^KFTCUpdater\d{6}\.log$' -or $_.Name -like 'updater_*.log' })
     $failed = 0; $maskedLogs = 0
     foreach ($f in ($app + $upd)) {
         try {

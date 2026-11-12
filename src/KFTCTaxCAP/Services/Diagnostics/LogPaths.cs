@@ -61,31 +61,44 @@ public static class LogPaths
     }
 
     /// <summary>
-    /// 업데이트 로딩창 exe(<c>KFTCTaxCAP.Updater.exe</c>) 로그 파일명 접두어 — 같은 폴더에 <c>updater_yyyyMMdd.log</c>(날짜 8자리)로
-    /// 남는다(docs/app_update/PRD.md §4.3, development_plan.md 착수 전 확정 D7). 로딩창 exe는 이 앱 코드를 참조하지 않으므로 이름은
-    /// 계약으로만 맞춘다.
+    /// 업데이트 로딩창 exe(<c>KFTCTaxCAP.Updater.exe</c>) 로그 파일명 접두어 — 같은 폴더에 <c>KFTCUpdater{yyMMdd}.log</c>로 남는다
+    /// (docs/app_update/PRD.md §4.3, 2026-11-11 사용자 결정 — 앱 로그와 같은 "접두어+yyMMdd" 규칙). 로딩창 exe는 이 앱 코드를 참조하지
+    /// 않으므로 이름은 계약으로만 맞춘다(<c>KFTCTaxCAP.Updater/UpdaterLog.FileNamePrefix</c>). 접두어가 <c>KFTCTaxCAP</c>로 시작하지 않아
+    /// 앱 로그 판정(<see cref="TryParseDateFromFileName"/>)과 겹치지 않는다.
     /// </summary>
-    private const string UpdaterFileNamePrefix = "updater_";
-    private const string UpdaterDateFormat = "yyyyMMdd";
+    public const string UpdaterFileNamePrefix = "KFTCUpdater";
+    private const string UpdaterDateFormat = "yyMMdd";
+
+    /// <summary>이전 로딩창 exe 로그 이름(<c>updater_yyyyMMdd.log</c>, 2026-11-11 전 빌드) — 이미 설치된 PC에 남은 파일도 90일 정리되게 계속 인식한다.</summary>
+    private const string LegacyUpdaterFileNamePrefix = "updater_";
+    private const string LegacyUpdaterDateFormat = "yyyyMMdd";
+
+    /// <summary>주어진 날짜의 로딩창 exe 로그 파일명(디렉터리 제외).</summary>
+    public static string BuildUpdaterFileName(DateTime date) =>
+        $"{UpdaterFileNamePrefix}{date.ToString(UpdaterDateFormat, CultureInfo.InvariantCulture)}.log";
 
     /// <summary>
-    /// 로딩창 exe 로그 파일명(<c>updater_yyyyMMdd.log</c>, 숫자 8자리)에서 날짜를 파싱한다. 그 밖 이름(<c>updater_abc.log</c>, 없는 날짜,
-    /// 자릿수 다름)은 <see langword="false"/>.
+    /// 로딩창 exe 로그 파일명(<c>KFTCUpdater{yyMMdd}.log</c>, 또는 이전 이름 <c>updater_yyyyMMdd.log</c>)에서 날짜를 파싱한다. 그 밖 이름
+    /// (<c>KFTCUpdaterabc.log</c>, 없는 날짜, 자릿수 다름)은 <see langword="false"/>.
     /// </summary>
-    public static bool TryParseUpdaterLogDate(string fileName, out DateTime date)
+    public static bool TryParseUpdaterLogDate(string fileName, out DateTime date) =>
+        TryParsePrefixedDate(fileName, UpdaterFileNamePrefix, UpdaterDateFormat, out date)
+        || TryParsePrefixedDate(fileName, LegacyUpdaterFileNamePrefix, LegacyUpdaterDateFormat, out date);
+
+    private static bool TryParsePrefixedDate(string fileName, string prefix, string format, out DateTime date)
     {
         date = default;
 
-        if (!fileName.StartsWith(UpdaterFileNamePrefix, StringComparison.Ordinal)
+        if (!fileName.StartsWith(prefix, StringComparison.Ordinal)
             || !fileName.EndsWith(".log", StringComparison.Ordinal))
         {
             return false;
         }
 
         string datePart = fileName.Substring(
-            UpdaterFileNamePrefix.Length,
-            fileName.Length - UpdaterFileNamePrefix.Length - ".log".Length);
-        if (datePart.Length != UpdaterDateFormat.Length)
+            prefix.Length,
+            fileName.Length - prefix.Length - ".log".Length);
+        if (datePart.Length != format.Length)
             return false;
         foreach (char c in datePart)
         {
@@ -95,7 +108,7 @@ public static class LogPaths
 
         return DateTime.TryParseExact(
             datePart,
-            UpdaterDateFormat,
+            format,
             CultureInfo.InvariantCulture,
             DateTimeStyles.None,
             out date);

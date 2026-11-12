@@ -316,15 +316,15 @@ internal static class UpdateTestScenarios
                     : "P47-1(형식이 틀리면 원문 그대로)·계약 C1(빈 칸은 `-`로)");
         }
 
-        // 설치 실패(종료 코드 ≠ 0·TIMEOUT)면 updater_YYYYMMDD.log에 설치 로그가 붙어 있다(PRD §4.3) — 새 앱의 ERROR 줄이 그 파일을 가리켜야 찾을 수 있다.
-        string updaterLog = Path.Combine(LogPaths.LogDirectory, "updater_20261103.log");
+        // 설치 실패(종료 코드 ≠ 0·TIMEOUT)면 KFTCUpdater{yyMMdd}.log에 설치 로그가 붙어 있다(PRD §4.3) — 새 앱의 ERROR 줄이 그 파일을 가리켜야 찾을 수 있다.
+        string updaterLog = Path.Combine(LogPaths.LogDirectory, "KFTCUpdater261103.log");
         foreach ((string code, bool appended) in new[] { ("1", true), ("-1", true), ("TIMEOUT", true), ("0", false), ("START_FAILED", false) })
         {
             InstallResultRecord rec = InstallResultRecord.Parse($"0104|{code}|20261103120000|C:\\x.log")!;
             bool mentions = rec.UpdaterLogHint.IndexOf(updaterLog, StringComparison.OrdinalIgnoreCase) >= 0;
             Expect(n, $"updater 로그 안내 — 결과 {code}", mentions == appended,
                 appended ? $"{updaterLog} 안내" : "안내 없음(설치 로그를 붙이지 않는 경우)", rec.UpdaterLogHint.Length == 0 ? "(없음)" : rec.UpdaterLogHint,
-                "§4.3(설치 실패면 updater_YYYYMMDD.log에 이어 붙임)·계약 C3 4단계");
+                "§4.3(설치 실패면 KFTCUpdater{yyMMdd}.log에 이어 붙임)·계약 C3 4단계");
         }
 
         // 저장소 왕복(테스트 하위 키)
@@ -404,7 +404,7 @@ internal static class UpdateTestScenarios
 
         // #14용: 이번 실행 시작 시점의 오늘 로그 위치(이후 덧붙은 부분만 검색).
         LogMark runStart = MarkLog();
-        string updaterLogPath = Path.Combine(LogPaths.LogDirectory, "updater_" + DateTime.Now.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log");
+        string updaterLogPath = Path.Combine(LogPaths.LogDirectory, LogPaths.BuildUpdaterFileName(DateTime.Now));
         long updaterLogStart = SafeFileLength(updaterLogPath);
 
         FileLogger.Info($"{_prefix} 시작 — 가짜 서버 {_baseUrl}");
@@ -487,6 +487,7 @@ internal static class UpdateTestScenarios
             Run("#16 대기 기록 실패", () => Mock16PendingWriteFailed(ctx));
             Run("#17 ② 내역 불일치", () => Mock17ListInconsistent(ctx));
             Run("#18 ④ confirm-300-broken", () => Mock18ConfirmBroken(ctx));
+            Run("#19 정리 — 로딩창 exe 끝난 뒤", () => Mock19CleanupAfterUpdaterExit(ctx));
         }
         finally
         {
@@ -838,6 +839,79 @@ internal static class UpdateTestScenarios
         Expect(n, "남은 업데이트 파일 정리", ctx.CleanupEmpty(), "정리 폴더 하위 없음", ctx.CleanupEmpty() ? "없음" : "남음", "§8(완료 보고 뒤 정리)");
     }
 
+    /// <summary>
+    /// #19 — ④ 직후 정리 때 로딩창 exe 사본이 아직 실행 중(파일 잠김)이면 WARN 없이 INFO만 남기고, 잠김이 풀린 뒤 다시 정리한다
+    /// (2026-11-11 사용자 결정 — 로딩창 exe가 끝난 뒤 정리). (가) 창 안에 풀림 → 다시 정리 완료, WARN 0. (나) 창이 끝나도 잠김 → WARN 1(다음 업데이트 때 정리).
+    /// </summary>
+    private static void Mock19CleanupAfterUpdaterExit(MockContext ctx)
+    {
+        const string n = "#19 정리 — 로딩창 exe 끝난 뒤";
+        TimeSpan savedInterval = UpdateConfirmReporter.CleanupRetryInterval, savedWindow = UpdateConfirmReporter.CleanupRetryWindow;
+        try
+        {
+            foreach (bool releaseInWindow in new[] { true, false })
+            {
+                string c = releaseInWindow ? "(가)" : "(나)";
+                UpdateConfirmReporter.CleanupRetryInterval = TimeSpan.FromMilliseconds(200);
+                UpdateConfirmReporter.CleanupRetryWindow = TimeSpan.FromSeconds(releaseInWindow ? 5 : 1);
+                Prepare("normal");
+                ctx.SeedCleanup();
+                string lockedPath = Path.Combine(ctx.CleanupB, "20261103120000", "KFTCTaxCAP.Updater.exe");
+                var locked = new FileStream(lockedPath, FileMode.Create, FileAccess.ReadWrite, FileShare.None);
+                try
+                {
+                    ctx.Store.TryWritePending("0104", DateTime.Now, out _);
+                    LogMark mark = MarkLog();
+                    UpdateConfirmReporter rep = ctx.Reporter("0104");
+                    rep.Start();
+                    ConfirmReportOutcome o = Wait(rep, 30);
+                    List<LogLine> first = UpdateLines(mark);
+
+                    Expect(n, $"{c} 결과", o == ConfirmReportOutcome.Confirmed, "Confirmed", o.ToString(), "§4.2");
+                    Expect(n, $"{c} ④ 직후 WARN 없음", first.All(l => l.Level != "WARN"), "WARN 0줄", $"{first.Count(l => l.Level == "WARN")}줄", "2026-11-11 결정(잠김은 정상 — INFO)");
+                    int notice = first.Count(l => l.Level == "INFO" && l.Message.Contains("끝난 뒤 다시 정리"));
+                    Expect(n, $"{c} 다시 정리 예고 INFO", notice == 1, "INFO 1줄", $"{notice}줄", "2026-11-11 결정");
+                    Expect(n, $"{c} 잠기지 않은 폴더는 바로 정리", !Directory.Exists(Path.Combine(ctx.CleanupA, "0104")), "CleanupA 하위 없음",
+                        Directory.Exists(Path.Combine(ctx.CleanupA, "0104")) ? "남음" : "없음", "§8");
+                    Expect(n, $"{c} ④ 결과는 다시 정리를 기다리지 않음", rep.CleanupRetryTask is { IsCompleted: false }, "다시 정리 진행 중",
+                        rep.CleanupRetryTask is null ? "작업 없음" : rep.CleanupRetryTask.Status.ToString(), "Completion = ④ 결과");
+
+                    if (releaseInWindow)
+                    {
+                        Thread.Sleep(500);
+                        locked.Dispose();
+                    }
+                    bool done = rep.CleanupRetryTask?.Wait(TimeSpan.FromSeconds(10)) ?? false;
+                    List<LogLine> all = UpdateLines(mark);
+                    int warns = all.Count(l => l.Level == "WARN");
+                    if (releaseInWindow)
+                    {
+                        Expect(n, $"{c} 풀린 뒤 다시 정리", done && ctx.CleanupEmpty(), "정리 폴더 하위 없음", ctx.CleanupEmpty() ? "없음" : "남음", "2026-11-11 결정");
+                        Expect(n, $"{c} 완료 INFO · WARN 0", all.Any(l => l.Message.Contains("다시 정리 완료")) && warns == 0, "INFO 완료 1줄, WARN 0줄",
+                            $"WARN {warns}줄", "2026-11-11 결정");
+                    }
+                    else
+                    {
+                        Expect(n, $"{c} 창이 끝나도 잠김 → WARN 1", done && warns == 1 && all.Any(l => l.Level == "WARN" && l.Message.Contains("다음 업데이트 때 정리")),
+                            "WARN 1줄(다음 업데이트 때 정리)", $"WARN {warns}줄", "2026-11-11 결정");
+                        Expect(n, $"{c} 잠긴 파일만 남음", File.Exists(lockedPath), "남음", File.Exists(lockedPath) ? "남음" : "없음", "§8");
+                    }
+                }
+                finally
+                {
+                    locked.Dispose();
+                    UpdatePackageExtractor.TryDeleteChildren(ctx.CleanupA, out _);
+                    UpdatePackageExtractor.TryDeleteChildren(ctx.CleanupB, out _);
+                }
+            }
+        }
+        finally
+        {
+            UpdateConfirmReporter.CleanupRetryInterval = savedInterval;
+            UpdateConfirmReporter.CleanupRetryWindow = savedWindow;
+        }
+    }
+
     /// <summary>#10 — ④ 토큰 오류 JSON(respCode 있음) → 1회 시도 후 멈춤, 대기 삭제 + ERROR(§4.2 멈추는 경우 ②).</summary>
     private static void Mock10TokenInvalid(MockContext ctx)
     {
@@ -1080,17 +1154,21 @@ internal static class UpdateTestScenarios
         var expectDeleted = new[]
         {
             "KFTCTaxCAP" + old.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",
-            "updater_" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log",
+            "KFTCUpdater" + old.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",
+            "updater_" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log",          // 이전 이름(2026-11-11 전 빌드)도 정리
         };
         var expectKept = new[]
         {
             "KFTCTaxCAP" + recent.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",
+            "KFTCUpdater" + recent.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",
+            "KFTCUpdater" + edge.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",        // 정확히 90일 — 앱 로그 기존 규칙과 같게 남김
             "updater_" + recent.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log",
-            "updater_" + edge.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log",       // 정확히 90일 — 앱 로그 기존 규칙과 같게 남김
             "KFTCTaxCAP" + edge.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",
+            "KFTCUpdaterabc.log",
+            "KFTCUpdater260231.log",                                                               // 없는 날짜
+            "KFTCUpdater" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log",       // 자릿수 다름(8자리)
+            "KFTCUpdater" + old.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".txt",
             "updater_abc.log",
-            "updater_20260231.log",                                                               // 없는 날짜
-            "updater_" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".txt",
             "xupdater_" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log",
             "notes.log",
         };
@@ -1098,13 +1176,13 @@ internal static class UpdateTestScenarios
             File.WriteAllText(Path.Combine(dir, name), "x");
 
         (int deleted, int failed) = LogRetentionCleaner.CleanDirectory(dir, today);
-        Expect(n, "정리 건수", deleted == 2 && failed == 0, "삭제 2, 실패 0", $"삭제 {deleted}, 실패 {failed}", "§4.3(updater 로그도 90일 정리)·§1.2(운영 PRD 90일 보관)");
+        Expect(n, "정리 건수", deleted == 3 && failed == 0, "삭제 3, 실패 0", $"삭제 {deleted}, 실패 {failed}", "§4.3(updater 로그도 90일 정리)·§1.2(운영 PRD 90일 보관)");
         foreach (string name in expectDeleted)
             Expect(n, $"삭제: {name}", !File.Exists(Path.Combine(dir, name)), "삭제됨", File.Exists(Path.Combine(dir, name)) ? "남음" : "삭제됨", "§4.3");
         foreach (string name in expectKept)
             Expect(n, $"남음: {name}", File.Exists(Path.Combine(dir, name)), "남음", File.Exists(Path.Combine(dir, name)) ? "남음" : "삭제됨",
-                name.StartsWith("updater_", StringComparison.Ordinal) && name.EndsWith(".log", StringComparison.Ordinal) && name.Length == "updater_yyyyMMdd.log".Length
-                    ? "§4.3(90일 이내 · 날짜가 아닌 이름은 대상 아님)" : "§4.3(updater_YYYYMMDD.log 형식만 대상)");
+                LogPaths.TryParseUpdaterLogDate(name, out _)
+                    ? "§4.3(90일 이내)" : "§4.3(KFTCUpdater{yyMMdd}.log·이전 updater_{yyyyMMdd}.log 형식만 대상)");
 
         // Phase 50 CP1 L-1 — RTMS 원본 덤프 rtms_dump\yyyyMMdd 날짜 폴더도 같은 90일 규칙으로 폴더째 삭제(PRD §8 "로그 폴더라 90일 정리 대상").
         string dumpRoot = Path.Combine(dir, LogPaths.RtmsDumpFolderName);

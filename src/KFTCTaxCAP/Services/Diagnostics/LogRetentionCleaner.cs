@@ -12,7 +12,7 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// - 삭제 기준은 <b>파일명(<see cref="LogPaths.BuildFileName"/>이 만드는 <c>KFTCTaxCAP{yyMMdd}.log</c>,
 ///   2026-09-17 변경)에서 파싱한 날짜</b>다. <c>LastWriteTime</c>은
 ///   복사·백업으로 바뀔 수 있어 쓰지 않는다(PRD.md §1.2). Phase 47(2026-11-02 사용자 결정)부터 같은 폴더의
-///   업데이트 로딩창 exe 로그 <c>updater_{yyyyMMdd}.log</c>도 같은 90일 규칙으로 지운다(docs/app_update/PRD.md §4.3).
+///   업데이트 로딩창 exe 로그 <c>KFTCUpdater{yyMMdd}.log(이전 이름 updater_{yyyyMMdd}.log 포함)</c>도 같은 90일 규칙으로 지운다(docs/app_update/PRD.md §4.3).
 ///   Phase 50(CP1 L-1)부터 RTMS 원본 덤프의 날짜 폴더 <c>rtms_dump\{yyyyMMdd}</c>도 폴더째 지운다(docs/app_update/PRD.md §8).
 /// - 파일명 패턴에 맞지 않는 파일(사용자가 넣어둔 파일 등)은 건드리지 않는다.
 /// - 실행 시점은 둘 — 앱 기동 시 1회(<see cref="RunAtStartup"/>, <c>App.xaml.cs</c> <c>OnStartup</c>)와
@@ -106,7 +106,7 @@ public static class LogRetentionCleaner
 
     /// <summary>
     /// 폴더 하나를 정리한다(로그·알림 없이 건수만 돌려줌 — 자체 검사가 임시 폴더로 부른다). 대상은 앱 로그
-    /// (<c>KFTCTaxCAP{yyMMdd}.log</c>)와 로딩창 exe 로그(<c>updater_{yyyyMMdd}.log</c>, Phase 47 — PRD §4.3), 하위 <c>rtms_dump\{yyyyMMdd}</c> 덤프 날짜 폴더
+    /// (<c>KFTCTaxCAP{yyMMdd}.log</c>)와 로딩창 exe 로그(<c>KFTCUpdater{yyMMdd}.log(이전 이름 updater_{yyyyMMdd}.log 포함)</c>, Phase 47 — PRD §4.3), 하위 <c>rtms_dump\{yyyyMMdd}</c> 덤프 날짜 폴더
     /// (Phase 50 — PRD §8, 폴더 하나 = 1건)이고, 그 밖 이름은 건드리지 않는다.
     /// </summary>
     internal static (int Deleted, int Failed) CleanDirectory(string directory, DateTime today)

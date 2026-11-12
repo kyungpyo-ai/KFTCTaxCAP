@@ -309,28 +309,97 @@ internal sealed class UpdateConfirmReporter : IDisposable
             FileLogger.Warn(LogCategory.Update, $"[완료 보고] 대기 삭제 안 함/실패: {error}");
     }
 
+    /// <summary>다시 정리 간격(2026-11-11 사용자 결정 — 로딩창 exe가 끝난 뒤 정리).</summary>
+    internal static TimeSpan CleanupRetryInterval { get; set; } = TimeSpan.FromSeconds(2);
+
+    /// <summary>다시 정리를 시도하는 최대 시간 — 로딩창 exe의 새 앱 준비 대기(60초 + 뮤텍스 뒤 10초)보다 길게.</summary>
+    internal static TimeSpan CleanupRetryWindow { get; set; } = TimeSpan.FromSeconds(90);
+
+    /// <summary>하네스용 — 마지막 다시 정리 작업(없으면 null).</summary>
+    internal Task? CleanupRetryTask { get; private set; }
+
     /// <summary>
-    /// 업데이트 파일 정리(PRD §8). 로딩창 exe 사본이 아직 잠겨 있을 수 있어 실패는 WARN만. CP1 L-2 — 같은 프로세스에서 엔진이 실행 중(또는
-    /// 핸드오프 뒤 종료 대기)이면 그 엔진의 파일이 섞여 있으므로 건너뛴다(다음 ④ 종료 때 정리). 정리하는 동안은 잠금을 쥐어 엔진이 시작하지 못하게 한다.
+    /// 업데이트 파일 정리(PRD §8). CP1 L-2 — 같은 프로세스에서 엔진이 실행 중(또는 핸드오프 뒤 종료 대기)이면 그 엔진의 파일이 섞여 있으므로
+    /// 건너뛴다(다음 ④ 종료 때 정리). 정리하는 동안은 잠금을 쥐어 엔진이 시작하지 못하게 한다.
+    /// <para>2026-11-11 사용자 결정: 로딩창 exe 사본(<c>%TEMP%\KFTCTaxCAP_update\…\KFTCTaxCAP.Updater.exe</c>)은 새 앱이 화면 준비 신호를 보낼 때까지
+    /// 실행 중이라 ④ 직후 첫 정리에서 지워지지 않는 것이 정상이다. 그래서 첫 정리에서 못 지운 폴더는 INFO만 남기고, 백그라운드에서
+    /// <see cref="CleanupRetryInterval"/>마다 <see cref="CleanupRetryWindow"/> 동안 다시 지운다(로딩창 exe가 끝난 뒤 정리). 그래도 남으면 그때 WARN
+    /// (다음 업데이트의 정리가 지운다). ④ 결과(<see cref="Completion"/>)는 다시 정리를 기다리지 않는다.</para>
     /// </summary>
     private void Cleanup()
     {
+        List<string> failed = CleanupOnce(_cleanupDirectories, out IReadOnlyList<string> errors, out bool skipped);
+        if (skipped || failed.Count == 0)
+            return;
+
+        FileLogger.Info(LogCategory.Update,
+            $"[완료 보고] 업데이트 파일 정리 — 아직 사용 중인 파일이 있어(로딩창 exe 실행 중일 수 있음) 끝난 뒤 다시 정리, 최대 {FormatDelay(CleanupRetryWindow)}: {string.Join(" / ", errors)}");
+        CleanupRetryTask = Task.Run(() => RetryCleanupAsync(failed, _cts.Token));
+    }
+
+    private async Task RetryCleanupAsync(List<string> directories, CancellationToken ct)
+    {
+        try
+        {
+            DateTime deadline = DateTime.UtcNow + CleanupRetryWindow;
+            IReadOnlyList<string> lastErrors = Array.Empty<string>();
+            for (int attempt = 2; ; attempt++)
+            {
+                await Task.Delay(CleanupRetryInterval, ct).ConfigureAwait(false);
+                directories = CleanupOnce(directories, out lastErrors, out bool skipped);
+                if (skipped)
+                    return;
+                if (directories.Count == 0)
+                {
+                    FileLogger.Info(LogCategory.Update, $"[완료 보고] 업데이트 파일 다시 정리 완료({attempt}번째 시도)");
+                    return;
+                }
+                if (DateTime.UtcNow >= deadline)
+                    break;
+            }
+            FileLogger.Warn(LogCategory.Update,
+                $"[완료 보고] 업데이트 파일 정리 일부 실패(무시 — 다음 업데이트 때 정리): {string.Join(" / ", lastErrors)}");
+        }
+        catch (OperationCanceledException)
+        {
+            FileLogger.Info(LogCategory.Update, "[완료 보고] 앱 종료로 업데이트 파일 다시 정리 멈춤 — 다음 업데이트 때 정리");
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.Update, $"[완료 보고] 업데이트 파일 다시 정리 중 예외(무시): {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>폴더들의 하위를 한 번 지운다. 못 지운 폴더 목록을 돌려준다. 엔진 실행 중이면 아무것도 하지 않고 <paramref name="skipped"/>=true.</summary>
+    private static List<string> CleanupOnce(IReadOnlyList<string> directories, out IReadOnlyList<string> errors, out bool skipped)
+    {
+        var failed = new List<string>();
+        var allErrors = new List<string>();
+        errors = allErrors;
         lock (UpdateCoordination.Sync)
         {
             if (UpdateCoordination.IsEngineActive)
             {
                 FileLogger.Info(LogCategory.Update, "[완료 보고] 업데이트 엔진 실행 중 — 업데이트 파일 정리 건너뜀");
-                return;
+                skipped = true;
+                return failed;
             }
 
-            foreach (string directory in _cleanupDirectories)
+            skipped = false;
+            foreach (string directory in directories)
             {
-                if (!UpdatePackageExtractor.TryDeleteChildren(directory, out IReadOnlyList<string> errors))
-                    FileLogger.Warn(LogCategory.Update, $"[완료 보고] 업데이트 파일 정리 일부 실패(무시): {string.Join(" / ", errors)}");
-                else
+                if (UpdatePackageExtractor.TryDeleteChildren(directory, out IReadOnlyList<string> dirErrors))
+                {
                     FileLogger.Info(LogCategory.Update, $"[완료 보고] 업데이트 파일 정리 — {directory}");
+                }
+                else
+                {
+                    failed.Add(directory);
+                    allErrors.AddRange(dirErrors);
+                }
             }
         }
+        return failed;
     }
 
     private static string FormatDelay(TimeSpan delay) =>
