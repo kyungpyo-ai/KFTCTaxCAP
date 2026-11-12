@@ -84,11 +84,10 @@
     <GridLength x:Key="HomeCardIconTitleGapGridLength">19</GridLength>
 
     <!--
-        헤더 버튼(로그 전송 / 최신 버전 업데이트) 높이 — 일반 모드(Layout.xaml)와 같은 원리로 세로
+        헤더 버튼(최신 버전 업데이트) 높이 — 2026-11-11 "로그 전송" 버튼 제거로 HomeHeaderLogSendBtnH 삭제. — 일반 모드(Layout.xaml)와 같은 원리로 세로
         배치 전환 + 높이 축소(30→24→21). **폭 키는 일반 모드와 함께 삭제** — 버튼이 내용물에 맞춰
         자동으로 크기가 정해지므로(HomeWindow.xaml, Width 속성 제거) 더 이상 필요 없다.
     -->
-    <sys:Double x:Key="HomeHeaderLogSendBtnH">21</sys:Double>
     <sys:Double x:Key="HomeHeaderUpdateBtnH">21</sys:Double>
 
     <!-- 하단 버튼(최소화 / 종료) — PRD 3.3 컴팩트 리터럴, 간격(12)은 HomeFooterBtnMargin만 실사용 -->

@@ -362,8 +362,7 @@ internal static class AlertFixedPhraseSelfTest
             new() { Source = "ReaderSetupViewModel.DuplicatePortMessage", Text = ReaderSetupViewModel.DuplicatePortMessage },
             new() { Source = "ReaderSetupViewModel.DiscardChangesQuestion", Text = ReaderSetupViewModel.DiscardChangesQuestion },
 
-            // HomeViewModel "준비 중" 안내(2026-10-15). 업데이트 "준비 중"은 Phase 48에서 제거(PRD §5.1).
-            new() { Source = "HomeViewModel.LogSendNotReadyMessage", Text = HomeViewModel.LogSendNotReadyMessage },
+            // HomeViewModel 로그 전송 "준비 중" 안내는 버튼과 함께 제거(2026-11-11). 업데이트 "준비 중"은 Phase 48에서 제거(PRD §5.1).
 
             // Phase 48 업데이트 창 알림 고정 문구(docs/app_update/PRD.md §5.1·§5.4·§7, 계약 C8·D10).
             new() { Source = "UpdateMessages.PaymentInProgressMessage", Text = UpdateMessages.PaymentInProgressMessage },

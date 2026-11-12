@@ -46,11 +46,15 @@ public sealed partial class HomeViewModel : ObservableObject
 #pragma warning restore CS0067
 #endif
 
-    /// <summary>아직 동작이 없는 헤더 버튼(로그 전송)의 "준비 중" 안내(2026-10-15, 외부 업체 테스트 배포 전 — 눌러도
-    /// 반응이 없어 고장처럼 보였다). 다른 ViewModel과 같은 <see cref="AlertMessage"/> 패턴.</summary>
+    /// <summary>홈 화면 알림(업데이트 기능을 끈 빌드의 "준비 중" 안내). 다른 ViewModel과 같은 <see cref="AlertMessage"/> 패턴.
+    /// 헤더 "로그 전송" 버튼과 그 "준비 중" 안내는 2026-11-11 사용자 결정으로 제거했다(기능을 쓰지 않음).</summary>
+#if !KFTC_UPDATE_DISABLED
+#pragma warning disable CS0067 // 일반 빌드에서는 내지 않는다(View 구독은 그대로 둠)
+#endif
     public event EventHandler<AlertMessage>? AlertRequested;
-
-    internal const string LogSendNotReadyMessage = "준비 중인 기능입니다.\n로그 전송은 다음 버전에서 제공됩니다.";
+#if !KFTC_UPDATE_DISABLED
+#pragma warning restore CS0067
+#endif
 
     [RelayCommand]
     private void OpenReaderSetup() => ReaderSetupRequested?.Invoke(this, EventArgs.Empty);
@@ -60,9 +64,6 @@ public sealed partial class HomeViewModel : ObservableObject
 
     [RelayCommand]
     private void OpenTrans() => PaymentScreenRequested?.Invoke(this, EventArgs.Empty);
-
-    [RelayCommand]
-    private void SendLog() => AlertRequested?.Invoke(this, new AlertMessage(AlertKind.Info, LogSendNotReadyMessage));
 
     /// <summary>
     /// 업데이트 기능을 끈 빌드(<c>KFTC_UPDATE_DISABLED</c> — <c>scripts/make_installer.ps1 -DisableUpdate</c>, 2026-11-04 외부 업체 1.0.1 제공용)에서

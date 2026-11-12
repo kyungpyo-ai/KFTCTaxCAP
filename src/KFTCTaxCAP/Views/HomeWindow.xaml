@@ -101,23 +101,10 @@
                 StackPanel(세로) 안에서 오른쪽 끝에 붙으므로, 폭이 서로 달라도 오른쪽 끝은 맞는다 —
                 호버/눌림 배경도 이제 글자 크기만큼만 칠해진다.
             -->
+            <!-- 2026-11-11 사용자 결정 — "로그 전송" 버튼 제거(기능을 쓰지 않음). 남은 "최신 버전 업데이트" 하나만 세로 가운데. -->
             <StackPanel Grid.Column="3" Orientation="Vertical" VerticalAlignment="Center" HorizontalAlignment="Right">
-                <Button Style="{StaticResource DefaultButtonStyle}" HorizontalAlignment="Right"
-                        Height="{StaticResource HomeHeaderLogSendBtnH}"
-                        Command="{Binding SendLogCommand}">
-                    <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
-                        <!-- 로그 전송: 의미에 부합하는 상향 전송/업로드(Upload) 벡터 아이콘 -->
-                        <Path Width="12" Height="12" Stretch="Uniform" VerticalAlignment="Center"
-                              Stroke="{StaticResource LogSendHoverTextBrush}" StrokeThickness="1.6"
-                              StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"
-                              Data="M 6,1.5 L 6,9 M 2.5,5 L 6,1.5 L 9.5,5 M 1.5,8.5 L 1.5,10.5 C 1.5,11.05 1.95,11.5 2.5,11.5 L 9.5,11.5 C 10.05,11.5 10.5,11.05 10.5,10.5 L 10.5,8.5"/>
-                        <TextBlock Text="로그 전송" FontSize="{StaticResource HomeFooterButtonFontSize}" Margin="6,0,0,0" VerticalAlignment="Center"/>
-                    </StackPanel>
-                </Button>
-
                 <Button Style="{StaticResource UpdateButtonStyle}" HorizontalAlignment="Right"
                         Height="{StaticResource HomeHeaderUpdateBtnH}"
-                        Margin="0,4,0,0"
                         Command="{Binding UpdateVersionCommand}">
                     <StackPanel Orientation="Horizontal" VerticalAlignment="Center">
                         <!-- 최신 버전 업데이트: 순환/동기화(Sync / Update) 벡터 아이콘 -->

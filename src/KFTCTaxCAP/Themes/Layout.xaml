@@ -102,14 +102,13 @@
     <GridLength x:Key="HomeCardIconTitleGapGridLength">24</GridLength>
 
     <!--
-        헤더 버튼 (로그 전송 / 최신 버전 업데이트) 높이 — 2026-09-28(Phase 31, 사용자 확인) 세로 배치
+        헤더 버튼(최신 버전 업데이트) 높이 — 2026-11-11 "로그 전송" 버튼 제거로 HomeHeaderLogSendBtnH 삭제. — 2026-09-28(Phase 31, 사용자 확인) 세로 배치
         전환 후 세 차례에 걸쳐 줄였다(36→32→28→24). **폭 키(HomeHeaderLogSendBtnW/HomeHeaderUpdateBtnW)
         는 삭제했다** — 버튼이 고정폭일 때 텍스트 왼쪽에 빈 공간이 생겨 호버/눌림 배경이 어색하게
         커 보인다는 지적으로, HomeWindow.xaml에서 Width 자체를 없애 내용물(아이콘+텍스트+8px 패딩)에
         맞춰 자동으로 크기가 정해지게 했다(주석 참고). HomeWindowWidth(860)는 버튼 그룹이 세로 배치로
         바뀌며 정한 값이라 이 높이 조정과 무관하게 그대로 유지한다.
     -->
-    <sys:Double x:Key="HomeHeaderLogSendBtnH">24</sys:Double>
     <sys:Double x:Key="HomeHeaderUpdateBtnH">24</sys:Double>
 
     <!--

@@ -60,21 +60,43 @@
                  Themes/Layout.xaml의 PaymentTabFontSize/PaymentTabPadding으로 뺐다(컴팩트 10pt/10,8). -->
             <Setter Property="FontSize" Value="{StaticResource PaymentTabFontSize}"/>
             <Setter Property="Padding" Value="{StaticResource PaymentTabPadding}"/>
-            <Setter Property="Margin" Value="0,0,4,0"/>
+            <!-- 2026-11-11 사용자 결정(탭이 어색함) — 양옆 여백을 같게(이전 0,0,4,0은 마지막 탭 오른쪽 틈만 8로 넓었다),
+                 선택 탭에 옅은 그림자, 선택 안 된 탭 호버(진한 글자 + 옅은 흰 배경 + 손 모양 커서). -->
+            <Setter Property="Margin" Value="2,0"/>
+            <Setter Property="Cursor" Value="Hand"/>
             <Setter Property="Template">
                 <Setter.Value>
                     <ControlTemplate TargetType="TabItem">
-                        <Border x:Name="Bd" CornerRadius="8" Background="Transparent" Padding="{TemplateBinding Padding}">
-                            <ContentPresenter ContentSource="Header" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
-                        </Border>
+                        <Grid>
+                            <!-- 그림자 전용 층 — 글자가 있는 Bd에 Effect를 걸면 글자까지 흐려져 따로 둔다. -->
+                            <Border x:Name="ShadowLayer" CornerRadius="8" Background="{StaticResource CardBgBrush}" Opacity="0">
+                                <Border.Effect>
+                                    <DropShadowEffect Color="#1A202C" Opacity="0.10" BlurRadius="6" ShadowDepth="1" Direction="270"/>
+                                </Border.Effect>
+                            </Border>
+                            <Border x:Name="Bd" CornerRadius="8" Background="Transparent" Padding="{TemplateBinding Padding}">
+                                <ContentPresenter ContentSource="Header" HorizontalAlignment="Stretch" VerticalAlignment="Center"/>
+                            </Border>
+                        </Grid>
                         <ControlTemplate.Triggers>
                             <Trigger Property="IsSelected" Value="True">
                                 <Setter TargetName="Bd" Property="Background" Value="{StaticResource CardBgBrush}"/>
+                                <Setter TargetName="ShadowLayer" Property="Opacity" Value="1"/>
                                 <Setter Property="Foreground" Value="{StaticResource Blue500Brush}"/>
+                                <Setter Property="Cursor" Value="Arrow"/>
                             </Trigger>
                             <Trigger Property="IsSelected" Value="False">
                                 <Setter Property="Foreground" Value="{StaticResource SubTextBrush}"/>
                             </Trigger>
+                            <MultiTrigger>
+                                <MultiTrigger.Conditions>
+                                    <Condition Property="IsSelected" Value="False"/>
+                                    <Condition Property="IsMouseOver" Value="True"/>
+                                    <Condition Property="IsEnabled" Value="True"/>
+                                </MultiTrigger.Conditions>
+                                <Setter TargetName="Bd" Property="Background" Value="#99FFFFFF"/>
+                                <Setter Property="Foreground" Value="{StaticResource CardTitleTextBrush}"/>
+                            </MultiTrigger>
                         </ControlTemplate.Triggers>
                     </ControlTemplate>
                 </Setter.Value>
@@ -399,7 +421,8 @@
                 </Border>
                 <StackPanel Margin="14,0,0,0" VerticalAlignment="Center">
                     <TextBlock Text="결제" Style="{StaticResource ReaderHeaderTitleTextStyle}"/>
-                    <TextBlock Text="국세 결제 3전문(501008/800000/902614)을 직접 전송하고 왕복을 확인합니다"
+                    <!-- 2026-11-11 사용자 결정 — 다른 창 부제와 같은 사용자용 문장으로(이전: "국세 결제 3전문(501008/800000/902614)을 직접 전송하고 왕복을 확인합니다") -->
+                    <TextBlock Text="국세 고지 조회와 카드 결제를 진행합니다"
                                Style="{StaticResource ReaderHeaderSubtitleTextStyle}" Margin="0,4,0,0"/>
                 </StackPanel>
             </StackPanel>
