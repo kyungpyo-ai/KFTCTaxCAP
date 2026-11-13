@@ -7,6 +7,10 @@
 - 2026-10-15: `ReaderSerial.dll`만 파일 버전 리소스(1.0.0.0)가 들어간 빌드로 교체했다. 공개 헤더·API는 2026-10-08
   스냅샷과 같다(헤더 바이트 일치 확인). 홈 화면의 "리더기 모듈 Ver"가 이 파일 버전을 읽는다
   (`docs/home_reader_setup/PRD_WPF.md` §3.2).
+- 2026-11-13: `ReaderSerial.dll`/`.lib`를 원본 저장소 커밋 `dcfbe4e`("Wipe all serially received data from RAM")의
+  `package/` 산출물로 교체했다 — 시리얼로 받은 데이터(리더기·핀패드·사인패드 수신 버퍼, 프레임, 콜백 데이터,
+  로그 문자열 버퍼)를 DLL 안에서도 덮어써 지우고 `OutputDebugStringA`를 없앤 빌드다. 공개 헤더·export 6종
+  (인자 크기 포함)·x86은 이전과 같아 앱 코드 변경 없음. 파일 버전은 그대로 1.0.0.0이다.
 
 - `ReaderSerial.dll` / `.lib` / `.h` — 배포 바이너리 및 공개 API 헤더(5개 함수: `Reader_OpenPort`/
   `Reader_ClosePort`/`Reader_IsPortOpen`/`Reader_SendCommand`/`Pinpad_SendCommand`).
