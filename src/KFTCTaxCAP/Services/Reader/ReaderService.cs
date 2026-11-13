@@ -564,6 +564,8 @@ namespace KFTCTaxCAP.Services.Reader
                 Marshal.Copy(data, copy, 0, dataLength);
             }
 
+            MemoryResidueProbe.Observer?.OnReaderResponse(commandCode, copy); // Phase 51 관측(--memscan-test 전용, 운영은 null)
+
             // I-4(CP1 Opus 리뷰) — 이 `copy` 배열 인스턴스 하나가 아래 CompletePendingIfMatches와
             // EventReceived 양쪽에 그대로 전달된다. 키다운로드 경로(SendKeyDownloadAuthCommandAsync
             // 등)는 pending 쪽에서 받은 RawReaderCommandResult.Data(=이 copy)를 필요한 필드로 옮긴

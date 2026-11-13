@@ -21,7 +21,13 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// (800000 <c>#14</c> 당시 BIN — SPEC 20260930부터 리더기가 이미 마스킹한 "마스킹 카드번호"(AN19)이며
 /// 2026-09-30 사용자 확정으로 역시 원문 그대로 남긴다(Phase 36 확정 사항 3), 902614 <c>#43/#44/#45/#48/#50/#51/#53</c>은 불필요로 결론).
 ///
-/// <b>Phase 44(2026-10-13) 갱신 — <c>#51</c>은 이제 SEED 암호문이며 미마스킹을 유지한다(사용자 재확정)</b>:
+/// <b>2026-11-13 변경(Phase 51 P51-2b, 사용자 결정) — <c>#51</c>은 가운데를 가린다</b>: 거래 후 메모리 잔존 검사
+/// (docs/operations/PRD.md §4.8)에서 이 로그 문자열에 남은 <c>#51</c>이 잔존으로 잡혀, HEX 96자 중 앞 6자·뒤 4자만
+/// 남기고 나머지는 <c>*</c>로 가린다. 끝의 키버전 2자리·공백 2자(4자)는 그대로 둔다. 구간이 전부 space면 가리지
+/// 않는다(<c>#46</c>과 같은 규칙). 같은 결정에서 <c>#45</c>(키버전+TC+모듈 ID)·<c>#53</c>(EMV)은 원문 유지로 확정했다
+/// (payment_relay PRD §16.3, operations PRD §1.4). 아래 "Phase 44"·"2026-09-01 재확정" 절은 이 변경 전의 기록이다.
+///
+/// <b>Phase 44(2026-10-13) 갱신 — <c>#51</c>은 이제 SEED 암호문이며 미마스킹을 유지한다(사용자 재확정, 2026-11-13 위 변경으로 대체)</b>:
 /// 아래 2026-09-01 경위는 "평문 PIN이 실린다"는 당시 전제로 쓴 기록이다. Phase 44부터 <c>#51</c>에는
 /// 거래마다 세션키가 바뀌는 암호문(PRD §16)이 실려 로그에 남아도 위험이 낮고 장애 분석에 쓸모가 있다.
 ///
@@ -35,8 +41,9 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// docs/operations/development_plan.md의 "P22-6부속" 절과 docs/operations/PRD.md §1.4 참고. PIN 암호화
 /// 작업(SEED)이 착수될 때 이 클래스도 함께 재검토해야 한다.
 ///
-/// 최종 마스킹 대상(3곳, 모두 902614 전용 — 2026-10-28 SPEC 20261028판에서 <c>#36</c>이 "수취 세무서
-/// 사업자등록번호"(공개 정보, 키오스크 고유번호 앞 10자리)로 바뀌어 사용자 결정으로 대상에서 뺐다):
+/// 최종 마스킹 대상(4곳, 모두 902614 전용 — 2026-10-28 SPEC 20261028판에서 <c>#36</c>이 "수취 세무서
+/// 사업자등록번호"(공개 정보, 키오스크 고유번호 앞 10자리)로 바뀌어 사용자 결정으로 대상에서 뺐다. 2026-11-13
+/// <c>#51</c> 추가):
 /// <list type="bullet">
 /// <item><c>#46</c>(암호화된 카드정보, POSITION 407, 길이 196) — 부분 마스킹(앞 6바이트만 남기고 나머지
 ///   전부 <c>*</c>, 사용자 확정). <b>단, 구간이 전부 space(카드리딩 전 스텁 등 아직 값이 채워지지 않은
@@ -53,8 +60,11 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 ///   지적(M-1)으로 추가. <c>#14</c>와 완전히 같은 성격(주민/사업자등록번호)이라 동일한
 ///   앞6+뒤4 노출 방식을 그대로 재사용한다. SET 장소가 인터넷지로라 원래 kiosk는 채우지 않는 필드지만,
 ///   P30-1 스텁 확장 이후 스텁이 이 필드를 난수로 채우면서 평문 노출이 드러났다.</item>
+/// <item><c>#51</c>(암호화된 비밀번호 정보, SEED 암호문 — 길이·POSITION은 스키마) — 2026-11-13 추가. 필드 끝
+///   4자(키버전 2 + 공백 2, PRD §16)를 뺀 HEX 구간에서 앞 6자·뒤 4자만 노출, 가운데는 <c>*</c>. 끝 4자는 원문.
+///   HEX 구간이 전부 space면 가리지 않는다.</item>
 /// </list>
-/// 나머지 필드(902614 <c>#36/#43/#44/#45/#48/#50/#51/#53</c>, 800000 <c>#14</c>)는 원문 그대로 남긴다.
+/// 나머지 필드(902614 <c>#36/#43/#44/#45/#48/#50/#53</c>, 800000 <c>#14</c>)는 원문 그대로 남긴다.
 /// 501008은 원캡이 채우는 필드가 없어(카드 데이터 자체가 없는 전문) 이 유틸의 대상이 아니다.
 ///
 /// <b>정상/기형 분기</b>(설계 확정): 본문 길이가 스키마가 선언한 <see cref="PosTelegramSchema.TotalLength"/>
@@ -94,7 +104,7 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// </summary>
 internal static class TelegramLogRedactor
 {
-    /// <summary>마스킹 대상 3곳(<c>#14</c>/<c>#38</c>/<c>#46</c>)이 전부 "902614 전용"이므로(클래스 요약)
+    /// <summary>마스킹 대상 4곳(<c>#14</c>/<c>#38</c>/<c>#46</c>/<c>#51</c>)이 전부 "902614 전용"이므로(클래스 요약)
     /// 다른 전문 종류는 필드 번호가 같아도 마스킹하지 않는다.
     ///
     /// <b>2026-09-15 Phase 27 최종 검증에서 발견·수정</b> — 필드 <b>번호</b>만 보고 마스킹하면 같은
@@ -118,6 +128,18 @@ internal static class TelegramLogRedactor
 
     /// <summary>#46은 뒤쪽을 남길 실익이 없어 뒤쪽 노출 바이트 수는 0(전부 <c>*</c>).</summary>
     private const int CardDataVisibleSuffixLength = 0;
+
+    /// <summary>SPEC #51 "암호화된 비밀번호 정보"(902614) — 가운데 가림 대상(2026-11-13, 클래스 요약 참고).</summary>
+    private const int PinBlockFieldNumber = 51;
+
+    /// <summary>#51 끝의 원문 유지 구간 = 키버전 2자리 + 공백 2자(payment_relay PRD §16, <c>PinFieldEncoder.Encrypt</c>).
+    /// 필드 길이 자체는 스키마에서 가져오고, 이 값만큼을 뺀 앞쪽이 HEX 구간이다.</summary>
+    private const int PinBlockTrailingPlainLength = 4;
+
+    /// <summary>#51 HEX 구간에서 앞뒤로 남기는 글자 수(2026-11-13 사용자 결정).</summary>
+    private const int PinBlockVisiblePrefixLength = 6;
+
+    private const int PinBlockVisibleSuffixLength = 4;
 
     /// <summary>SPEC #14 "주민(사업자,법인)등록번호"(902614) — 부분 마스킹 대상(클래스 요약 참고).</summary>
     private const int PayerRegistrationNumberFieldNumber14 = 14;
@@ -189,8 +211,15 @@ internal static class TelegramLogRedactor
             ranges.Add((cardField.Position, cardField.Length, CardDataVisiblePrefixLength, CardDataVisibleSuffixLength));
         }
 
-        // #51(암호화된 비밀번호 정보)은 2026-09-01 사용자 확정으로 마스킹하지 않는다(클래스 요약의
-        // "2026-09-01 재확정" 절 참고) — SEED 암호화 전까지는 이 로그에 평문 PIN이 그대로 남는다.
+        // #51(암호화된 비밀번호 정보) — 2026-11-13 사용자 결정으로 가운데를 가린다(클래스 요약 참고). HEX 구간
+        // (필드 길이 - 끝 4자)만 범위로 잡으므로 끝의 키버전·공백 4자는 범위 밖이라 원문 그대로 이어 붙는다.
+        if (TryGetField(schema, PinBlockFieldNumber, out PosField? pinField)
+            && pinField!.Length > PinBlockTrailingPlainLength
+            && !IsAllSpaces(body, pinField.Position, pinField.Length - PinBlockTrailingPlainLength))
+        {
+            ranges.Add((pinField.Position, pinField.Length - PinBlockTrailingPlainLength,
+                PinBlockVisiblePrefixLength, PinBlockVisibleSuffixLength));
+        }
 
         // #14/#38(13자리 등록번호) — #14는 2026-09-14 CP2 리뷰 지적 + 사용자 결정, #38은
         // 2026-09-23 P30 체크포인트 지적(M-1)으로 추가(클래스 요약 참고). #46과 동일하게 "전부 space면
@@ -209,7 +238,7 @@ internal static class TelegramLogRedactor
     /// 2026-10-07 — VAN 응답이 기대한 형식(#0 길이 접두 + 본문)과 어긋났을 때(<c>VanService</c>의 "응답 #0 전문
     /// 길이 불일치" 등) 응답 원문을 진단용으로 남기기 위한 마스킹. 어긋난 응답은 필드 POSITION의 기준 오프셋을
     /// 신뢰할 수 없으므로(접두가 있는 정렬 = 4, 없는 정렬 = 0) <paramref name="candidateOffsets"/> 각각을
-    /// 기준으로 한 마스킹 대상 구간(902614 <c>#14</c>/<c>#38</c>/<c>#46</c>)을 <b>전부</b> <c>*</c>로 가린다 —
+    /// 기준으로 한 마스킹 대상 구간(902614 <c>#14</c>/<c>#38</c>/<c>#46</c>/<c>#51</c>)을 <b>전부</b> <c>*</c>로 가린다 —
     /// 어느 정렬이 맞든 민감 필드가 평문으로 남지 않는다(정상 경로의 부분 노출 대신 전체 마스킹, 값이 space인
     /// 바이트는 그대로 둔다). 앞 <paramref name="validLength"/> 바이트만 쓰고, 뒤쪽 NUL 패딩은 잘라낸다.
     /// 실패하지 않는다(스키마 미상이면 마스킹 없이 원문).
@@ -230,7 +259,7 @@ internal static class TelegramLogRedactor
                 int[] sensitiveFields =
                 {
                     EncryptedCardDataFieldNumber, PayerRegistrationNumberFieldNumber14,
-                    PayerRegistrationNumberFieldNumber38,
+                    PayerRegistrationNumberFieldNumber38, PinBlockFieldNumber,
                 };
 
                 foreach (int offset in candidateOffsets)

@@ -520,6 +520,7 @@ internal sealed class PaymentOrchestrator
         char[] pinField = PinFieldEncoder.ToTelegramValue(pin);
         try
         {
+            MemoryResidueProbe.Observer?.OnPinField(pinField); // Phase 51 관측(--memscan-test 전용, 운영은 null)
             request.Telegram.Write(51, pinField); // SEED 암호문 — 전문 원문 로그에는 그대로 남는다(PRD §16.3)
         }
         finally

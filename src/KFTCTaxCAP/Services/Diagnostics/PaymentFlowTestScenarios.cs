@@ -51,6 +51,7 @@ internal static class PaymentFlowTestScenarios
             await Scenario12_PinEnteredBeforeSubscriptionIsNotLost().ConfigureAwait(false);
             await Scenario13_ConsecutiveTransactionsDoNotLeakCardOrPinData().ConfigureAwait(false);
             Scenario14_MalformedTelegramFallsBackToRawMessage();
+            Scenario14b_PinBlockMaskedInTelegramLog();
             await Scenario15_KioskIdMatchAllowsCardApproval().ConfigureAwait(false);
             await Scenario16_KioskIdMismatchRejectsBeforeCardReading().ConfigureAwait(false);
             await Scenario17_KioskIdEmptyConfiguredRejects().ConfigureAwait(false);
@@ -772,6 +773,55 @@ internal static class PaymentFlowTestScenarios
                 !field14Region.Contains('*') && emptyRedacted.Contains(field14Region));
             FileLogger.Info($"[payment-flow-test] #14 미설정(전체 space) 본문 마스킹 결과(회귀 확인용, 전체 space 그대로): #14구간='{field14Region}'");
         }
+    }
+
+    /// <summary>
+    /// Phase 51 P51-2b(2026-11-13 사용자 결정, payment_relay PRD §16.3) — <see cref="TelegramLogRedactor"/>가 902614
+    /// <c>#51</c>을 가운데 가리는지: HEX 구간(필드 길이 - 끝 4자) 앞 6자·뒤 4자만 노출, 가운데 <c>*</c>, 끝의 키버전·공백
+    /// 4자는 원문, HEX 구간이 전부 space면 원문(공백) 그대로. <c>#45</c>·<c>#53</c>은 원문 유지. 값은 전부 시험용 고정값이며
+    /// 길이·POSITION은 스키마에서 읽는다. 요청·응답은 같은 스키마 위치를 쓰므로(같은 <c>Redact</c> 경로) 한 번만 본다.
+    /// </summary>
+    private static void Scenario14b_PinBlockMaskedInTelegramLog()
+    {
+        if (!PosSchemaRegistry.TryResolve("902614", out PosTelegramSchema? schema) || schema is null
+            || !TryGetFieldForTest(schema, 51, out PosField? f51) || !TryGetFieldForTest(schema, 45, out PosField? f45)
+            || !TryGetFieldForTest(schema, 53, out PosField? f53))
+        {
+            Check("#51 로그 가림: 902614 스키마·#45/#51/#53 조회(전제조건)", false);
+            return;
+        }
+
+        const int trailing = 4; // 키버전 2 + 공백 2(PRD §16)
+        int hexLength = f51!.Length - trailing;
+        var hex = new System.Text.StringBuilder(hexLength);
+        for (int i = 0; i < hexLength; i++)
+            hex.Append("0123456789ABCDEF"[(i * 7 + 3) % 16]);
+        string hexPart = hex.ToString();
+        string value51 = hexPart + "02  ";
+        string value45 = "T01TEST01MODULETST"; // 시험용(키버전+TC+모듈 ID 모양)
+        string value53 = "0600TESTEMVDATA0123456789ABCDEF";
+
+        var telegram = PosTelegram.CreateEmpty(schema);
+        telegram.Write(51, value51);
+        telegram.Write(45, value45);
+        telegram.Write(53, value53);
+        byte[] body = telegram.ToBody();
+        string redacted = TelegramLogRedactor.Redact("902614", body);
+
+        string region51 = redacted.Substring(f51.Position, f51.Length); // #51 앞쪽은 전부 ASCII 시험값이라 문자 위치 = 바이트 위치
+        string expected51 = hexPart.Substring(0, 6) + new string('*', hexLength - 10) + hexPart.Substring(hexLength - 4) + "02  ";
+        Check("#51 로그 가림: HEX 앞 6자·뒤 4자만 노출, 가운데 '*', 끝 키버전·공백 4자 원문", region51 == expected51);
+        Check("#51 로그 가림: HEX 원문 전체가 로그 문자열에 없음", !redacted.Contains(hexPart));
+        Check("#51 로그 가림: #45 원문 유지", redacted.Substring(f45!.Position, value45.Length) == value45);
+        Check("#51 로그 가림: #53 원문 유지", redacted.Substring(f53!.Position, value53.Length) == value53);
+
+        // HEX 구간이 전부 space(값 미설정)면 가리지 않는다.
+        var empty = PosTelegram.CreateEmpty(schema);
+        string emptyRedacted = TelegramLogRedactor.Redact("902614", empty.ToBody());
+        string emptyRegion51 = emptyRedacted.Substring(f51.Position, f51.Length);
+        Check("#51 로그 가림: 전부 space면 원문(공백) 그대로", emptyRegion51 == new string(' ', f51.Length));
+
+        FileLogger.Info($"[payment-flow-test] #51 로그 가림 결과(시험값): #51구간='{region51}'");
     }
 
     private static bool TryGetFieldForTest(PosTelegramSchema schema, int fieldNumber, out PosField? field)

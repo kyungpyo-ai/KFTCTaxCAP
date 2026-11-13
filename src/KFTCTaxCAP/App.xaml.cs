@@ -731,6 +731,20 @@ public partial class App : Application
             StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
             System.Threading.Tasks.Task.Run(MemoryClearTestScenarios.RunAll);
         }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--memscan-test")
+        {
+            // 개발/회귀 검증용(docs/operations/development_plan.md Phase 51, 최종 산출물 아님): 거래 후 프로세스
+            // 메모리 잔존 검사. scanner = 검사기 자가검사(P51-1, 리더기·소켓 불필요). hw/self는 P51-3·P51-4에서 추가한다.
+            // 관측 장치(MemoryResidueProbe.Observer)는 이 분기에서만 설정할 수 있다 — scanner 모드는 설정하지 않는다.
+            // Release 빌드 결과만 완료 조건 증적으로 인정한다. UI는 홈 화면을 그대로 띄운다.
+            StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
+
+            string memscanMode = args.Length > 1 ? args[1].ToLowerInvariant() : string.Empty;
+            if (memscanMode == "scanner")
+                System.Threading.Tasks.Task.Run(MemoryResidueScannerSelfTest.RunAll);
+            else
+                FileLogger.Info("[memscan-test] 사용법: --memscan-test scanner");
+        }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--pos-client-resilience-test")
         {
             // 개발/회귀 검증용(docs/payment_relay/development_plan.md P29-5 완료 조건, 최종 산출물

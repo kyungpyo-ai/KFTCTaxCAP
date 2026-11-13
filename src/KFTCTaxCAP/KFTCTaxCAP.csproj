@@ -15,6 +15,12 @@
     -->
     <PlatformTarget>x86</PlatformTarget>
     <!--
+      2026-11-13 Phase 51(docs/operations/development_plan.md P51-1): 메모리 잔존 검사기(Services/Diagnostics/
+      MemoryResidueScanner.cs)가 VirtualAlloc 작업 버퍼를 포인터로 직접 검색하기 위해 켠다. 메모리 내용을 managed
+      배열로 복사하면 검사기 자신이 사본을 만들게 되므로 포인터 접근이 필요하다. unsafe 코드는 그 파일에만 있다.
+    -->
+    <AllowUnsafeBlocks>true</AllowUnsafeBlocks>
+    <!--
       Phase 3(ROADMAP.md): 트레이 아이콘 구현에 System.Windows.Forms.NotifyIcon 을 사용하기 위해
       WinForms interop 활성화. WPF에는 네이티브 트레이 API가 없어 PRD 3.6이 명시적으로 이 방식을
       지정함. net48이므로 Windows 7까지 문제없이 동작(CLAUDE.md 제약과 무관 — .NET Framework
