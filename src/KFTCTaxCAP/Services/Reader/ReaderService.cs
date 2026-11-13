@@ -160,16 +160,19 @@ namespace KFTCTaxCAP.Services.Reader
                 SecureClear.Clear(data);
             }
 
-            CardReadCommandOutcome outcome = MapCardReadOutcome(raw);
-            if (raw.Kind == RawReaderCommandKind.Response)
+            try
+            {
+                return MapCardReadOutcome(raw);
+            }
+            finally
             {
                 // Phase 25 P25-5(PRD.md §4.2 #1) — 0x3B 응답 원본 배열(카드번호·암호화데이터 등
                 // 포함). CardReadResponseParser.Parse가 필요한 필드를 CardReadData(char[])로
                 // 전부 복사해낸 뒤이므로 여기서 지운다(키다운로드 [74] 응답과 동일 패턴).
-                SecureClear.Clear(raw.Data);
+                // 2026-11-12 — finally로 옮겨 파싱 중 예외가 나도 지운다.
+                if (raw.Kind == RawReaderCommandKind.Response)
+                    SecureClear.Clear(raw.Data);
             }
-
-            return outcome;
         }
 
         // ===================== 공개 명령 3종 — 키다운로드(P24-2, PRD §3.4) =====================

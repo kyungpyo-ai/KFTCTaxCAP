@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using KFTCTaxCAP.Security;
 
 namespace KFTCTaxCAP.Protocol.Reader
@@ -179,35 +180,36 @@ namespace KFTCTaxCAP.Protocol.Reader
 
             var cursor = new SequentialAsciiFieldReader(data, 2);
 
-            if (!cursor.TryReadFixed(1, out char[] transactionType)) return CardReadResponseResult.Failed();
-            if (!cursor.TryReadFixed(2, out char[] keyVersion)) return CardReadResponseResult.Failed();
-            if (!cursor.TryReadFixed(6, out char[] tc)) return CardReadResponseResult.Failed();
-            if (!cursor.TryReadFixed(10, out char[] moduleId)) return CardReadResponseResult.Failed();
-            if (!cursor.TryReadFixed(1, out char[] fallbackCode)) return CardReadResponseResult.Failed();
-            if (!cursor.TryReadFixed(18, out char[] amount)) return CardReadResponseResult.Failed();
+            if (!cursor.TryReadFixed(1, out char[] transactionType)) return FailAndClear(cursor);
+            if (!cursor.TryReadFixed(2, out char[] keyVersion)) return FailAndClear(cursor);
+            if (!cursor.TryReadFixed(6, out char[] tc)) return FailAndClear(cursor);
+            if (!cursor.TryReadFixed(10, out char[] moduleId)) return FailAndClear(cursor);
+            if (!cursor.TryReadFixed(1, out char[] fallbackCode)) return FailAndClear(cursor);
+            if (!cursor.TryReadFixed(18, out char[] amount)) return FailAndClear(cursor);
 
-            if (!cursor.TryReadLengthThenPayload(2, out char[] cardNumber)) return CardReadResponseResult.Failed();
+            if (!cursor.TryReadLengthThenPayload(2, out char[] cardNumber)) return FailAndClear(cursor);
 
-            if (!cursor.TryReadFixed(3, out char[] encryptionMarker)) return CardReadResponseResult.Failed();
-            if (!cursor.TryReadFixed(1, out char[] wcc)) return CardReadResponseResult.Failed();
+            if (!cursor.TryReadFixed(3, out char[] encryptionMarker)) return FailAndClear(cursor);
+            if (!cursor.TryReadFixed(1, out char[] wcc)) return FailAndClear(cursor);
 
-            if (!cursor.TryReadLengthThenPayload(3, out char[] encryptedData)) return CardReadResponseResult.Failed();
+            if (!cursor.TryReadLengthThenPayload(3, out char[] encryptedData)) return FailAndClear(cursor);
             // 2026-09-01 사용자 확정(PaymentOrchestrator.FillCardApprovalFields #46 주석 참고) — 방금
             // 정확히 이 길이만큼 읽었으므로 재구성해도 안전하다(원래 3자리 길이 필드 원문과 항상 같다).
             char[] encryptedDataLengthText = FormatLength3(encryptedData.Length);
+            cursor.Track(encryptedDataLengthText); // 아래에서 실패하면 함께 지운다(FailAndClear).
 
-            if (!cursor.TryReadFixed(1, out char[] emvEncodingMethod)) return CardReadResponseResult.Failed();
+            if (!cursor.TryReadFixed(1, out char[] emvEncodingMethod)) return FailAndClear(cursor);
 
-            if (!cursor.TryReadLengthThenPayload(4, out char[] emvEncodedData)) return CardReadResponseResult.Failed();
+            if (!cursor.TryReadLengthThenPayload(4, out char[] emvEncodedData)) return FailAndClear(cursor);
 
-            if (!cursor.TryReadFixed(16, out char[] readerAuthId)) return CardReadResponseResult.Failed();
-            if (!cursor.TryReadFixed(3, out char[] readerSerialEncryptionMarker)) return CardReadResponseResult.Failed();
+            if (!cursor.TryReadFixed(16, out char[] readerAuthId)) return FailAndClear(cursor);
+            if (!cursor.TryReadFixed(3, out char[] readerSerialEncryptionMarker)) return FailAndClear(cursor);
 
-            if (!cursor.TryReadLengthThenPayload(3, out char[] readerSerial)) return CardReadResponseResult.Failed();
+            if (!cursor.TryReadLengthThenPayload(3, out char[] readerSerial)) return FailAndClear(cursor);
 
-            if (!cursor.TryReadFixed(20, out char[] readerEncryptionInfo)) return CardReadResponseResult.Failed();
-            if (!cursor.TryReadFixed(6, out char[] tc3)) return CardReadResponseResult.Failed();
-            if (!cursor.TryReadFixed(32, out char[] payOnCertifyCode)) return CardReadResponseResult.Failed();
+            if (!cursor.TryReadFixed(20, out char[] readerEncryptionInfo)) return FailAndClear(cursor);
+            if (!cursor.TryReadFixed(6, out char[] tc3)) return FailAndClear(cursor);
+            if (!cursor.TryReadFixed(32, out char[] payOnCertifyCode)) return FailAndClear(cursor);
 
             var cardData = new CardReadData(
                 transactionType, keyVersion, tc, moduleId, fallbackCode, amount, cardNumber,
@@ -215,6 +217,18 @@ namespace KFTCTaxCAP.Protocol.Reader
                 readerAuthId, readerSerialEncryptionMarker, readerSerial, readerEncryptionInfo, tc3, payOnCertifyCode);
 
             return CardReadResponseResult.Of(code, cardData);
+        }
+
+        /// <summary>
+        /// 2026-11-12 — 응답코드 "00"인데 데이터가 중간에 잘려 파싱이 실패하면, 그 전까지 읽어 둔
+        /// 필드(카드번호·암호화 데이터 등)의 <c>char[]</c>가 <see cref="CardReadData"/>로 묶이지 못해
+        /// 거래 종료 <c>Dispose()</c>가 닿지 않았다. 실패를 돌려주기 전에 커서가 만든 배열을 전부 지운다
+        /// (operations PRD §4.2 #3 보강).
+        /// </summary>
+        private static CardReadResponseResult FailAndClear(SequentialAsciiFieldReader cursor)
+        {
+            cursor.ClearAllRead();
+            return CardReadResponseResult.Failed();
         }
 
         /// <summary>길이(0~999)를 3자리 zero-padded <c>char[]</c>로 만든다. <c>int.ToString("D3")</c>를
@@ -242,12 +256,25 @@ namespace KFTCTaxCAP.Protocol.Reader
     internal sealed class SequentialAsciiFieldReader
     {
         private readonly byte[] _data;
+        private readonly List<char[]> _readArrays = new List<char[]>(24);
         private int _offset;
 
         internal SequentialAsciiFieldReader(byte[] data, int startOffset)
         {
             _data = data;
             _offset = startOffset;
+        }
+
+        /// <summary>커서 밖에서 만든 배열도 실패 시 함께 지우도록 등록한다.</summary>
+        internal void Track(char[] chars) => _readArrays.Add(chars);
+
+        /// <summary>이 커서가 만들었거나 등록된 배열을 전부 덮어쓴다 — 파싱 실패 경로 전용
+        /// (성공하면 배열이 <see cref="CardReadData"/>로 넘어가 거래 종료 시 지워진다).</summary>
+        internal void ClearAllRead()
+        {
+            foreach (char[] chars in _readArrays)
+                SecureClear.Clear(chars);
+            _readArrays.Clear();
         }
 
         internal bool TryReadFixed(int length, out char[] chars)
@@ -261,6 +288,7 @@ namespace KFTCTaxCAP.Protocol.Reader
             chars = new char[length];
             for (int i = 0; i < length; i++)
                 chars[i] = (char)_data[_offset + i];
+            _readArrays.Add(chars);
             _offset += length;
             return true;
         }

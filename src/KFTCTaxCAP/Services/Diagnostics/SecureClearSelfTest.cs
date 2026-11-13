@@ -1,4 +1,5 @@
 using System;
+using KFTCTaxCAP.Protocol.Reader;
 using KFTCTaxCAP.Security;
 
 namespace KFTCTaxCAP.Services.Diagnostics;
@@ -29,11 +30,62 @@ internal static class SecureClearSelfTest
         bool byteOk = RunByteArrayCase();
         bool charOk = RunCharArrayCase();
         bool nullOk = RunNullAndEmptyCase();
+        bool truncatedOk = RunTruncatedCardReadCase();
 
-        bool allPassed = byteOk && charOk && nullOk;
+        bool allPassed = byteOk && charOk && nullOk && truncatedOk;
         FileLogger.Info(LogCategory.App,
             $"[SecureClearSelfTest] 완료 — byte[]={(byteOk ? "통과" : "실패")}, char[]={(charOk ? "통과" : "실패")}, " +
-            $"null/빈배열={(nullOk ? "통과" : "실패")}, 종합={(allPassed ? "통과" : "실패")}");
+            $"null/빈배열={(nullOk ? "통과" : "실패")}, 잘린0x3B={(truncatedOk ? "통과" : "실패")}, 종합={(allPassed ? "통과" : "실패")}");
+    }
+
+    /// <summary>
+    /// 2026-11-12 — 응답코드 "00"인데 중간에 잘린 0x3B 응답. ① 파서가 실패를 돌려주는지, ② 실패 경로가
+    /// 쓰는 <see cref="SequentialAsciiFieldReader.ClearAllRead"/>가 그때까지 읽은 배열(카드번호 포함)을
+    /// 실제로 0으로 만드는지 확인한다(파서 안의 배열은 밖에서 참조할 수 없어 커서를 직접 같은 순서로 돌린다).
+    /// </summary>
+    private static bool RunTruncatedCardReadCase()
+    {
+        // 응답코드 00 + 거래구분1 + 키버전2 + TC6 + 모듈ID10 + FALLBACK1 + 금액18 + 카드번호(길이2+16) — 여기서 끊김.
+        string truncated = "00" + "I" + "01" + "123456" + "MODULE0001" + "0" + new string('0', 18) + "16" + "9410123456789012";
+        byte[] data = System.Text.Encoding.ASCII.GetBytes(truncated);
+
+        CardReadResponseResult result = CardReadResponseParser.Parse(data);
+        if (!result.ParseFailed)
+        {
+            FileLogger.Error(LogCategory.App, "[SecureClearSelfTest] 잘린 0x3B 케이스 실패 — 파서가 실패를 돌려주지 않음");
+            return false;
+        }
+
+        var cursor = new SequentialAsciiFieldReader(data, 2);
+        var read = new System.Collections.Generic.List<char[]>();
+        foreach (int length in new[] { 1, 2, 6, 10, 1, 18 })
+        {
+            cursor.TryReadFixed(length, out char[] chars);
+            read.Add(chars);
+        }
+        cursor.TryReadLengthThenPayload(2, out char[] cardNumber);
+        read.Add(cardNumber);
+        bool nextFailed = !cursor.TryReadFixed(3, out _); // 암호화 마커 — 데이터가 없어 실패해야 한다.
+
+        cursor.ClearAllRead();
+
+        bool allZero = true;
+        foreach (char[] chars in read)
+        {
+            foreach (char c in chars)
+            {
+                if (c != '\0')
+                    allZero = false;
+            }
+        }
+
+        if (!nextFailed || cardNumber.Length != 16 || !allZero)
+        {
+            FileLogger.Error(LogCategory.App, $"[SecureClearSelfTest] 잘린 0x3B 케이스 실패 — 다음필드실패={nextFailed}, 카드번호길이={cardNumber.Length}, 전부0={allZero}");
+            return false;
+        }
+
+        return true;
     }
 
     private static bool RunByteArrayCase()
