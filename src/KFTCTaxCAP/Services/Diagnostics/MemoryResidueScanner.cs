@@ -446,11 +446,19 @@ internal sealed class MemoryScanResult
     internal IReadOnlyList<PatternInfo> Patterns { get; set; } = Array.Empty<PatternInfo>();
     internal IReadOnlyList<PatternHitCount> PerPattern { get; set; } = Array.Empty<PatternHitCount>();
 
-    /// <summary>일치 위치 목록(최대 <see cref="MemoryScanOptions.MaxHitRecords"/>건 — 건수 집계는 잘리지 않는다).</summary>
+    /// <summary>일치 위치 목록(주소 순). 한도는 구분별이다 — 카드데이터 최대 <see cref="MemoryScanOptions.MaxCardDataHitRecords"/>건,
+    /// 정상 보관 값 최대 <see cref="MemoryScanOptions.MaxNormallyRetainedHitRecords"/>건(CP2 M-1: 한도를 같이 쓰면 늘 있는 정상 보관 값
+    /// 일치가 먼저 한도를 채워 높은 주소의 카드데이터 잔존 위치가 빠졌다). 건수 집계(<see cref="PerPattern"/>)는 잘리지 않는다.</summary>
     internal IReadOnlyList<MemoryScanHit> Hits { get; set; } = Array.Empty<MemoryScanHit>();
 
-    /// <summary>기록 한도를 넘어 목록에 못 담은 일치 수.</summary>
-    internal int HitsNotRecorded { get; set; }
+    /// <summary>카드데이터 일치 중 기록 한도를 넘어 <see cref="Hits"/>에 못 담은 수.</summary>
+    internal int CardDataHitsNotRecorded { get; set; }
+
+    /// <summary>정상 보관 값 일치 중 기록 한도를 넘어 <see cref="Hits"/>에 못 담은 수.</summary>
+    internal int NormallyRetainedHitsNotRecorded { get; set; }
+
+    /// <summary>두 구분 합계(참고용).</summary>
+    internal int HitsNotRecorded => CardDataHitsNotRecorded + NormallyRetainedHitsNotRecorded;
 
     internal long BytesRead { get; set; }
     internal int RegionsScanned { get; set; }
@@ -528,9 +536,13 @@ internal sealed class MemoryScanResult
                 $"영역 0x{h.RegionBase:X8} 크기 0x{h.RegionSize:X} {h.TypeName} {h.ProtectName}");
         }
 
-        int omitted = Math.Max(0, Hits.Count - maxHitLines) + HitsNotRecorded;
+        int omitted = Math.Max(0, Hits.Count - maxHitLines);
         if (omitted > 0)
-            FileLogger.Info(LogCategory.App, $"{tag}   (일치 위치 {omitted}건 생략)");
+            FileLogger.Info(LogCategory.App, $"{tag}   (일치 위치 줄 {omitted}건 생략)");
+        if (CardDataHitsNotRecorded > 0)
+            FileLogger.Warn(LogCategory.App, $"{tag}   (카드데이터 일치 위치 기록 한도 초과 {CardDataHitsNotRecorded}건 — 건수는 집계됨)");
+        if (NormallyRetainedHitsNotRecorded > 0)
+            FileLogger.Info(LogCategory.App, $"{tag}   (정상 보관 값 일치 위치 기록 한도 초과 {NormallyRetainedHitsNotRecorded}건 — 건수는 집계됨)");
     }
 
     internal static string RegionClassName(ResidueRegionClass c) => c switch
@@ -547,8 +559,11 @@ internal sealed class MemoryScanOptions
     /// <summary>덩어리 크기(바이트).</summary>
     internal int ChunkSize { get; set; } = MemoryResidueScanner.DefaultChunkSize;
 
-    /// <summary>일치 위치를 목록에 담는 최대 건수.</summary>
-    internal int MaxHitRecords { get; set; } = 256;
+    /// <summary>카드데이터 일치 위치를 목록에 담는 최대 건수(정상 보관 값과 따로 센다).</summary>
+    internal int MaxCardDataHitRecords { get; set; } = 256;
+
+    /// <summary>정상 보관 값 일치 위치를 목록에 담는 최대 건수(0이면 기록하지 않음 — 건수는 계속 센다).</summary>
+    internal int MaxNormallyRetainedHitRecords { get; set; } = 64;
 
     /// <summary>[자가검사 전용] 작업 버퍼를 잡은 직후, 열거 시작 전에 불린다(버퍼 주소·크기).</summary>
     internal Action<IntPtr, int>? TestOnlyWorkingBufferAllocated { get; set; }
@@ -635,7 +650,8 @@ internal static class MemoryResidueScanner
         result.WorkingBufferBase = bufferStart;
         result.WorkingBufferSize = bufferSize;
 
-        var state = new ScanState(patterns, result, buffer, chunk, readMax, options.MaxHitRecords);
+        var state = new ScanState(patterns, result, buffer, chunk, readMax,
+            Math.Max(0, options.MaxCardDataHitRecords), Math.Max(0, options.MaxNormallyRetainedHitRecords));
 
         try
         {
@@ -707,7 +723,8 @@ internal static class MemoryResidueScanner
                 per.Add(new PatternHitCount(patterns.Patterns[i], new HitCounts(state.Counts[i, 0], state.Counts[i, 1], state.Counts[i, 2])));
             result.PerPattern = per;
             result.Hits = state.Hits;
-            result.HitsNotRecorded = state.HitsNotRecorded;
+            result.CardDataHitsNotRecorded = state.CardDataNotRecorded;
+            result.NormallyRetainedHitsNotRecorded = state.RetainedNotRecorded;
         }
     }
 
@@ -719,22 +736,27 @@ internal static class MemoryResidueScanner
         internal readonly IntPtr Buffer;
         internal readonly int Chunk;
         internal readonly int ReadMax;
-        internal readonly int MaxHits;
+        internal readonly int MaxCardDataHits;
+        internal readonly int MaxRetainedHits;
         internal readonly IntPtr Process = GetCurrentProcess();
         internal readonly int[,] Counts;
         internal readonly List<MemoryScanHit> Hits = new List<MemoryScanHit>();
-        internal int HitsNotRecorded;
+        internal int CardDataRecorded;
+        internal int RetainedRecorded;
+        internal int CardDataNotRecorded;
+        internal int RetainedNotRecorded;
         internal RegionContext Region;
         internal bool RegionFailed;
 
-        internal ScanState(MaskedPatternSet patterns, MemoryScanResult result, IntPtr buffer, int chunk, int readMax, int maxHits)
+        internal ScanState(MaskedPatternSet patterns, MemoryScanResult result, IntPtr buffer, int chunk, int readMax, int maxCardDataHits, int maxRetainedHits)
         {
             Patterns = patterns;
             Result = result;
             Buffer = buffer;
             Chunk = chunk;
             ReadMax = readMax;
-            MaxHits = maxHits;
+            MaxCardDataHits = maxCardDataHits;
+            MaxRetainedHits = maxRetainedHits;
             Counts = new int[patterns.Count, 3];
         }
     }
@@ -800,7 +822,6 @@ internal static class MemoryResidueScanner
         RegionContext region = s.Region;
         int[,] counts = s.Counts;
         List<MemoryScanHit> hits = s.Hits;
-        int maxHits = s.MaxHits;
         byte key = MemoryResidueMask.Key;
         int classIndex = (int)region.Class;
         for (int i = 0; i < startLimit; i++)
@@ -823,14 +844,23 @@ internal static class MemoryResidueScanner
                     continue;
 
                 counts[idx, classIndex]++;
-                if (hits.Count < maxHits)
+                PatternInfo info = patterns.Patterns[idx];
+                bool isCardData = info.Category == ResidueCategory.CardData;
+                bool record = isCardData ? s.CardDataRecorded < s.MaxCardDataHits : s.RetainedRecorded < s.MaxRetainedHits;
+                if (record)
                 {
-                    hits.Add(new MemoryScanHit(patterns.Patterns[idx], chunkAddress + (ulong)i,
+                    hits.Add(new MemoryScanHit(info, chunkAddress + (ulong)i,
                         region.Base, region.Size, region.Type, region.Protect, region.Class));
+                    if (isCardData) s.CardDataRecorded++;
+                    else s.RetainedRecorded++;
+                }
+                else if (isCardData)
+                {
+                    s.CardDataNotRecorded++;
                 }
                 else
                 {
-                    s.HitsNotRecorded++;
+                    s.RetainedNotRecorded++;
                 }
             }
         }

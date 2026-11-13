@@ -72,14 +72,23 @@ internal sealed class PosSocketServer
     private const int IdleAfterResponseTimeoutMilliseconds = 10000;
 
     private readonly TransactionQueue _queue;
+    private readonly int _port;
     private TcpListener? _listener;
     private CancellationTokenSource? _cts;
     private Thread? _acceptThread;
     private int _connectionCount;
 
     internal PosSocketServer(TransactionQueue queue)
+        : this(queue, Port)
+    {
+    }
+
+    /// <summary>Phase 51 P51-4 — <paramref name="port"/>는 <c>--memscan-test self</c>가 운영과 같은 끝단(소켓·큐)을
+    /// 테스트 포트로 따로 띄우기 위한 것뿐이다. 운영 배선(App.xaml.cs)은 항상 위 생성자(8002, PRD §3.1)를 쓴다.</summary>
+    internal PosSocketServer(TransactionQueue queue, int port)
     {
         _queue = queue;
+        _port = port;
     }
 
     /// <summary>바인딩에 성공해 실제로 리스닝 중인지. 포트 점유 등으로 <see cref="Start"/>가 실패하면 false.</summary>
@@ -94,7 +103,7 @@ internal sealed class PosSocketServer
     {
         try
         {
-            _listener = new TcpListener(IPAddress.Loopback, Port);
+            _listener = new TcpListener(IPAddress.Loopback, _port);
             // Phase 49 P49-6 E2E A0 결함: .NET Framework 소켓 핸들은 상속 가능이라, 이 앱이 UseShellExecute=false로 띄운 자식
             // (로딩창 exe → 새 앱)에게 리스닝 소켓이 넘어가 옛 앱이 끝난 뒤에도 8002가 열린 채 남았다(새 앱 AddressAlreadyInUse).
             // Bind 전에 상속을 끈다.
@@ -105,7 +114,7 @@ internal sealed class PosSocketServer
         {
             FileLogger.Error(
                 LogCategory.Pos,
-                $"[PosSocketServer] {Port} 포트 리스닝 실패({ex.SocketErrorCode}): {ex.Message} — 소켓 서버 없이 앱 계속 기동",
+                $"[PosSocketServer] {_port} 포트 리스닝 실패({ex.SocketErrorCode}): {ex.Message} — 소켓 서버 없이 앱 계속 기동",
                 InternalFaultCodes.ListenFailure, transactionId: null);
             Task.Run(() =>
             {
@@ -119,7 +128,7 @@ internal sealed class PosSocketServer
         _cts = new CancellationTokenSource();
         _acceptThread = new Thread(() => AcceptLoop(_cts.Token)) { IsBackground = true, Name = "PosSocketAccept" };
         _acceptThread.Start();
-        FileLogger.Info(LogCategory.Pos, $"[PosSocketServer] {Port} 포트 리스닝 시작");
+        FileLogger.Info(LogCategory.Pos, $"[PosSocketServer] {_port} 포트 리스닝 시작");
     }
 
     private const uint HandleFlagInherit = 0x00000001; // HANDLE_FLAG_INHERIT

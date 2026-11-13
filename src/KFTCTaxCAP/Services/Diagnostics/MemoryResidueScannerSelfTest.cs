@@ -42,10 +42,11 @@ internal static class MemoryResidueScannerSelfTest
             bool c3 = RunChunkBoundary();
             bool c4 = RunWorkingBufferExclusion();
             bool c5 = RunObserverUnit();
+            bool c6 = RunHitRecordLimitPerCategory();
 
-            bool all = c12 && c3 && c4 && c5;
+            bool all = c12 && c3 && c4 && c5 && c6;
             FileLogger.Info(LogCategory.App,
-                $"{Tag} 완료 — ①양성={Mark(c1)}, ②음성={Mark(c2)}, ③경계={Mark(c3)}, ④작업버퍼제외={Mark(c4)}, ⑤관측장치={Mark(c5)}, 종합={Mark(all)}");
+                $"{Tag} 완료 — ①양성={Mark(c1)}, ②음성={Mark(c2)}, ③경계={Mark(c3)}, ④작업버퍼제외={Mark(c4)}, ⑤관측장치={Mark(c5)}, ⑥구분별기록한도={Mark(c6)}, 종합={Mark(all)}");
         }
         catch (Exception ex)
         {
@@ -250,6 +251,82 @@ internal static class MemoryResidueScannerSelfTest
         }
     }
 
+    // ================================================================ ⑥ 일치 위치 기록 한도 — 구분별(CP2 M-1)
+
+    /// <summary>
+    /// 정상 보관 패턴 일치를 기록 한도(정상 보관 64, 예전 공용 한도 256)보다 많이(300건) 낮은 주소에 심고, 카드데이터 표식 1건을
+    /// 높은 주소(<c>MEM_TOP_DOWN</c>)에 심는다. 일치는 주소 순으로 기록되므로 한도를 같이 쓰던 예전 방식이면 카드데이터 위치가
+    /// 빠졌다. 이제는 카드데이터 위치가 기록되고, 정상 보관 값은 한도까지만 기록되며 건수(300)는 그대로 세는지 본다.
+    /// </summary>
+    private static bool RunHitRecordLimitPerCategory()
+    {
+        const int retainedCopies = 300;
+        const int stride = 32;
+        int lowSize = 64 * 1024;
+        IntPtr low = VirtualAlloc(IntPtr.Zero, new UIntPtr((uint)lowSize), 0x3000 /*MEM_COMMIT|MEM_RESERVE*/, 0x04 /*PAGE_READWRITE*/);
+        IntPtr high = VirtualAlloc(IntPtr.Zero, new UIntPtr(4096u), 0x3000 | 0x100000 /*MEM_TOP_DOWN*/, 0x04);
+        if (low == IntPtr.Zero || high == IntPtr.Zero)
+        {
+            FileLogger.Error(LogCategory.App, $"{Tag} ⑥ 시험 영역 할당 실패");
+            if (low != IntPtr.Zero) VirtualFree(low, UIntPtr.Zero, 0x8000);
+            if (high != IntPtr.Zero) VirtualFree(high, UIntPtr.Zero, 0x8000);
+            return false;
+        }
+
+        byte[] mR = NewMaskedMarker(MarkerLength, Alphanumeric); // 정상 보관 값 표식(300번 반복)
+        byte[] mK = NewMaskedMarker(MarkerLength, Alphanumeric); // 카드데이터 표식(높은 주소 1건)
+        MaskedPatternSet? set = null;
+        try
+        {
+            for (int c = 0; c < retainedCopies; c++)
+            {
+                for (int i = 0; i < MarkerLength; i++)
+                    Marshal.WriteByte(low, c * stride + i, Unmask(mR[i]));
+            }
+
+            const int offK = 100;
+            for (int i = 0; i < MarkerLength; i++)
+                Marshal.WriteByte(high, offK + i, Unmask(mK[i]));
+
+            ulong lowAddr = MemoryResidueScanner.ToAddress(low);
+            ulong cardAddr = MemoryResidueScanner.ToAddress(high) + offK;
+
+            set = MaskedPatternSet.Create(new[]
+            {
+                MaskedPatternSource.FromMasked("표식R(정상 보관 300건)", ResidueCategory.NormallyRetained, PatternEncodings.Ascii, mR),
+                MaskedPatternSource.FromMasked("표식K(카드데이터 높은 주소)", ResidueCategory.CardData, PatternEncodings.Ascii, mK),
+            });
+
+            var options = new MemoryScanOptions();
+            MemoryScanResult r = MemoryResidueScanner.Scan(set, options);
+            r.WriteToLog($"{Tag} ⑥ 구분별 기록 한도", maxHitLines: 3);
+
+            int retainedCount = r.CountFor(p => p.Category == ResidueCategory.NormallyRetained).Writable;
+            int retainedRecorded = r.Hits.Count(h => h.Pattern.Category == ResidueCategory.NormallyRetained);
+            bool cardRecorded = r.Hits.Any(h => h.Pattern.Category == ResidueCategory.CardData && h.Address == cardAddr);
+            bool ok = r.Completed
+                      & Check("⑥ 전제: 정상 보관 표식 주소 < 카드데이터 표식 주소", lowAddr < cardAddr)
+                      & Check($"⑥ 정상 보관 일치 건수 {retainedCount}(기대 {retainedCopies}) — 한도와 무관하게 집계", retainedCount == retainedCopies)
+                      & Check($"⑥ 정상 보관 위치 기록 {retainedRecorded}건 = 한도 {options.MaxNormallyRetainedHitRecords}, 초과 {r.NormallyRetainedHitsNotRecorded}건",
+                          retainedRecorded == options.MaxNormallyRetainedHitRecords
+                          && r.NormallyRetainedHitsNotRecorded == retainedCopies - options.MaxNormallyRetainedHitRecords)
+                      & Check($"⑥ 높은 주소 카드데이터 위치 0x{cardAddr:X8} 기록됨, 카드데이터 한도 초과 {r.CardDataHitsNotRecorded}건(기대 0)",
+                          cardRecorded && r.CardDataHitsNotRecorded == 0 && r.CardData.Writable == 1);
+            FileLogger.Info(LogCategory.App, $"{Tag} ⑥ 구분별 기록 한도 → {Mark(ok)}");
+            return ok;
+        }
+        finally
+        {
+            ZeroUnmanaged(low, lowSize);
+            ZeroUnmanaged(high, 4096);
+            VirtualFree(low, UIntPtr.Zero, 0x8000);
+            VirtualFree(high, UIntPtr.Zero, 0x8000);
+            set?.Clear();
+            SecureClear.Clear(mR);
+            SecureClear.Clear(mK);
+        }
+    }
+
     // ================================================================ ⑤ 관측 장치 단위
 
     private static bool RunObserverUnit()
@@ -313,6 +390,30 @@ internal static class MemoryResidueScannerSelfTest
             ok &= Check("⑤ 카드번호 구분자 뒤 길이", byName["카드번호(구분자 뒤)"].FieldLength == cardNumberLength - 16);
             ok &= Check("⑤ #51 관측", g1.Observations.Count == 2 && g1.Observations[1].LayoutValid
                                      && g1.Patterns.Count(p => p.Kind.StartsWith("902614 #51", StringComparison.Ordinal)) >= 1);
+
+            // 2026-11-13 — 구간 선택이 필드 전체를 덮는 방식으로 바뀜(PRD §4.8.3). 필드마다 "만든 패턴 + 기준 미달로 건너뛴
+            // 구간" = 덮는 구간 수(16자 이하 1, 그보다 길면 ceil(길이/16)) 인지, #51(96자)은 6개인지 확인한다.
+            static int Coverage(int length) => length < MemoryResidueObserver.MinPatternLength ? 0
+                : length <= MemoryResidueObserver.WindowLength ? 1
+                : (length + MemoryResidueObserver.WindowLength - 1) / MemoryResidueObserver.WindowLength;
+            string[] windowed = { "TC", "모듈 ID", "카드번호(구분자 뒤)", "암호화데이터", "EMV 인코딩 데이터", "리더기 인증 식별번호",
+                                  "리더기 고유번호", "리더기 암호화 정보", "TC3", "Pay-On 인증코드" };
+            bool coverageOk = true;
+            foreach (string n in windowed)
+            {
+                FieldObservation f = byName[n];
+                int expected = Coverage(f.FieldLength);
+                bool fieldOk = f.PatternCount + f.LowEntropySkipped == expected;
+                coverageOk &= fieldOk;
+                if (!fieldOk)
+                    FileLogger.Error(LogCategory.App, $"{Tag} ★ ⑤ 덮는 구간 수 불일치: {n} 길이 {f.FieldLength} 패턴 {f.PatternCount}+제외 {f.LowEntropySkipped}, 기대 {expected}");
+            }
+
+            FieldObservation pinObs = g1.Observations[1].Fields[0];
+            coverageOk &= pinObs.PatternCount + pinObs.LowEntropySkipped == 6;
+            ok &= Check("⑤ 필드 전체 덮기(암호화데이터 120→8, EMV 300→19, 리더기 암호화 정보 20→2, Pay-On 32→2, 구분자 뒤 21→2, #51 96→6 등)", coverageOk);
+            FileLogger.Info(LogCategory.App,
+                $"{Tag} ⑤ 패턴 원본 수 — 카드데이터 {g1.CardDataPatternCount}, 정상 보관 {g1.NormallyRetainedPatternCount}(인코딩 펼치기 전)");
 
             foreach (FieldObservation f in read.Fields)
             {

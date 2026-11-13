@@ -2,6 +2,7 @@ using System;
 using System.Globalization;
 using System.Threading.Tasks;
 using KFTCTaxCAP.Protocol.Pos;
+using KFTCTaxCAP.Security;
 using KFTCTaxCAP.Services.Diagnostics;
 using KFTCTaxCAP.Services.Payment;
 
@@ -67,7 +68,21 @@ internal sealed class StubVanRelayService : IVanRelayService
     {
         string txId = populatedRequest.Read(ManagementNumberFieldNumber);
         // 사용자 요청(2026-09-01) — 전문 원문(위치기반 마스킹, TelegramLogRedactor 클래스 요약 참고).
-        string redactedRequestBody = TelegramLogRedactor.Redact(populatedRequest.TransactionTypeCode, populatedRequest.Telegram.ToBody());
+        // Phase 51(2026-11-13) — ToBody()는 요청 본문 전체(#46 암호화 카드정보·#51 SEED 암호문 포함)의 복사본이다. 예전에는
+        // 로그 문자열만 만들고 이 복사본을 버려, --memscan-test self 실측에서 거래 종료 뒤·강제 GC 뒤에도 쓰기 가능 영역에
+        // 원문 그대로 남는 잔존으로 잡혔다. 운영 VanService(요청 본문 복사본을 finally에서 SecureClear, VanService.cs:261)와
+        // 같은 원칙으로 마스킹 문자열을 만든 즉시 지운다.
+        string redactedRequestBody;
+        byte[] requestBodyForLog = populatedRequest.Telegram.ToBody();
+        try
+        {
+            redactedRequestBody = TelegramLogRedactor.Redact(populatedRequest.TransactionTypeCode, requestBodyForLog);
+        }
+        finally
+        {
+            SecureClear.Clear(requestBodyForLog);
+        }
+
         FileLogger.Info(LogCategory.Van, $"[StubVanRelayService] 거래구분={populatedRequest.TransactionTypeCode} FNAISCRDVAN 호출(스텁) 원문={redactedRequestBody}", code: null, txId);
 
         await Task.Delay(FixedDelay).ConfigureAwait(false);
@@ -123,18 +138,30 @@ internal sealed class StubVanRelayService : IVanRelayService
     /// </summary>
     private static VanRelayOutcome BuildFakeSuccess(PosRequestTelegram request)
     {
+        // Phase 51(2026-11-13) — Clone()은 요청 본문(#46·#51 포함)을 통째로 복사한 내부 버퍼를 만든다. 응답으로 나가는 것은
+        // 아래 ToBody()의 또 다른 복사본(PosResponseTelegram.Relay가 #45/#46/#51/#53을 지우고, PosSocketServer가 송신 뒤
+        // ClearBody로 지운다)이라 cloned의 내부 버퍼는 아무도 지우지 않은 채 버려졌다 — --memscan-test self 실측에서 잔존으로
+        // 잡혔다. 운영 VanService(VanService.cs:261, 임시 본문 사본은 그 자리에서 지움)와 같은 원칙으로, 응답 사본을 만든 뒤
+        // (예외 경로 포함) cloned의 내부 버퍼를 지운다. 응답 사본(ToBody 결과) 자체는 응답 본문이므로 여기서 지우면 안 된다.
         PosTelegram cloned = request.Telegram.Clone();
-        DateTime now = DateTime.Now;
+        try
+        {
+            DateTime now = DateTime.Now;
 
-        // 응답 업무 필드를 먼저 채우고, 공통부 #3/#6/#7/#8 성공값을 그 뒤에 덮는다 — 순서를 바꾸면 응답
-        // 규칙이 공통부(#7 등)를 다시 덮을 수 있다.
-        RealisticTestValueGenerator.FillStubResponse(cloned, request.Telegram, SharedRandom, now);
+            // 응답 업무 필드를 먼저 채우고, 공통부 #3/#6/#7/#8 성공값을 그 뒤에 덮는다 — 순서를 바꾸면 응답
+            // 규칙이 공통부(#7 등)를 다시 덮을 수 있다.
+            RealisticTestValueGenerator.FillStubResponse(cloned, request.Telegram, SharedRandom, now);
 
-        cloned.Write(3, "0210");
-        cloned.Write(6, "C");
-        cloned.Write(7, "000");
-        cloned.Write(8, now.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture));
+            cloned.Write(3, "0210");
+            cloned.Write(6, "C");
+            cloned.Write(7, "000");
+            cloned.Write(8, now.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture));
 
-        return VanRelayOutcome.Success(cloned.ToBody());
+            return VanRelayOutcome.Success(cloned.ToBody());
+        }
+        finally
+        {
+            cloned.ClearBody();
+        }
     }
 }

@@ -315,7 +315,13 @@ public partial class App : Application
             new ReaderEndpoint(ReaderConnections.Reader1, integrityCheckService),
             new ReaderEndpoint(ReaderConnections.Reader2, integrityCheckService),
         };
-        var paymentPresenter = new PaymentNoticePresenter();
+        IPaymentNoticePresenter paymentPresenter = new PaymentNoticePresenter();
+        // Phase 51(docs/operations/development_plan.md P51-3): --memscan-test hw에서만 관측 장치를 켜고 알림창을 상태 알림
+        // 데코레이터로 감싼다. 인자 없는 실행·배포 빌드(인자를 버림)는 이 분기를 타지 않아 관측 장치 null, 알림창·처리 위임 그대로.
+        bool isMemscanHw = args.Length > 1 && args[0].ToLowerInvariant() == "--memscan-test" && args[1].ToLowerInvariant() == "hw";
+        MemoryResidueRoundRunner? memscanHwRunner = null;
+        if (isMemscanHw)
+            paymentPresenter = MemoryResidueHwHarness.Install(paymentPresenter, out memscanHwRunner);
         // 2026-10-06 — VAN 서버 개발 완료로 스텁(StubVanRelayService)에서 실제 FNAISCRDVAN 호출로 교체.
         // 스텁으로 되돌리려면 아래를 new StubVanRelayService()로 바꾼다(검증 하네스는 계속 스텁을 쓴다).
         var vanRelay = new VanService();
@@ -324,7 +330,10 @@ public partial class App : Application
         // Phase 14(P14-2/P14-3): 소켓 서버 + 단일 워커 Queue 기동. 8002 포트가 이미 사용 중이어도
         // (PRD §9) 앱 기동은 막지 않는다 — PosServer.Start()가 실패를 로그로만 남기고 넘어간다.
         // Phase 49(P49-1, 계약 C9): 여기까지가 기동 1단계다. 리스닝 시작(PosServer.Start)은 자동 업데이트 확인이 끝난 뒤 2단계(ContinueStartup)에서 한다.
-        PaymentQueue = new TransactionQueue(Orchestrator.ProcessAsync);
+        Func<Protocol.Pos.PosRequestTelegram, System.Threading.Tasks.Task<Protocol.Pos.IPosOutboundResponse>> paymentProcessor = Orchestrator.ProcessAsync;
+        if (memscanHwRunner is not null)
+            paymentProcessor = memscanHwRunner.WrapProcessor(paymentProcessor); // Phase 51 — POS 응답코드(경로 구분) 수집, hw 전용
+        PaymentQueue = new TransactionQueue(paymentProcessor);
         PosServer = new PosSocketServer(PaymentQueue);
 
         // Phase 49(P49-1, 계약 C9·C11): INSTALL_RESULT는 2단계의 ④ 보고기가 읽고 지운다 — 자동 업데이트 생략 판정(D19)과 결과 알림(P49-2)은
@@ -734,16 +743,25 @@ public partial class App : Application
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--memscan-test")
         {
             // 개발/회귀 검증용(docs/operations/development_plan.md Phase 51, 최종 산출물 아님): 거래 후 프로세스
-            // 메모리 잔존 검사. scanner = 검사기 자가검사(P51-1, 리더기·소켓 불필요). hw/self는 P51-3·P51-4에서 추가한다.
-            // 관측 장치(MemoryResidueProbe.Observer)는 이 분기에서만 설정할 수 있다 — scanner 모드는 설정하지 않는다.
+            // 메모리 잔존 검사. scanner = 검사기 자가검사(P51-1, 리더기·소켓 불필요). hw = 실리더기·실카드 측정(P51-3) —
+            // 홈 화면·결제 서버(8002)·리더기는 정상 기동과 같고, 관측 장치·알림창 데코레이터·처리 위임 감싸기는 OnStartup의
+            // 결제 Flow 조립 자리(MemoryResidueHwHarness.Install)에서 이미 끝났다. self = 리더기 없는 자동 검사(P51-4).
+            // 관측 장치(MemoryResidueProbe.Observer)는 이 분기(hw는 위 조립 자리)에서만 설정한다 — scanner 모드는 설정하지 않는다.
             // Release 빌드 결과만 완료 조건 증적으로 인정한다. UI는 홈 화면을 그대로 띄운다.
             StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
 
             string memscanMode = args.Length > 1 ? args[1].ToLowerInvariant() : string.Empty;
             if (memscanMode == "scanner")
                 System.Threading.Tasks.Task.Run(MemoryResidueScannerSelfTest.RunAll);
+            else if (memscanMode == "hw")
+                FileLogger.Info(LogCategory.App,
+                    $"{MemoryResidueHwHarness.Tag} 측정 대기 — 결제창(또는 POS)으로 902614·800000을 보낸다. 회차마다 \"검사 완료 — 다음 거래 가능\" 로그를 본 뒤 다음 거래");
+            else if (memscanMode == "self")
+                // P51-4 — 리더기 없는 자동 검사. 관측 장치·회차 실행기·테스트 포트 소켓 서버를 하네스 안에서 따로 조립한다
+                // (운영 Orchestrator/PosServer(8002)는 건드리지 않는다).
+                System.Threading.Tasks.Task.Run(MemoryResidueSelfHarness.RunAll);
             else
-                FileLogger.Info("[memscan-test] 사용법: --memscan-test scanner");
+                FileLogger.Info("[memscan-test] 사용법: --memscan-test scanner|hw|self");
         }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--pos-client-resilience-test")
         {

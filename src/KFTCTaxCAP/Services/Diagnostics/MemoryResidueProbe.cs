@@ -156,14 +156,8 @@ internal sealed class MemoryResidueObserver : IMemoryResidueObserver
     /// <summary>카드리딩 응답 명령 코드.</summary>
     internal const byte CardReadResponseCommand = 0x3B;
 
-    /// <summary>긴 필드에서 뽑는 구간 길이.</summary>
+    /// <summary>긴 필드를 덮는 구간 길이(필드 전체를 이 길이 구간으로 이어 덮는다 — PRD §4.8.3, 2026-11-13).</summary>
     internal const int WindowLength = 16;
-
-    /// <summary>필드 하나에서 뽑는 최대 구간 수.</summary>
-    internal const int MaxWindowsPerField = 8;
-
-    /// <summary>엔트로피가 낮은 구간을 만나면 오른쪽으로 밀어 보는 최대 칸 수.</summary>
-    internal const int MaxSlide = 8;
 
     /// <summary>필드 전체를 패턴으로 쓰는 최소 길이(PRD §4.8.3 "6자 이상").</summary>
     internal const int MinPatternLength = 6;
@@ -478,9 +472,13 @@ internal sealed class MemoryResidueObserver : IMemoryResidueObserver
         }
 
         /// <summary>
-        /// 길이 <paramref name="fieldLength"/> 필드에서 구간을 고른다. 6자 미만이면 없음, 16자 이하이면 필드 전체 1개,
-        /// 그보다 길면 16자 구간을 고르게 최대 8개(C++ DLL 검사와 같은 방식). 서로 다른 문자 수가 기준에 못 미치면
-        /// 오른쪽으로 최대 8칸 밀어 보고, 그래도 안 되면 버린다.
+        /// 길이 <paramref name="fieldLength"/> 필드를 빠짐없이 덮는 구간을 고른다(PRD §4.8.3, 2026-11-13 사용자 확정 — 처음의
+        /// "고르게 최대 8개" 표본은 덮이지 않은 부분에만 남은 잔존을 놓칠 수 있어 바꿨다). 6자 미만이면 없음, 16자 이하이면
+        /// 필드 전체 1개, 그보다 길면 16자 구간을 0, 16, 32, …로 이어 붙이고 마지막 구간은 필드 끝에 맞춘다(앞 구간과
+        /// 겹칠 수 있다). 개수 상한은 없다.
+        ///
+        /// 서로 다른 문자 수가 기준에 못 미치는 구간은 <b>밀지 않고 그 구간만 건너뛴다</b>(건수를 센다). 밀면 앞쪽에 덮이지
+        /// 않는 틈이 생기고 다음 구간과의 간격이 어긋나며, 기준 미달 구간은 대개 공백·0 채움이라 밀어도 같은 채움 안이다.
         /// </summary>
         internal static Selection Select(int fieldLength, Func<int, int, int> distinctOf)
         {
@@ -490,31 +488,20 @@ internal sealed class MemoryResidueObserver : IMemoryResidueObserver
 
             int window = fieldLength <= WindowLength ? fieldLength : WindowLength;
             int minDistinct = MinDistinctFor(window);
-            int span = fieldLength - window;
-            int k = Math.Min(MaxWindowsPerField, 1 + span / WindowLength);
             int skipped = 0;
-            for (int j = 0; j < k; j++)
+
+            int off = 0;
+            while (true)
             {
-                int off = k == 1 ? 0 : (int)((long)j * span / (k - 1));
-                bool found = false;
-                for (int slide = 0; slide <= MaxSlide && off + slide <= span; slide++)
-                {
-                    if (distinctOf(off + slide, window) >= minDistinct)
-                    {
-                        off += slide;
-                        found = true;
-                        break;
-                    }
-                }
-
-                if (!found)
-                {
-                    skipped++;
-                    continue;
-                }
-
-                if (offsets.Count == 0 || offsets[offsets.Count - 1] != off)
+                if (distinctOf(off, window) >= minDistinct)
                     offsets.Add(off);
+                else
+                    skipped++;
+
+                if (off + window >= fieldLength)
+                    break;
+                // 다음 구간 — 끝을 넘으면 필드 끝에 맞춘다(마지막 구간).
+                off = Math.Min(off + window, fieldLength - window);
             }
 
             return new Selection(offsets, window, skipped);
@@ -643,7 +630,7 @@ internal sealed class MemoryResidueObserver : IMemoryResidueObserver
         private static void Unsearchable(List<FieldObservation> fields, string name, int length, string reason) =>
             fields.Add(new FieldObservation(name, ResidueCategory.Unsearchable, length, 0, 0, reason));
 
-        /// <summary>일반 필드 — 16자 이하는 전체, 그보다 길면 고른 구간들.</summary>
+        /// <summary>일반 필드 — 16자 이하는 전체 1개, 그보다 길면 16자 구간으로 필드 전체를 이어 덮는다(<see cref="Windows.Select"/>).</summary>
         private static void Field(List<FieldObservation> fields, List<MaskedPatternSource> sources, byte[] d, int tx,
             string name, ResidueCategory category, int fieldOffset, int fieldLength, string? reason = null)
         {

@@ -94,6 +94,7 @@ internal sealed class TransactionQueue
                 // 두 분기 모두가 합류하는 finally)이 "요청을 더 이상 아무도 읽지 않는" 가장 이른
                 // 시점이다.
                 item.Request.Telegram.ClearBody();
+                MemoryResidueProbe.Observer?.OnTransactionFinished(txType); // Phase 51 관측(--memscan-test 전용, 운영은 null)
                 _isProcessing = false;
             }
         }
