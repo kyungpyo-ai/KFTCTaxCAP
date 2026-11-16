@@ -11,6 +11,10 @@
   `package/` 산출물로 교체했다 — 시리얼로 받은 데이터(리더기·핀패드·사인패드 수신 버퍼, 프레임, 콜백 데이터,
   로그 문자열 버퍼)를 DLL 안에서도 덮어써 지우고 `OutputDebugStringA`를 없앤 빌드다. 공개 헤더·export 6종
   (인자 크기 포함)·x86은 이전과 같아 앱 코드 변경 없음. 파일 버전은 그대로 1.0.0.0이다.
+- 2026-11-16: `ReaderSerial.dll`만 원본 저장소 커밋 `b5e184b`("Independent review fixes, ClosePort blocked in any
+  callback, --no-hw test mode")의 `package/` 산출물로 교체했다(SHA-256 `411677ac…b932`). `.lib`·`.h`는 바이트가 같아
+  그대로 두었다. export 6종(인자 크기 포함)·x86·의존 DLL이 이전과 같아 앱 코드 변경 없음. 교체 후 `--memscan-test
+  scanner`(6종 통과)·`self`(60/0)·`--payment-flow-test`(197/0) 회귀 통과.
 
 - `ReaderSerial.dll` / `.lib` / `.h` — 배포 바이너리 및 공개 API 헤더(5개 함수: `Reader_OpenPort`/
   `Reader_ClosePort`/`Reader_IsPortOpen`/`Reader_SendCommand`/`Pinpad_SendCommand`).
