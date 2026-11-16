@@ -112,10 +112,6 @@ namespace KFTCTaxCAP.Services.Reader
             return new ReaderCallResult(success, dllResult, ReaderNames.ReaderResultToString(dllResult));
         }
 
-        /// <summary>상태 표시용으로만 호출한다 — 명령 송신 전 사전 게이트로 쓰지 않는다
-        /// (docs/reader_dll/DLL연동가이드.md §1.3, PRD §2.2.4).</summary>
-        internal int IsPortOpen() => _readerId < 0 ? 0 : ReaderSerialNative.Reader_IsPortOpen(_readerId);
-
         // ===================== 공개 명령 4종 (P10-1/P10-2) =====================
 
         /// <summary>0x60(초기화) 전송 → 0x70 응답 대기 → 첫 2byte(ASCII) 업무 응답코드 판정.</summary>

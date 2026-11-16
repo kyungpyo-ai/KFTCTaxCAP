@@ -240,10 +240,6 @@ READER_API int __stdcall Reader_ClosePort(
     int readerId
 );
 
-READER_API int __stdcall Reader_IsPortOpen(
-    int readerId
-);
-
 READER_API int __stdcall Reader_SendCommand(
     int readerId,
     unsigned char commandCode,

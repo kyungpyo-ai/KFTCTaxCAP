@@ -22,7 +22,7 @@
 
 | 경로 | 내용 |
 |---|---|
-| `DLL연동가이드.md` | **가장 먼저 읽을 문서.** API 5종(`Reader_OpenPort`/`Reader_ClosePort`/`Reader_IsPortOpen`/`Reader_SendCommand`/`Pinpad_SendCommand`), CALLBACK 2종, 오류 코드, 핀패드 연동 절차, 권장 재연결 패턴을 간결하게 정리한 외부 연동 개발자용 가이드 |
+| `DLL연동가이드.md` | **가장 먼저 읽을 문서.** API(`Reader_OpenPort`/`Reader_ClosePort`/`Reader_SendCommand`/`Pinpad_SendCommand`/`Signpad_SendCommand` — `Reader_IsPortOpen`은 2026-11-16 제거), CALLBACK 3종, 오류 코드, 핀패드 연동 절차, 권장 재연결 패턴을 간결하게 정리한 외부 연동 개발자용 가이드 |
 | `API명세서.md` | 내부 상세 레퍼런스(파일:줄 단위 근거 포함) — `DLL연동가이드.md`로 부족할 때만 참고 |
 | `오류코드정의서.md` | `ReaderResult`(DLL 오류 코드)·`PinpadEventType` 등 오류/이벤트 코드 상세 정의 |
 | `PACKAGE_README.md` | 원본 `package/` 폴더의 README — 버전 이력, 배포 산출물 구성 설명 |
@@ -35,7 +35,7 @@
 
 ## 핵심 요약 (자주 참조할 값)
 
-- **공개 API는 C ABI + `__stdcall` 5개뿐.** `Reader_Initialize`/`Shutdown`/`GetLastError` 같은 건 없다 — 최초
+- **공개 API는 C ABI + `__stdcall` 5개뿐(2026-11-16 `Reader_IsPortOpen` 제거 후 기준 — 사인패드 `Signpad_SendCommand` 포함).** `Reader_Initialize`/`Shutdown`/`GetLastError` 같은 건 없다 — 최초
   `Reader_OpenPort()` 호출이 초기화를 겸한다.
 - **DLL은 Win32(x86) 전용, x64 미제공.** 이 저장소(`KFTCTaxCAP.csproj`)가 이 DLL을 P/Invoke로 물려면
   프로젝트의 `PlatformTarget`을 **`x86`으로 명시**해야 한다 — 현재 `net48`만 지정돼 있고 `PlatformTarget`이

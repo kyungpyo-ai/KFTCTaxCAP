@@ -1,21 +1,23 @@
-# API 명세서 — 리더기 시리얼 통신 제어 DLL
+﻿# API 명세서 — 리더기 시리얼 통신 제어 DLL
 
 ## 1. 문서 정보
 
 - 대상 모듈: `ReaderSerial.dll`
-- 근거 소스: `src/ReaderSerial/ReaderSerial.h`(공개 헤더, 정본), `src/ReaderSerial/ReaderApi.cpp`(공개 함수 실제 구현), `src/ReaderSerial/ReaderContext.h`, `src/ReaderSerial/ReaderTypes.h`(내부 상태 참고), `src/ReaderSerial/PinpadTypes.h`(핀패드 내부 상태 참고)
+- 근거 소스: `src/ReaderSerial/ReaderSerial.h`(공개 헤더, 정본), `src/ReaderSerial/ReaderApi.cpp`(공개 함수 실제 구현), `src/ReaderSerial/ReaderContext.h`, `src/ReaderSerial/ReaderTypes.h`(내부 상태 참고), `src/ReaderSerial/PinpadTypes.h`(핀패드 내부 상태 참고), `src/ReaderSerial/SignpadCommandCodes.h`/`SignpadSequence.cpp`(사인패드 실제 명령 코드/시퀀스 로직 참고, 3차 개발)
 - 이 문서는 PRD(`DOC/개발문서/PRD.md`, 핀패드는 `DOC/개발문서/PRD_핀패드.md`) §8/§19에 기술된 "설계 의도"가 아니라, 위 소스 코드의 "실제 동작"을 기준으로 작성했다. PRD 문구와 실제 구현이 다른 부분을 발견한 경우 실제 구현을 우선 기술하고 각주로 차이를 남긴다.
 - 오류 코드(`ReaderResult`) 각각의 값/의미/발생 상황은 `DOC/개발문서/오류코드정의서.md`를 참조한다. 이 문서에서는 각 함수가 "언제 어떤 오류 코드를 반환하는지"만 다룬다.
 - **2026-08-11 갱신**: 2차 개발(핀패드 SPEC 연동)로 추가된 `Pinpad_SendCommand`/`PINPAD_CALLBACK`/`PinpadCommandCode`/`PinpadEventType`, 그리고 `Reader_OpenPort`에 추가된 `pinpadCallback` 파라미터를 반영했다(§3, §10~§12).
 - **2026-08-13 갱신**: `Pinpad_SendCommand` 반환값 표(§10)에 누락돼 있던 4개(`READER_ERR_INVALID_LENGTH`/`READER_ERR_BUFFER_OVERFLOW`/`READER_ERR_PORT_CLOSING`/`READER_ERR_SEND_FAIL`)를 추가했다 — 코드상 `PinpadSequence_Begin`이 `Reader_SendCommand`와 동일한 프레임 빌드/물리 송신 인프라를 공유해 실제로 반환 가능한데 표에서 빠져 있었다(사용자 지적으로 확인).
 - **2026-08-13 재번호**: `READER_ERR_RECEIVE_FAIL`(-1201)/`READER_ERR_TIMEOUT`(-1202)/`READER_ERR_FRAME_STALL`(-1203)/`READER_ERR_LRC_MISMATCH`(구 -1301)가 죽은 값으로 재확인되어 `ReaderResult`에서 제거됐다(`READER_ERR_BUFFER_OVERFLOW`를 -1302→-1301로 재번호) — §7 CALLBACK 시그니처 설명과 §6/§10 반환값 표에 반영. 상세는 `오류코드정의서.md` §3.4/§3.5 참조.
-- **2026-08-13 시그니처 변경**: `Pinpad_SendCommand`의 `commandCode` 파라미터 타입을 `int`에서 `unsigned char`로 통일했다(§2, §10) — `PinpadCommandCode` 값(`0xA0`~`0xA4`)이 `Reader_SendCommand`의 `commandCode`와 마찬가지로 1byte 범위 안에 들어가는데도 타입이 달랐던 것은 근거 없는 우연한 불일치였다. MFC/C# 샘플, 테스트 전체 갱신.
+- **2026-08-13 시그니처 변경**: `Pinpad_SendCommand`의 `commandCode` 파라미터 타입을 `int`에서 `unsigned char`로 통일했다(§2, §10) — `PinpadCommandCode` 값(`0xD0`~`0xD4`)이 `Reader_SendCommand`의 `commandCode`와 마찬가지로 1byte 범위 안에 들어가는데도 타입이 달랐던 것은 근거 없는 우연한 불일치였다. MFC/C# 샘플, 테스트 전체 갱신.
+- **2026-11-16 제거**: `Reader_IsPortOpen`을 공개 API에서 제거했다(§2, §5). 사용자 결정 - 장비 연결 여부로 오해되기 쉽고 같은 정보를 다른 경로로 얻을 수 있다.
+- **2026-09-08 갱신 (3차 개발, 사인패드 SPEC 연동, P25-6)**: `Reader_OpenPort`가 6개 파라미터에서 **7개**로 바뀌었다(§3) — 5번째 인자로 `SIGNPAD_CALLBACK signpadCallback`이 추가됐다. `Signpad_SendCommand`/`SIGNPAD_CALLBACK`/`SignpadCommandCode`/`SignpadEventType` 절을 신설했다(§13). 근거 소스에 `src/ReaderSerial/SignpadCommandCodes.h`/`SignpadSequence.cpp`를 추가한다. 착수 시점 확인 결과 이 문서는 Phase 21(2026-09-07, `Reader_OpenPort` 6→7 변경)조차 반영돼 있지 않았다 — 사인패드를 쓰지 않는 기존 POS 코드도 이 문서만 보고 작성하면 컴파일이 깨지는 상태였다.
 
 ---
 
 ## 2. 공개 함수 개요
 
-`ReaderSerial.h`가 export하는 함수는 정확히 5개이며, 모두 C ABI + `__stdcall`이다. 1차 개발(리더기) 4종에 2차 개발(핀패드)에서 `Pinpad_SendCommand` 1종이 추가됐다.
+`ReaderSerial.h`가 export하는 함수는 정확히 5개이며, 모두 C ABI + `__stdcall`이다(2026-11-16 `Reader_IsPortOpen` 제거, §5). 1차 개발(리더기) 3종에 2차 개발(핀패드)에서 `Pinpad_SendCommand` 1종, 3차 개발(사인패드)에서 `Signpad_SendCommand` 1종이 추가됐다.
 
 ```cpp
 READER_API int __stdcall Reader_OpenPort(
@@ -23,15 +25,12 @@ READER_API int __stdcall Reader_OpenPort(
     int baudRate,
     READER_CALLBACK readerCallback,
     PINPAD_CALLBACK pinpadCallback,
+    SIGNPAD_CALLBACK signpadCallback,
     void* userContext,
     int* outReaderId
 );
 
 READER_API int __stdcall Reader_ClosePort(
-    int readerId
-);
-
-READER_API int __stdcall Reader_IsPortOpen(
     int readerId
 );
 
@@ -48,9 +47,16 @@ READER_API int __stdcall Pinpad_SendCommand(
     const unsigned char* data,
     int dataLength
 );
+
+READER_API int __stdcall Signpad_SendCommand(
+    int readerId,
+    unsigned char commandCode,
+    const unsigned char* data,
+    int dataLength
+);
 ```
 
-`Reader_Initialize`/`Reader_Shutdown`/`Reader_GetLastError`/`Reader_SendCommandToAll` 등은 의도적으로 제공하지 않는다(PRD §8.5). 최초 `Reader_OpenPort()` 호출이 지연 초기화(lazy init) 역할을 겸한다. `Pinpad_SendCommand`는 핀패드 전용 명령이며, `readerId`는 `Reader_OpenPort`가 발급한 값을 그대로 재사용한다 — 핀패드는 별도의 Open 함수가 없다(§10 참조).
+`Reader_Initialize`/`Reader_Shutdown`/`Reader_GetLastError`/`Reader_SendCommandToAll` 등은 의도적으로 제공하지 않는다(PRD §8.5). 최초 `Reader_OpenPort()` 호출이 지연 초기화(lazy init) 역할을 겸한다. `Pinpad_SendCommand`/`Signpad_SendCommand`는 각각 핀패드/사인패드 전용 명령이며, `readerId`는 `Reader_OpenPort`가 발급한 값을 그대로 재사용한다 — 핀패드·사인패드 모두 별도의 Open 함수가 없다(§10, §13 참조).
 
 ---
 
@@ -62,12 +68,15 @@ int __stdcall Reader_OpenPort(
     int baudRate,
     READER_CALLBACK readerCallback,
     PINPAD_CALLBACK pinpadCallback,
+    SIGNPAD_CALLBACK signpadCallback,
     void* userContext,
     int* outReaderId
 );
 ```
 
 **2026-08-11 표기 정정**: 이 문서의 이전 버전은 이 시그니처를 3번째 인자 `callback` 하나만 있던 1차 개발 형태로 기술했다. 실제 코드(`ReaderSerial.h`)는 2차 개발(핀패드)에서 4번째 인자로 `PINPAD_CALLBACK pinpadCallback`을 추가했다 — 이하 본 절의 `callback`은 `readerCallback`으로 표기를 통일한다.
+
+**2026-09-07 변경 (Phase 21, P25-6에서 이 문서에 반영)**: 3차 개발(사인패드)에서 5번째 인자로 `SIGNPAD_CALLBACK signpadCallback`이 추가됐다(6개 → 7개 파라미터). 사인패드를 쓰지 않는 포트는 `nullptr`을 넘기면 된다. 세 CALLBACK(`readerCallback`/`pinpadCallback`/`signpadCallback`)이 **모두** `nullptr`이면 `READER_ERR_INVALID_ARGUMENT`로 거부된다(아래 반환값 표 참조) — 2차 개발 시점의 "둘 다 `nullptr`" 조건이 "셋 다 `nullptr`"로 확장됐다.
 
 지정한 COM 포트 번호와 Baud Rate로 시리얼 포트를 열고, 리더기 1대에 대한 `ReaderContext`를 확보한 뒤 전용 수신 스레드를 시작한다. **동기(synchronous) 함수**다 — 반환 시점에 포트 HANDLE, 수신 스레드, 내부 수신 버퍼, 상태(`READER_PORT_OPEN`)까지 모두 준비가 끝나 있다.
 
@@ -77,9 +86,10 @@ int __stdcall Reader_OpenPort(
 |---|---|
 | `portNumber` | COM 포트 번호(정수). 예: `3`을 넘기면 DLL 내부에서 `\\.\COM3` 장치 경로로 변환한다(`SerialPortPath.h`/`BuildSerialPortPath`). `1` 이상이어야 하며, `1` 미만이면 `Reader_OpenPort` 진입 직후 인자 검증에서 즉시 거부된다. |
 | `baudRate` | 시리얼 통신 속도. 호출자가 지정한 값을 그대로 사용한다(`SerialWorker_OpenPort`의 `dcb.BaudRate`). PRD §5.1/§8.4의 SPEC 기본 권장값은 115200이지만 강제되지는 않는다 — `baudRate <= 0`이면 `READER_ERR_INVALID_ARGUMENT`로 거부된다(`ReaderApi.cpp:104`). 2026-08-05 이전에는 115200 외 모든 값을 하드 거부했으나, POS가 리더기 SPEC에 맞는 값을 자유롭게 설정할 수 있어야 한다는 요구로 이 제한을 해제했다.[^1] |
-| `readerCallback` | 리더기 응답/이벤트 CALLBACK 함수 포인터(§7). `pinpadCallback`이 지정돼 있으면(핀패드 전용 장비) `nullptr`도 허용된다 — 두 콜백이 **동시에 모두** `nullptr`인 경우에만 거부된다(`ReaderApi.cpp:106`, PRD_핀패드.md §8.1). |
-| `pinpadCallback` | 핀패드 응답/이벤트 CALLBACK 함수 포인터(§11). `nullptr`이면 이 포트에서 `Pinpad_SendCommand`는 항상 `READER_ERR_PINPAD_NOT_SUPPORTED`를 즉시 반환한다(§10). 리더기 전용 장비는 여기에 `nullptr`을 넘기면 된다. |
-| `userContext` | POS가 CALLBACK(리더기/핀패드 공통) 호출 시 그대로 돌려받을 임의의 포인터. DLL은 이 값을 해석하지 않고 보관/전달만 한다. |
+| `readerCallback` | 리더기 응답/이벤트 CALLBACK 함수 포인터(§7). `pinpadCallback`/`signpadCallback` 중 하나라도 지정돼 있으면 `nullptr`도 허용된다 — 세 콜백이 **동시에 모두** `nullptr`인 경우에만 거부된다(`ReaderApi.cpp:106`, 2026-09-07부터 3자 조건으로 확장). |
+| `pinpadCallback` | 핀패드 응답/이벤트 CALLBACK 함수 포인터(§11). `nullptr`이면 이 포트에서 `Pinpad_SendCommand`는 항상 `READER_ERR_PINPAD_NOT_SUPPORTED`를 즉시 반환한다(§10). 핀패드를 쓰지 않으면 `nullptr`을 넘기면 된다. |
+| `signpadCallback` | 사인패드 응답/이벤트 CALLBACK 함수 포인터(§14). `nullptr`이면 이 포트에서 `Signpad_SendCommand`는 항상 `READER_ERR_SIGNPAD_NOT_SUPPORTED`를 즉시 반환한다(§13). 사인패드를 쓰지 않으면 `nullptr`을 넘기면 된다. (2026-09-07 추가) |
+| `userContext` | POS가 CALLBACK(리더기/핀패드/사인패드 공통) 호출 시 그대로 돌려받을 임의의 포인터. DLL은 이 값을 해석하지 않고 보관/전달만 한다. |
 | `outReaderId` | 성공 시 발급된 `readerId`를 받을 출력 포인터. `nullptr`이면 거부된다. **실패 시에는 이 포인터에 아무 것도 쓰지 않는다** — 실패 반환값을 받은 호출자는 `*outReaderId`를 유효한 값으로 취급해서는 안 된다. |
 
 ### 반환값
@@ -87,7 +97,7 @@ int __stdcall Reader_OpenPort(
 | 반환값 | 의미 | 발생 조건(코드 근거) |
 |---|---|---|
 | `READER_OK` (0) | 성공. `*outReaderId`에 유효한 식별자가 채워짐 | 포트 열기, DCB/COMMTIMEOUTS 설정, 종료 Event 생성, 수신 스레드 생성까지 전부 성공 |
-| `READER_ERR_INVALID_ARGUMENT` (-1001) | 인자 검증 실패 | `portNumber < 1`, 또는 `readerCallback == nullptr && pinpadCallback == nullptr`(둘 다 없음), 또는 `outReaderId == nullptr`, 또는 `baudRate <= 0` (`ReaderApi.cpp:106`, 2026-08-05부터 — 이전엔 `baudRate != 115200`. 2차 개발에서 `readerCallback` 단독 nullptr 체크가 `pinpadCallback`과의 OR 조건으로 완화됨) |
+| `READER_ERR_INVALID_ARGUMENT` (-1001) | 인자 검증 실패 | `portNumber < 1`, 또는 `readerCallback == nullptr && pinpadCallback == nullptr && signpadCallback == nullptr`(셋 다 없음), 또는 `outReaderId == nullptr`, 또는 `baudRate <= 0` (`ReaderApi.cpp:106`, 2026-08-05부터 — 이전엔 `baudRate != 115200`. 2차 개발에서 `readerCallback` 단독 nullptr 체크가 `pinpadCallback`과의 OR 조건으로 완화됐고, 3차 개발(2026-09-07)에서 `signpadCallback`까지 포함한 3자 OR 조건으로 다시 확장됨) |
 | `READER_ERR_PORT_ALREADY_OPEN` (-1102) | 동일 COM 포트 번호가 이미 열려 있음 | `ReaderManager_Acquire`가 슬롯 목록에서 같은 `portNumber`를 찾은 경우(`ReaderManager.cpp:60`). CreateFileA가 `ERROR_ACCESS_DENIED`로 실패한 경우도 동일 코드로 매핑된다(`SerialWorker.cpp:117`, 다른 프로세스가 점유 중인 경우 등) |
 | `READER_ERR_MAX_READER_COUNT` (-1002) | 이미 8개(`MAX_READER_COUNT`, 2026-08-06 2 → 8 확대, 리더기·핀패드 장비 종류 무관) 슬롯이 모두 사용 중 | `ReaderManager_Acquire`가 빈 슬롯을 찾지 못한 경우(`ReaderManager.cpp:78`) |
 | `READER_ERR_PORT_NOT_FOUND` (-1100) | 지정한 COM 포트 장치가 존재하지 않음 | `CreateFileA`가 `ERROR_FILE_NOT_FOUND`로 실패(`SerialWorker.cpp:111`) |
@@ -122,42 +132,21 @@ int __stdcall Reader_ClosePort(int readerId);
 | 반환값 | 의미 | 발생 조건 |
 |---|---|---|
 | `READER_ERR_INVALID_READER_ID` (-1003) | 무효한 `readerId` | `ReaderManager_BeginClose(readerId, ...)`가 `ReaderCloseBeginResult::InvalidReaderId`를 반환(`ReaderApi.cpp:142~146`) — 범위 밖이거나 현재 사용 중이 아닌 슬롯 |
+| `READER_ERR_COMMAND_NOT_ALLOWED` (-1005) | 어느 포트든 CALLBACK 안(수신 스레드)에서 호출 | 2026-11-13 추가. CALLBACK은 수신 스레드에서 호출되므로, 그 안에서 같은 포트를 닫으면 `SerialWorker_ClosePort`가 자기 자신의 종료를 무한 대기해 영구 정지했다. 또 두 포트의 CALLBACK이 서로 상대 포트를 동시에 닫으면 서로의 종료를 기다려 교착한다. 그래서 **어느 포트의 수신 스레드에서 호출되든**(`SerialWorker_IsCurrentThreadReceiveThread()`, 수신 스레드 진입 시 설정하는 thread_local 표시) `ReaderManager_BeginClose` 전에 즉시 거부한다 — 슬롯은 closing에 걸리지 않고 포트도 그대로 열려 있다. |
 | `READER_OK` (0) | 성공(포트가 이미 닫혀 있던 경우, 그리고 다른 스레드가 동시에 같은 `readerId`를 이미 닫는 중인 경우도 포함) | 그 외 모든 경로. `SerialWorker_ClosePort` 내부에서 `portState`가 이미 `CLOSED`/`CLOSING`이면 아무 작업도 하지 않고 즉시 `READER_OK`를 반환한다(`SerialWorker.cpp:497~501`) — 즉 **이미 닫힌 포트를 다시 닫아도 오류가 아니라 성공으로 처리된다.**[^2] 2026-08-03부터는 동일 `readerId`에 대한 **동시** `Reader_ClosePort` 호출도 안전하다 — `ReaderManager_BeginClose`가 closing 플래그를 원자적으로 선점해 두 번째 이후 호출은 `ReaderCloseBeginResult::AlreadyClosing`을 받으며, 이 경우도 관례대로 `READER_OK`를 반환한다(내부적으로는 참조 카운트가 0이 될 때까지 실제 정리를 미루는 방식으로 이중 `CloseHandle`/`DeleteCriticalSection`을 방지한다 — P9-12 참조). |
 
-`Reader_ClosePort`는 이 두 가지 반환값만 가진다(다른 `ReaderResult` 값을 반환하는 경로가 코드상 없음).
+`Reader_ClosePort`는 이 세 가지 반환값만 가진다(다른 `ReaderResult` 값을 반환하는 경로가 코드상 없음).
 
 ### 실패 시 동작
 
-- 실패(`READER_ERR_INVALID_READER_ID`)는 CALLBACK 없이 반환값으로만 전달된다.
+- 실패(`READER_ERR_INVALID_READER_ID`/`READER_ERR_COMMAND_NOT_ALLOWED`)는 CALLBACK 없이 반환값으로만 전달된다.
 - 성공 경로에서는 `SerialWorker_ClosePort`가 수신 스레드 종료까지 완전히 대기(`WaitForSingleObject(..., INFINITE)`)한 뒤 반환하므로, `Reader_ClosePort`가 반환된 시점 이후에는 해당 리더기에서 CALLBACK이 더 이상 발생하지 않는다. 함수 자신은 CALLBACK을 호출하지 않는다(닫기 완료 자체를 알리는 CALLBACK 이벤트는 없다).
 
 ---
 
-## 5. Reader_IsPortOpen
+## 5. Reader_IsPortOpen (2026-11-16 제거)
 
-```cpp
-int __stdcall Reader_IsPortOpen(int readerId);
-```
-
-지정한 리더기의 **현재** 포트 상태를 조회한다. 상태를 변경하지 않는 순수 조회(query) 함수다.
-
-### 인자
-
-| 인자 | 의미/제약 |
-|---|---|
-| `readerId` | 조회 대상 리더기 식별자 |
-
-### 반환값
-
-| 반환값 | 의미 | 발생 조건 |
-|---|---|---|
-| `1` | 포트 열림 | 내부 `ReaderPortState`가 `READER_PORT_OPEN`인 경우에만(`ReaderApi.cpp:138`) |
-| `0` | 포트 닫힘 또는 송수신 불가 | `READER_PORT_CLOSED`/`OPENING`/`CLOSING`/`ERROR` 5종 중 `OPEN`이 아닌 나머지 전부를 하나로 뭉뚱그려 `0`으로 반환한다. 내부 5종 세부 상태는 POS에 노출하지 않는다. |
-| `READER_ERR_INVALID_READER_ID` (-1003) | 무효한 `readerId` | `ReaderManager_Pin(readerId)`가 `nullptr`(`ReaderApi.cpp:180`) |
-
-### 주의(CLAUDE.md 확정 사항)
-
-`Reader_IsPortOpen()`은 `Reader_SendCommand()` 호출 전 필수 사전 점검이 **아니다**. `Reader_SendCommand`가 이미 포트 상태를 원자적으로 자체 검증하므로, `IsPortOpen`을 먼저 호출해도 그 값과 실제 `Reader_SendCommand` 호출 사이에 상태가 바뀔 수 있는 경합(race)이 구조적으로 존재한다. 올바른 사용 패턴은 상태 표시(UI 표시 등) 목적으로만 이 함수를 쓰고, 명령 송신 게이트로 쓰지 않는 것이다.
+공개 API에서 제거됐다(사용자 결정, 외부 배포 전). 포트가 `OPEN`인지(1/0)만 돌려줄 뿐 장비가 실제로 연결·응답하는지는 알 수 없어 "장비 연결 확인" 함수로 오해되기 쉬웠고, 송신 전 사전 체크로 잘못 쓰이기도 쉬웠다. 같은 정보는 `Reader_OpenPort` 성공, `Reader_SendCommand`의 `READER_ERR_PORT_NOT_OPEN`, `READER_EVENT_RECEIVE_ERROR` CALLBACK으로 얻는다. 상태 표시가 필요한 POS는 이 셋으로 자체 상태를 기록한다(MFC/C# 예제의 "상태 확인" 버튼이 그 방식). 절 번호는 다른 문서의 참조를 깨지 않도록 유지한다.
 
 ---
 
@@ -188,6 +177,7 @@ POS가 넘긴 `commandCode`/`data`/`dataLength`로 완성 프레임(`STX + Lengt
 | 반환값 | 의미 | 발생 조건 |
 |---|---|---|
 | `READER_ERR_INVALID_READER_ID` (-1003) | 무효한 `readerId` | `ReaderManager_Pin`이 `nullptr`(`ReaderApi.cpp:247`) |
+| `READER_ERR_READER_NOT_SUPPORTED` (-1600) | 이 포트에 `readerCallback`이 등록되지 않음(2026-09-16 추가) | `ctx->callback == nullptr`(`ReaderApi.cpp:399`) — `readerId` 유효성 확인 직후, 아래 포트 상태 확인보다 **먼저** 검사한다. 타임아웃 대기 없이 즉시 반환하며, `Pinpad_SendCommand`(§10)/`Signpad_SendCommand`(§13)의 동일 검사와 순서·동작이 대칭이다 |
 | `READER_ERR_PORT_NOT_OPEN` (-1103) | 포트가 `OPEN` 상태가 아님 | `stateLock` 보호 하에 읽은 `portState != READER_PORT_OPEN`(`ReaderApi.cpp:203`). `OPENING`/`CLOSING`/`CLOSED`/`ERROR` 전부 이 코드로 뭉뚱그려진다 — `Reader_SendCommand`가 직접 반환하는 이 경로에서는 `READER_ERR_PORT_CLOSING`이 별도로 나오지 않는다(뒤의 `SerialWorker_SendFrame`은 `PORT_CLOSING`을 구분해서 반환하지만, 그 시점 이전에 이미 이 체크에서 걸러진다).[^3] |
 | `READER_ERR_INVALID_ARGUMENT` (-1001) | `data`/`dataLength` 조합 불일치 | `data == nullptr && dataLength != 0`, 또는 `data != nullptr && dataLength <= 0`(`ReaderApi.cpp:206~215`) |
 | `READER_ERR_INVALID_LENGTH` (-1300) | 프레임 생성 시 길이 초과 | `BuildFrame` 내부에서 `frameDataLength > 0xFFFF` 또는 `totalFrameLength > MAX_FRAME_LENGTH`(4096, `FrameBuilder.h`)(`FrameBuilder.cpp:35,42`) |
@@ -208,10 +198,12 @@ POS가 넘긴 `commandCode`/`data`/`dataLength`로 완성 프레임(`STX + Lengt
 
 `Reader_SendCommand`는 다음 순서로 처리한다(`ReaderApi.cpp` 실제 순서, PRD 문구가 아니라 구현 순서를 그대로 기술):
 
-1. `readerId`/포트 상태(`OPEN` 여부)/`data`·`dataLength` 인자 검증
-2. `BuildFrame()` 호출 — **`operationState` 전이보다 먼저** 수행한다(P5-6 설계 결정). 프레임 생성이 실패하면 상태를 건드리지 않고 그대로 실패를 반환한다.
-3. `TryBeginGeneralCommand`/`TryBeginInitCommand` 호출 — 여기서 `READER_ERR_BUSY`/`READER_ERR_COMMAND_NOT_ALLOWED`가 날 수 있으며, 이 시점까지 `operationState`는 아직 바뀌지 않는다.
-4. `SerialWorker_SendFrame()` 호출 — **이 시점에는 이미 `operationState`가 `WAITING_RESPONSE`/`INITIALIZING`으로 전이된 뒤**이므로, 여기서 `READER_ERR_SEND_FAIL`/`PORT_CLOSING`/`PORT_NOT_OPEN`이 나면 `AbortPendingCommand()`(`CommandStateManager.cpp`)가 즉시 호출되어 `operationState`를 `IDLE`로 되돌린다.[^6]
+1. `readerId` 유효성 검증(`READER_ERR_INVALID_READER_ID`)
+2. **`readerCallback` 등록 여부 검증**(`READER_ERR_READER_NOT_SUPPORTED`, -1600, 2026-09-16 추가) — 아래 포트 상태/인자 검증보다 먼저 이뤄진다. `Pinpad_SendCommand`(§10)/`Signpad_SendCommand`(§13)와 동일한 위치·순서다.
+3. 포트 상태(`OPEN` 여부)/`data`·`dataLength` 인자 검증
+4. `BuildFrame()` 호출 — **`operationState` 전이보다 먼저** 수행한다(P5-6 설계 결정). 프레임 생성이 실패하면 상태를 건드리지 않고 그대로 실패를 반환한다.
+5. `TryBeginGeneralCommand`/`TryBeginInitCommand` 호출 — 여기서 `READER_ERR_BUSY`/`READER_ERR_COMMAND_NOT_ALLOWED`가 날 수 있으며, 이 시점까지 `operationState`는 아직 바뀌지 않는다.
+6. `SerialWorker_SendFrame()` 호출 — **이 시점에는 이미 `operationState`가 `WAITING_RESPONSE`/`INITIALIZING`으로 전이된 뒤**이므로, 여기서 `READER_ERR_SEND_FAIL`/`PORT_CLOSING`/`PORT_NOT_OPEN`이 나면 `AbortPendingCommand()`(`CommandStateManager.cpp`)가 즉시 호출되어 `operationState`를 `IDLE`로 되돌린다.[^6]
 
 즉, `Reader_SendCommand`가 `READER_ERR_SEND_FAIL`/`READER_ERR_PORT_CLOSING`/`READER_ERR_PORT_NOT_OPEN` 등 4단계 송신 오류를 반환한 시점에는 `operationState`가 이미 `IDLE`로 복귀해 있으므로, 호출자는 Timeout을 기다리지 않고 바로 다음 명령을 보낼 수 있다(단, §6-1 "POS 연동 권장 패턴" 참조 — DLL 쪽 장부 정리와 리더기 실물의 프레임 재동기화는 별개다).
 
@@ -227,7 +219,7 @@ POS가 넘긴 `commandCode`/`data`/`dataLength`로 완성 프레임(`STX + Lengt
 
 `ReaderSerialTestUI`(MFC)와 `ReaderSerialCSharpSample`(C#) 두 연동 예제가 공통으로 구현하는 `SendCommandSafe` 래퍼는 `Reader_SendCommand`를 직접 호출하는 대신 다음 흐름을 따르도록 권장한다(DOC/개발문서/실행계획서.md P10-1b에서 확정, 이 문서에는 2026-08-03 반영):
 
-1. 유효한 `readerId`가 아직 없으면(최초 호출, 또는 이전 복구 시도가 완전히 실패한 상태) 먼저 `Reader_OpenPort()`로 확보한다. `Reader_IsPortOpen()`을 사전 체크로 쓰지 않는다 — 체크와 실제 Send 사이에도 레이스가 있어 신뢰할 수 없고, `Reader_SendCommand`가 이미 포트 상태를 원자적으로 검증하므로 중복 호출이 된다.
+1. 유효한 `readerId`가 아직 없으면(최초 호출, 또는 이전 복구 시도가 완전히 실패한 상태) 먼저 `Reader_OpenPort()`로 확보한다. 포트 상태를 미리 확인하지 않는다 — `Reader_SendCommand`가 포트 상태를 원자적으로 검증해 반환값으로 알려 준다.
 2. `Reader_SendCommand()`를 먼저 시도한다.
 3. 반환값이 **포트 계열 에러**(`READER_ERR_PORT_NOT_OPEN`)이면 `Reader_ClosePort()` → `Reader_OpenPort()` → `Reader_SendCommand()` 재시도를 한 번 수행한다. 재오픈 성공 시 새로 발급된 `readerId`로 반드시 자신의 상태를 덮어써야 한다(옛 id 재사용은 항상 실패). 재오픈 자체가 실패하면 `readerId`를 "없음" 상태로 되돌려 다음 호출이 Open부터 다시 시작하게 한다.
 4. 반환값이 **`READER_ERR_SEND_FAIL`**이면(위 §6 각주대로 DLL이 이미 `operationState`를 즉시 `IDLE`로 되돌려놓은 상태) `Reader_SendCommand(readerId, 0x60, nullptr, 0)`을 한 번 방어적으로 전송하되, 그 결과를 기다리지 않고 로그만 남긴 뒤 원래의 `SEND_FAIL`을 그대로 호출자에게 반환한다. 이 재동기화 전송은 DLL이 강제하는 필수 절차가 아니라, 리더기 실물이 여전히 깨진 프레임을 붙잡고 있을 잔여 가능성에 대비한 방어적 권장 조치일 뿐이다 — POS가 이 단계를 생략하고 곧바로 다음 명령을 보내도 DLL은 더 이상 막지 않는다.
@@ -264,11 +256,20 @@ typedef void (__stdcall *READER_CALLBACK)(
 > 일치해 즉시 실패 처리된 경우에는 그 `expectedResponseCode`를 담는다(그
 > 외에는 여전히 `0`).
 
+> **2026-10-08 정리 — 이벤트별 `commandCode` 값 (한눈에)**
+>
+> | 구분 | 이벤트 | `commandCode` |
+> |---|---|---|
+> | 응답/프레임을 **받은** 이벤트 | `RESPONSE`, `UNSOLICITED`, `LRC_ERROR` | **실제로 수신한 프레임의 코드** (`LRC_ERROR`는 손상됐더라도 받은 프레임의 코드) |
+> | 응답을 **받지 못한** 이벤트 | `TIMEOUT`, `FRAME_STALL`, `NAK`, `RECEIVE_ERROR` | POS가 **기다리던 응답 코드** (예: `0x2B` 요청이면 `0x3B`). 대기 중인 요청이 없으면 `0` |
+>
+> 두 번째 줄의 이벤트는 모두 "내 요청이 실패했다"를 `commandCode`로 식별할 수 있다. 과거 `RECEIVE_ERROR`만 항상 `0`이었으나(2026-08-12 정리에서 누락) 2026-10-08에 이 규칙으로 통일했다.
+
 | 파라미터 | 의미 |
 |---|---|
 | `readerId` | 이 CALLBACK을 유발한 리더기의 식별자(`Reader_OpenPort`가 발급한 값) |
 | `eventType` | `ReaderEventType` 값(아래 §8 표 참조) |
-| `commandCode` | **그 자리는 항상 "응답 코드"를 의미한다**(2026-08-12 원칙 확정). `RESPONSE`/`LRC_ERROR`/`UNSOLICITED`는 실제 수신한 프레임의 `CommandCode`, `TIMEOUT`은 그 요청이 기다리고 있던 응답 코드(예: `0x60` 요청이면 `0x70`), `FRAME_STALL`은 정체된 프레임이 기다리는 응답과 일치해 즉시 실패 처리된 경우 그 응답 코드, 그 외(아직 판단 근거가 없는 경우)는 `0`이 전달된다. |
+| `commandCode` | **그 자리는 항상 "응답 코드"를 의미한다**(2026-08-12 원칙 확정). `RESPONSE`/`LRC_ERROR`/`UNSOLICITED`는 실제 수신한 프레임의 `CommandCode`, `TIMEOUT`/`FRAME_STALL`/`NAK`/`RECEIVE_ERROR`는 그 요청이 기다리고 있던 응답 코드(예: `0x60` 요청이면 `0x70`)가 실리고, 대기 중인 요청이 없으면 `0`이 전달된다(위 표 참조). |
 | `data` | STX/Length/CommandCode/ETX/LRC를 제외한 응답 Data 영역의 시작 포인터. **§9 참조 — 첫 2byte가 SPEC 업무 응답 코드(00~23, ASCII)** |
 | `dataLength` | `data`의 실제 byte 길이. Data가 없는 이벤트에서는 `0`이고 `data`는 `nullptr`이다. |
 | `userContext` | `Reader_OpenPort` 호출 시 넘긴 값이 그대로 전달됨 |
@@ -293,9 +294,10 @@ typedef void (__stdcall *READER_CALLBACK)(
 | 0 | `READER_EVENT_RESPONSE` | 일반 명령 또는 초기화 요청의 **최종 응답**이 정상 수신됐을 때. `commandCode`에 실제 수신된 응답 코드, `data`/`dataLength`에 응답 Data가 실린다(`SerialWorker.cpp:381`) | 거래 타임아웃 후 DLL이 내부적으로 자동 재전송한 초기화(`0x60`)의 응답(`0x70`)에 대해서는 이 이벤트가 **의도적으로 억제**된다(`suppressResponseCallback`, P9-1c) — `READER_EVENT_TIMEOUT`만으로 충분하다는 사용자 결정. POS가 직접 호출한 `0x60`에는 영향 없음. |
 | 1 | `READER_EVENT_TIMEOUT` | 진행 중인 명령이 응답 없이 Response/Trade Timeout(PRD §13, `TimeoutPolicy.h`)을 초과했을 때. **2026-08-12부터**: `commandCode`에 (과거의 요청 `commandCode`가 아니라) 그 요청이 기다리고 있던 **응답 코드**(예: `0x60` 요청이면 `0x70`)가 실린다 — "그 자리는 항상 응답 코드" 원칙 통일. `data = nullptr`(`SerialWorker.cpp`) | 발생 즉시 `operationState`가 `IDLE`로 복귀한다. Trade Timeout 대상 명령이면 곧이어 내부 자동 재초기화(`0x60`)가 시도된다(그 결과는 별도 CALLBACK 없음, 응답 억제됨). |
 | 2 | `READER_EVENT_LRC_ERROR` | 수신 프레임의 LRC 검증에 실패했을 때. `commandCode`에 수신된 `commandCode`, `data`/`dataLength`에 (검증에 실패한) 수신 Data(`FrameDispatcher.cpp`) | CALLBACK은 항상 그대로 발생한다(`OnFrameReceived`, 즉 정상 응답 판정 경로는 호출하지 않는다는 원칙은 불변). **2026-08-12부터**: `commandCode`(손상된 프레임의 `commandCode`)가 지금 기다리는 명령의 예상 응답 코드와 일치하면(=그 응답이 끊긴 것이 확실하면) `operationState`가 Timeout을 기다리지 않고 즉시 `IDLE`로 복귀한다. 코드가 다르면(비요청 이벤트 등과 무관) 기존처럼 `operationState`가 변경되지 않는다. |
-| 3 | `READER_EVENT_RECEIVE_ERROR` | 수신 스레드의 `ReadFile`/`GetOverlappedResult`가 예기치 않게 실패했을 때(포트 HANDLE 오류, 장치 제거 등). `commandCode = 0`, `data = nullptr`(`SerialWorker.cpp:28`, `ReportReceiveError`) | 이 경우 `ReaderPortState`가 `READER_PORT_ERROR`로 전이되고 수신 스레드가 종료된다 — 사실상 포트 자체 장애를 알리는 이벤트로, PRD가 원래 `READER_EVENT_DISCONNECTED`(2026-08-05 제거됨)에 기대했을 법한 역할을 대신 수행하고 있다.[^4] |
+| 3 | `READER_EVENT_RECEIVE_ERROR` | 수신 스레드의 `ReadFile`/`GetOverlappedResult`가 예기치 않게 실패했을 때(포트 HANDLE 오류, 장치 제거 등). `commandCode`에 그 시점에 POS가 기다리던 응답 코드(대기 중인 요청이 없으면 `0`, 2026-10-08부터 — 과거에는 항상 `0`), `data = nullptr`(`SerialWorker.cpp`, `ReportReceiveError`) | 이 경우 `ReaderPortState`가 `READER_PORT_ERROR`로 전이되고 수신 스레드가 종료된다 — 사실상 포트 자체 장애를 알리는 이벤트로, PRD가 원래 `READER_EVENT_DISCONNECTED`(2026-08-05 제거됨)에 기대했을 법한 역할을 대신 수행하고 있다.[^4] |
 | 4 | `READER_EVENT_UNSOLICITED` | POS 요청 없이 리더기가 자발적으로 보낸 전문(현재는 카드 감지 이벤트 `0x76` 한 종류)을 수신했을 때. `commandCode = 0x76`, `data`/`dataLength`에 이벤트 Data(`SerialWorker.cpp:351~353`) | `operationState`를 변경하지 않는다. |
 | 5 | `READER_EVENT_FRAME_STALL` | 누적 수신 버퍼에 미완성 프레임이 남은 채로 `TimeoutPolicy::FRAME_STALL_TIMEOUT_MS`(1000ms, 사용자 확정값 — SPEC 파생 아님) 동안 추가 byte가 도착하지 않아 그 미완성 프레임을 버렸을 때(Inter-byte Timeout). `data = nullptr`(`SerialWorker.cpp`) | **2026-08-12부터**: `commandCode`는 기본적으로 `0`이지만, 그 정체된 미완성 프레임에서 (도착한 만큼만) 미리 엿본 `commandCode`가 지금 기다리는 명령의 예상 응답 코드와 일치하면 그 응답 코드가 `commandCode`에 실리고 `operationState`가 Timeout을 기다리지 않고 즉시 `IDLE`로 복귀한다. `commandCode`를 아직 엿볼 수 없었거나(< 4byte) 다른 명령과 무관하면 `commandCode = 0`이며 `operationState`/`CommandStateManager`도 독립적으로 동작(변경 없음) — 순수한 프레임 버퍼 재동기화 목적이라는 원래 설계는 유지된다. Phase 9(P9-9)에서 추가. |
+| 6 | `READER_EVENT_NAK` | **2026-10-08 추가.** 요청을 보내고 응답을 기다리는 중에 리더기가 응답 대신 NAK(전문 구분 `0x15`) 프레임을 보냈을 때. SPEC에는 리더기→POS 방향 NAK가 정의돼 있지 않지만 실장비에서 관측됐다(`0x2B` 거래정보 요청의 응답 자리). LRC가 맞든 틀리든 NAK로 취급하며 `READER_EVENT_LRC_ERROR`로 분류되지 않는다. `data = nullptr`, `dataLength = 0` | 이 시점에 `operationState`는 즉시 `IDLE`로 복귀해 POS가 바로 다음 명령을 보낼 수 있다. 대기 중인 요청이 없을 때(`IDLE`) 도착한 NAK는 통지 없이 로그만 남는다. 다른 코드의 예상 밖 응답은 이 이벤트의 대상이 아니다(기존대로 조용히 무시). |
 
 ---
 
@@ -352,7 +354,7 @@ READER_API int __stdcall Pinpad_SendCommand(
 | 인자 | 의미/제약 |
 |---|---|
 | `readerId` | 대상 리더기/핀패드 식별자(`Reader_OpenPort` 발급 값) |
-| `commandCode` | `PinpadCommandCode` 값(§12 표, `0xA0`~`0xA4`). `unsigned char`이며 `Reader_SendCommand`의 `commandCode`와 타입이 통일돼 있다(2026-08-13). |
+| `commandCode` | `PinpadCommandCode` 값(§12 표, `0xD0`~`0xD4`). `unsigned char`이며 `Reader_SendCommand`의 `commandCode`와 타입이 통일돼 있다(2026-08-13). |
 | `data` | 명령별 고정폭 Data. 아래 "명령별 Data 레이아웃" 참조 |
 | `dataLength` | `data`의 byte 길이. 명령별로 정확히 일치해야 하며(초과/부족 모두 거부), 가변 길이 명령은 없다 |
 
@@ -360,11 +362,11 @@ READER_API int __stdcall Pinpad_SendCommand(
 
 | `commandCode` | `dataLength` | 레이아웃 |
 |---|---:|---|
-| `PINPAD_CMD_INIT` (0xA0) | 0 | Data 없음(`data`가 `nullptr`이 아니면서 `dataLength != 0`이면 거부) |
-| `PINPAD_CMD_PIN_PASSWORD` (0xA1) | 1 | `MaxPinLength(1)` |
-| `PINPAD_CMD_PIN_NUMBER` (0xA2) | 1 | `MaxPinLength(1)` |
-| `PINPAD_CMD_PIN_DES` (0xA3) | 17 | `MaxPinLength(1) + WorkingKey(8) + ACN(8)` |
-| `PINPAD_CMD_PIN_SEED` (0xA4) | 13 | `MaxPinLength(1, 0~6만 허용) + RNUM(12)` |
+| `PINPAD_CMD_INIT` (0xD0) | 0 | Data 없음(`data`가 `nullptr`이 아니면서 `dataLength != 0`이면 거부) |
+| `PINPAD_CMD_PIN_PASSWORD` (0xD1) | 1 | `MaxPinLength(1)` |
+| `PINPAD_CMD_PIN_NUMBER` (0xD2) | 1 | `MaxPinLength(1)` |
+| `PINPAD_CMD_PIN_DES` (0xD3) | 17 | `MaxPinLength(1) + WorkingKey(8) + ACN(8)` |
+| `PINPAD_CMD_PIN_SEED` (0xD4) | 13 | `MaxPinLength(1, 0~6만 허용) + RNUM(12)` |
 
 **2026-08-10부터 표시 문구(Line1/Line2) 커스텀 지정 필드는 완전히 제거됐다** — PIN 입력 4종은 항상 DLL 내장 고정 기본 문구만 사용하며(`PinpadMessageText.cpp`), POS는 표시 문구를 지정할 수 없다. 사유는 CLAUDE.md "2026-08-10, 별도 사용자 요청" 절 참조(가변폭 패딩 규칙 부재로 인한 프레임 불일치 문제).
 
@@ -381,7 +383,7 @@ READER_API int __stdcall Pinpad_SendCommand(
 | `READER_ERR_PINPAD_NOT_SUPPORTED` (-1400) | 이 포트에 `pinpadCallback`이 등록되지 않음 | `ctx->pinpadCallback == nullptr`(`ReaderApi.cpp:406`) — 타임아웃 대기 없이 즉시 반환 |
 | `READER_ERR_PORT_NOT_OPEN` (-1103) | 포트가 `OPEN` 상태가 아님 | `ReaderApi.cpp:419` |
 | `READER_ERR_INVALID_ARGUMENT` (-1001) | `commandCode`가 정의되지 않은 값이거나, `data`/`dataLength`가 위 레이아웃 표와 다름(길이 초과/부족 모두 포함) | 명령별 `PinpadCommand_Build*Sequence`/`ReaderApi.cpp:519~525`(default 분기) |
-| `READER_ERR_BUSY` (-1004) | **크로스 BUSY**(2026-08-10) — 리더기 명령이 이미 `WAITING_RESPONSE`/`INITIALIZING` 중이거나, 다른 핀패드 명령이 이미 `PINPAD_OP_RUNNING` 중 | `PinpadSequence_Begin`(`PinpadSequence.cpp:186,196`). 단, `PINPAD_CMD_INIT`은 예외 — 진행 중이던 다른 핀패드 시퀀스뿐 아니라 리더기 쪽에 남아있던 `WAITING_RESPONSE` 잔여 상태까지 함께 무효화하고 항상 시작된다(아래 "리더기/핀패드 크로스 BUSY" 참조). |
+| `READER_ERR_BUSY` (-1004) | **크로스 BUSY**(2026-08-10, 2026-09-09 저녁 재검증으로 범위 확정) — 리더기 명령이 이미 `WAITING_RESPONSE`/`INITIALIZING` 중이거나, 다른 핀패드 명령이 이미 `PINPAD_OP_RUNNING` 중 | `PinpadSequence_Begin`(`PinpadSequence.cpp:186,196`). `PINPAD_CMD_INIT`은 **자기 자신의**(`pinpadOperationState`) 잔여 `RUNNING` 상태에 대해서만 예외 — 리더기 `WAITING_RESPONSE`/`INITIALIZING`이 걸려 있으면 `PINPAD_CMD_INIT`도 예외 없이 `READER_ERR_BUSY`로 즉시 거절되고 물리적으로 전송조차 되지 않는다(2026-09-09 저녁, 실장비 재검증 중 확정 — 아래 "3자 cross-BUSY" 참조). |
 | `READER_ERR_INVALID_LENGTH` (-1300) | 조합 시퀀스 첫 단계 전문의 Data Length가 허용 범위를 초과 | `PinpadSequence_Begin`이 호출하는 `PinpadBuildFrame`(`PinpadFrameBuilder.cpp:41`) — `Reader_SendCommand`가 `BuildFrame`(리더기 전용 프레임 빌더)에서 이 값을 받는 것과 동일한 구조를 핀패드 전용 프레임 빌더가 그대로 따른다 |
 | `READER_ERR_BUFFER_OVERFLOW` (-1301) | 완성된 전문이 내부 작업 버퍼 용량을 초과(방어적 검사, 실무상 도달 어려움) | `PinpadBuildFrame`(`PinpadFrameBuilder.cpp:48,93`) |
 | `READER_ERR_PORT_CLOSING` (-1105) | 송신 시도 시점에 포트가 이미 `CLOSING` 상태로 전이됨(닫기 진행 중인 경합 상황) | `PinpadSequence_Begin`이 첫 전문을 보낼 때 호출하는 `SendViaHookOrDefault` → `SerialWorker_SendFrame`(`SerialWorker.cpp:439`) — `Reader_SendCommand`와 물리 송신 함수를 그대로 공유하므로 동일한 값을 반환할 수 있다 |
@@ -391,9 +393,9 @@ READER_API int __stdcall Pinpad_SendCommand(
 
 멀티패드는 리더기와 핀패드가 같은 물리 포트를 공유하는 하나의 장치이므로, 한쪽 명령이 진행 중이면 다른 쪽 명령도 `READER_ERR_BUSY`로 거절된다 — Phase 12 원안("리더기와 핀패드는 서로 막지 않는다")을 뒤집은 결정이다.
 
-- 리더기 일반 명령(`Reader_SendCommand`) 진행 중 → 핀패드 일반 명령(`Pinpad_SendCommand`, INIT 제외)은 `READER_ERR_BUSY`
-- 핀패드 명령(`PINPAD_OP_RUNNING`) 진행 중 → 리더기 일반 명령(`Reader_SendCommand`)은 `READER_ERR_BUSY`(`CommandStateManager.cpp:109`)
-- **예외**: 두 초기화 명령(리더기 `0x60`, 핀패드 `PINPAD_CMD_INIT`)은 상대방에게 막히지 않으며, 상대방의 걸려있는 잔여 상태(`WAITING_RESPONSE`/`PINPAD_OP_RUNNING`)를 조용히(CALLBACK 없이) `IDLE`로 되돌린 뒤 시작한다. 단 상대방이 이미 **자기 자신의** 초기화 중(`READER_OP_INITIALIZING`)인 경우는 건드리지 않는다(범위 밖).
+- 리더기 일반 명령(`Reader_SendCommand`) 진행 중 → 핀패드 명령(`Pinpad_SendCommand`, `PINPAD_CMD_INIT` 포함 예외 없음)은 `READER_ERR_BUSY`
+- 핀패드 명령(`PINPAD_OP_RUNNING`) 진행 중 → 리더기 명령(`Reader_SendCommand`, `0x60` 포함 예외 없음)은 `READER_ERR_BUSY`(`CommandStateManager.cpp:109`)
+- **예외는 "자기 자신의 잔여 상태에 대한 선점"뿐이다**(2026-09-09 저녁 확정, 아래 참조): 리더기 `0x60`은 리더기 자신의 `WAITING_RESPONSE`를, 핀패드 `PINPAD_CMD_INIT`은 핀패드 자신의 `PINPAD_OP_RUNNING`을 무조건 선점한다 — 하지만 **상대방이 진행 중이면 초기화 명령도 예외 없이 `READER_ERR_BUSY`로 거절된다.** 한때(2026-08-10~2026-09-09 오전) 초기화가 상대방의 잔여 상태까지 대신 정리해 주는 기능이 있었으나, 그 정리 과정이 상대방의 정상 응답 프레임을 오염시키는 실장비 버그로 이어져 완전히 제거됐다 — 이제는 "상대방을 절대 안 건드린다"가 원칙이고, 그 결과 상대방이 진행 중이면 자기 자신도 시작할 수 없다(둘은 같은 원칙의 다른 표현). 상대방이 이미 **자기 자신의** 초기화 중(`READER_OP_INITIALIZING`)인 경우도 마찬가지로 BUSY다.
 - 별도 핀패드 포트(리더기와 물리 포트가 다른 구성)에서는 이 체크가 실질적으로 발동할 일이 없다 — 두 장치가 완전히 독립된 `ReaderContext`를 갖기 때문이다. 이 절은 **멀티패드(같은 포트 공유) 구성에서만** 의미가 있다.
 
 ### 핀패드 RUNNING 중 리더기 프레임 유실 (중요, 반드시 숙지)
@@ -427,7 +429,7 @@ typedef void (__stdcall *PINPAD_CALLBACK)(
 |---|---|
 | `readerId` | 이 CALLBACK을 유발한 리더기/핀패드의 식별자(`Reader_OpenPort`가 발급한 값) |
 | `eventType` | `PinpadEventType` 값(§12 표) — 7개 실패 원인이 각각 최상위 이벤트로 승격되어 있다(아래 참조) |
-| `commandCode` | POS가 `Pinpad_SendCommand(readerId, commandCode, ...)`에 넘긴 그 `PinpadCommandCode` 값(`0xA0`~`0xA4`) 그대로. 내부적으로 몇 단계(0xF1→0xF3→0xF7 등)를 거치든, 그 시퀀스에서 발생하는 모든 CALLBACK(성공/실패 불문)은 항상 이 값이 동일하다 — DLL 사용자는 내부 SPEC Fc/subCode를 모르는 상황이므로, POS가 이해하는 공개 어휘(`PinpadCommandCode`)로 "이 이벤트가 어떤 명령에 관한 것인지" 답해준다(리더기 `commandCode`와 유사한 역할이나, 내부 구현 디테일 대신 공개 어휘를 쓴다는 점이 다르다). |
+| `commandCode` | POS가 `Pinpad_SendCommand(readerId, commandCode, ...)`에 넘긴 그 `PinpadCommandCode` 값(`0xD0`~`0xD4`) 그대로. 내부적으로 몇 단계(0xF1→0xF3→0xF7 등)를 거치든, 그 시퀀스에서 발생하는 모든 CALLBACK(성공/실패 불문)은 항상 이 값이 동일하다 — DLL 사용자는 내부 SPEC Fc/subCode를 모르는 상황이므로, POS가 이해하는 공개 어휘(`PinpadCommandCode`)로 "이 이벤트가 어떤 명령에 관한 것인지" 답해준다(리더기 `commandCode`와 유사한 역할이나, 내부 구현 디테일 대신 공개 어휘를 쓴다는 점이 다르다). |
 | `data` | `PINPAD_EVENT_RESPONSE`일 때만 실제 완료 데이터(명령별 상이). 그 외 모든 이벤트(`TIMEOUT`/`NAK`/`LRC_ERROR`/`TAMPER`/`SEND_FAIL`/`RECEIVE_ERROR`/`FRAME_STALL`)는 항상 `nullptr`이다(`READER_CALLBACK`과 동일한 패턴). |
 | `dataLength` | `data`의 byte 길이. `data == nullptr`이면 `0`. |
 | `userContext` | `Reader_OpenPort` 호출 시 넘긴 값이 그대로 전달됨 |
@@ -446,15 +448,15 @@ typedef void (__stdcall *PINPAD_CALLBACK)(
 
 ### `PinpadCommandCode` (POS가 `Pinpad_SendCommand`에 넘기는 값, `ReaderSerial.h`)
 
-SPEC이 정의하는 값이 아니라 DLL이 조합 시퀀스를 대신 수행하기 위해 자체 부여한 값이며, SPEC의 Fc(`0xF0`~`0xFA`)/리더기 명령 코드(`0x60`~`0x7F`)와 시각적으로 겹치지 않도록 `0xA0` 대역을 쓴다.
+SPEC이 정의하는 값이 아니라 DLL이 조합 시퀀스를 대신 수행하기 위해 자체 부여한 값이며, SPEC의 Fc(`0xF0`~`0xFA`)/리더기 명령 코드(`0x60`~`0x7F`)와 시각적으로 겹치지 않도록 `0xD0` 대역을 쓴다. (2026-09-07 Phase 18: 원래 `0xA0`~`0xA4`였으나 사인패드 SPEC 실제 명령 코드(`0xA0`~`0xAC`)와 충돌해 `0xD0`~`0xD4`로 재번호했다.)
 
 | 값 | 이름 | 의미 |
 |---|---|---|
-| `0xA0` | `PINPAD_CMD_INIT` | 핀패드 초기화 |
-| `0xA1` | `PINPAD_CMD_PIN_PASSWORD` | 비밀번호 핀입력 |
-| `0xA2` | `PINPAD_CMD_PIN_NUMBER` | 번호 핀입력 |
-| `0xA3` | `PINPAD_CMD_PIN_DES` | DES 암호화 핀입력 |
-| `0xA4` | `PINPAD_CMD_PIN_SEED` | SEED 암호화 핀입력 |
+| `0xD0` | `PINPAD_CMD_INIT` | 핀패드 초기화 |
+| `0xD1` | `PINPAD_CMD_PIN_PASSWORD` | 비밀번호 핀입력 |
+| `0xD2` | `PINPAD_CMD_PIN_NUMBER` | 번호 핀입력 |
+| `0xD3` | `PINPAD_CMD_PIN_DES` | DES 암호화 핀입력 |
+| `0xD4` | `PINPAD_CMD_PIN_SEED` | SEED 암호화 핀입력 |
 
 ### `PinpadEventType` (`PINPAD_CALLBACK`의 `eventType`, `ReaderSerial.h`)
 
@@ -475,7 +477,181 @@ SPEC이 정의하는 값이 아니라 DLL이 조합 시퀀스를 대신 수행�
 
 ---
 
-## 14. 각주 — PRD 문구와 실제 구현 간 확인된 차이
+## 13. Signpad_SendCommand (3차 개발, 사인패드)
+
+```cpp
+READER_API int __stdcall Signpad_SendCommand(
+    int readerId,
+    unsigned char commandCode,
+    const unsigned char* data,
+    int dataLength
+);
+```
+
+사인패드 명령을 전송한다(`SignpadSequence.cpp`). `readerId`는 `Reader_OpenPort`가 발급한 값을 그대로 쓴다 — 사인패드 전용 Open 함수는 없다. 핀패드와 달리 **DLL 자체 가상 명령 코드를 쓰지 않는다** — `commandCode`는 SPEC 실제 Command ID(`SignpadCommandCode`, `0xA0`~`0xAC`)를 그대로 쓴다. 명령 하나가 SPEC 전문 하나에 정확히 대응해(핀패드처럼 여러 전문을 순서대로 조합하지 않음) 감출 복잡성이 없기 때문이다(PRD_사인패드.md §7.3).
+
+서명 완료를 기다리지 않고 전문 하나만 전송한 뒤 즉시 반환한다 — 결과는 `SIGNPAD_CALLBACK`(§14)으로 비동기 통지된다.
+
+### 인자
+
+| 인자 | 의미/제약 |
+|---|---|
+| `readerId` | 대상 리더기/사인패드 식별자(`Reader_OpenPort` 발급 값) |
+| `commandCode` | `SignpadCommandCode` 값(§15 표, `0xA0`/`0xA1`/`0xA2`/`0xAC`/`0xA6`) |
+| `data` | 명령별 SPEC Data 필드. POS가 SPEC 원문 레이아웃 그대로 채워 넘긴다(PRD_사인패드.md §7.3.1) — 리더기 `Reader_SendCommand`와 동일한 정책이며, 핀패드처럼 DLL이 고정 필드를 대신 채워 주지 않는다. `0xA2`/`0xAC`는 Data가 없는 명령이라 `data`는 반드시 `nullptr`이어야 한다 |
+| `dataLength` | `data`의 byte 길이. `0xA2`/`0xAC`는 반드시 `0` |
+
+### 자동 체이닝 — `0xA0`을 미리 보낼 필요가 없다 (PRD_사인패드.md §7.2.1)
+
+`SIGNPAD_CMD_SIGN_INPUT`(`0xA1`) 또는 `SIGNPAD_CMD_CASH_RANDOM`(`0xA6`)을 호출하면, DLL이 내부적으로 먼저 `0xA0`(VAN사 식별코드는 이 배포에서 항상 `"01"`)을 보내 ACK를 받은 뒤에야 실제 목표 전문을 전송한다. **POS는 `0xA0`을 미리 보낼 필요가 없다** — 하나의 논리적 요청에 CALLBACK도 하나의 시퀀스만 발생한다(내부 `0xA0` 단계는 성공/실패 모두 별도 CALLBACK을 만들지 않는다). 내부 `0xA0`이 ESC로 거부되면 POS의 원래 요청이 `SIGNPAD_EVENT_REJECTED`로 즉시 실패하고, 무응답이면 기존 재전송 정책(1초 간격 최대 3회) 후 `SIGNPAD_EVENT_TIMEOUT`으로 실패한다. `Signpad_SendCommand(readerId, SIGNPAD_CMD_INIT, ...)`을 POS가 직접 호출하는 기존 경로는 이 체이닝과 무관하게 그대로 독립적인 `0xA0` 요청으로 동작한다.
+
+### `0xA2`/`0xAC`("찌르기" 명령) — `0xA1` 진행 중에만 허용
+
+`SIGNPAD_CMD_SIGN_SEND`(`0xA2`, 서명 전송 요청)와 `SIGNPAD_CMD_SIGN_CANCEL`(`0xAC`, 서명 취소 요청)은 독립된 명령 사이클을 새로 열지 않는다 — `0xA1`이 이미 `RUNNING`으로 진행 중이고 내부 `0xA0` 체이닝(ACK 대기)과 PRD_사인패드.md §13.4 복구 대기(`AWAITING_RECOVERY_ACK`) 둘 다 끝나 실제 좌표 스트림이 시작된 상태에서만 허용되는 "찌르기"다. 새 트랜잭션 ID를 발급하지 않고 `0xA1`의 것을 그대로 쓰며, 자기 자신에 대한 CALLBACK을 만들지 않는다 — 결과는 `0xB2`/`0xBC` 도착 시 한 번만 발생한다.
+
+| 조건 위반 | 반환값 |
+|---|---|
+| `0xA1`이 `RUNNING`이 아님(체이닝 ACK 대기 중, PRD_사인패드.md §13.4 복구 대기 중 포함) | `READER_ERR_COMMAND_NOT_ALLOWED` (-1005) |
+| `RUNNING`이지만 진행 중인 명령이 `0xA1`이 아님 | `READER_ERR_COMMAND_NOT_ALLOWED` (-1005) |
+| `data != nullptr` 또는 `dataLength != 0`(Data를 실음) | `READER_ERR_INVALID_ARGUMENT` (-1001) — `SignpadSequence_Poke`에는 Data를 실을 경로 자체가 없으므로 조용히 버리지 않고 거절 |
+
+### Data 검증 범위 (PRD_사인패드.md §7.3.2)
+
+리더기와 동일하게 **DLL은 Data의 필드 구조(오프셋/길이)를 강제하지 않는다** — SPEC 필드 레이아웃이나 FS 위치가 실제와 달라도 DLL은 거절하지 않고 그대로 전송한다. DLL이 검증하는 것은 다음뿐이다.
+
+| 검사 | 위반 시 반환값 |
+|---|---|
+| `dataLength < 0` | `READER_ERR_INVALID_ARGUMENT` |
+| `dataLength > 0`인데 `data == nullptr` | `READER_ERR_INVALID_ARGUMENT` |
+| 최종 프레임 길이가 `SIGNPAD_MAX_LEN`(1600, `SignpadCommandCodes.h`) 초과 | `READER_ERR_INVALID_ARGUMENT` (프레임 빌드 단계에서는 `READER_ERR_INVALID_LENGTH`/`READER_ERR_BUFFER_OVERFLOW`로 세분화되어 나온다 — 아래 반환값 표 참조) |
+| `commandCode`가 `SignpadCommandCode` 5종 밖 | `READER_ERR_INVALID_ARGUMENT` |
+| `0xA2`/`0xAC`를 `0xA1` 진행 중이 아닐 때 호출 | `READER_ERR_COMMAND_NOT_ALLOWED` |
+| `0xA2`/`0xAC`에 Data가 실려 있음 | `READER_ERR_INVALID_ARGUMENT` |
+
+### 반환값
+
+| 반환값 | 의미 | 발생 조건(코드 근거) |
+|---|---|---|
+| `READER_OK` (0) | 명령 사이클이 정상 시작됨(완료를 의미하지 않음 — 완료는 `SIGNPAD_CALLBACK`으로 비동기 통지) | `SignpadSequence_Begin`/`SignpadSequence_Poke`가 프레임 생성/상태 전이/송신 모두 성공 |
+| `READER_ERR_INVALID_READER_ID` (-1003) | 무효한 `readerId` | `ReaderManager_Pin`이 `nullptr`(`ReaderApi.cpp:554`) |
+| `READER_ERR_SIGNPAD_NOT_SUPPORTED` (-1500) | 이 포트에 `signpadCallback`이 등록되지 않음 | `ctx->signpadCallback == nullptr`(`ReaderApi.cpp:564`) — 타임아웃 대기 없이 즉시 반환 |
+| `READER_ERR_PORT_NOT_OPEN` (-1103) | 포트가 `OPEN` 상태가 아님 | `ReaderApi.cpp:573` |
+| `READER_ERR_INVALID_ARGUMENT` (-1001) | `commandCode`가 `SignpadCommandCode` 밖이거나, `data`/`dataLength` 조합 불일치, 또는 `0xA2`/`0xAC`에 Data가 실림 | `SignpadSequence_Begin`(`SignpadSequence.cpp:498,504`), `ReaderApi.cpp:627,638`(default 분기) |
+| `READER_ERR_BUSY` (-1004) | **3자 cross-BUSY**(PRD_사인패드.md §7.5) — 리더기/핀패드 명령이 이미 진행 중이거나, 다른 사인패드 명령이 이미 `SIGNPAD_OP_RUNNING` 중 | `SignpadSequence_Begin`(`SignpadSequence.cpp:570,589,596`). `SIGNPAD_CMD_INIT`(POS가 명시적으로 요청한 경우만 — 체이닝 내부 `0xA0`은 해당 없음)은 **자기 자신의**(`signpadOperationState`) 잔여 `RUNNING` 상태에 대해서만 예외 — 리더기/핀패드가 진행 중이면 `SIGNPAD_CMD_INIT`도 예외 없이 `READER_ERR_BUSY`로 즉시 거절되고 물리적으로 전송조차 되지 않는다(2026-09-09 저녁, 실장비 재검증 중 확정 — 아래 "3자 cross-BUSY" 참조) |
+| `READER_ERR_COMMAND_NOT_ALLOWED` (-1005) | `0xA2`/`0xAC`를 `0xA1` 진행 중이 아닐 때 호출 | `SignpadSequence_Poke`(`SignpadSequence.cpp:746`) |
+| `READER_ERR_INVALID_LENGTH` (-1300) | 프레임 Data Length가 허용 범위 초과 | `SignpadBuildFrame`을 통해 `Reader_SendCommand`/`Pinpad_SendCommand`와 동일한 구조로 반환 |
+| `READER_ERR_BUFFER_OVERFLOW` (-1301) | 완성 프레임이 내부 작업 버퍼 용량 초과(방어적 검사) | 위와 동일 |
+| `READER_ERR_PORT_CLOSING` (-1105) | 송신 시도 시점에 포트가 `CLOSING`으로 전이됨(경합) | `SerialWorker_SendFrame`을 리더기/핀패드와 공유하므로 동일하게 반환 가능 |
+| `READER_ERR_SEND_FAIL` (-1200) | 실제 `WriteFile` 단계 실패 | 위와 동일. 실패 시 `SIGNPAD_EVENT_SEND_FAIL` CALLBACK도 함께 통지된다 |
+
+### 3자 cross-BUSY (리더기·핀패드·사인패드)
+
+멀티패드는 세 장비가 같은 물리 포트를 공유하는 하나의 장치이므로, 한쪽 명령이 진행 중이면 다른 쪽 명령도 `READER_ERR_BUSY`로 거절된다(PRD_사인패드.md §7.5). 초기화 명령 3종(리더기 `0x60`, 핀패드 `PINPAD_CMD_INIT`, 사인패드 `SIGNPAD_CMD_INIT`)도 이 규칙의 예외가 아니다 — 다른 두 프로토콜 중 하나가 진행 중이면 초기화 명령도 예외 없이 `READER_ERR_BUSY`로 거절된다. **각 초기화 명령이 실제로 예외를 받는 것은 "자기 자신과 같은 프로토콜의 잔여 상태"뿐이다** — 예를 들어 리더기 `0x60`은 리더기 자신이 이미 `WAITING_RESPONSE`여도 항상 수락되지만, 핀패드나 사인패드가 진행 중이면 리더기 `0x60`도 거절된다.
+
+> **(2026-09-09) 다른 프로토콜의 잔여 상태를 대신 정리하는 기능은 완전히 제거됐다.** 한때(2026-08-10~2026-09-08) 초기화 명령이 다른 두 프로토콜의 잔여 상태까지 함께 무효화하는 "6방향 상호 무효화" 기능이 있었으나, 실장비 검증에서 그 무효화 과정(특히 화면 정리용 복구 전문 전송)이 다른 프로토콜의 정상 응답 프레임을 오염시켜 응답 유실을 일으키는 근본적 문제가 발견돼 완전히 제거됐다. 처음에는(같은 날 오전) "다른 프로토콜을 안 건드리되 자기 자신은 무조건 전송한다"로 좁혔으나, 그 전송 자체가 다른 프로토콜의 파서로 잘못 라우팅돼 POS가 그 초기화 명령에 대해 TIMEOUT을 받는 결함이 같은 날 저녁 실장비 재검증에서 추가로 발견돼, 최종적으로 "다른 프로토콜이 진행 중이면 물리적으로 전송조차 하지 않고 즉시 BUSY로 거절한다"로 다시 좁혀졌다 — 다른 장비가 걸려 있으면 POS가 그 장비 자신의 초기화 명령을 직접 보내야 한다. 상세는 `DOC/DLL연동가이드.md` §8.9, `PRD_사인패드.md` §7.5 참조.
+
+### `0xA1` 진행 중 리더기 프레임 유실 (중요, PRD_사인패드.md §12.3)
+
+사인패드가 `SIGNPAD_OP_RUNNING`인 동안(서명 대기, 최대 30초) 도착하는 리더기 프레임은 해석되지 않고 유실된다 — 핀패드에 대해 이미 승인된 것과 같은 성질이나, 구간이 최대 30초로 핀패드(PIN 입력 200초 타임아웃과는 별개로 실제 응답은 통상 훨씬 빠름)보다 훨씬 길다. 위 3자 cross-BUSY 덕분에 사인패드 진행 중 **새로** 보내는 리더기 명령은 전송 전에 거절되어 영향이 없지만, 사인패드 명령을 보내기 **직전에 이미 접수된** 리더기 명령의 응답과 비요청 카드 감지 이벤트(`0x76`)는 여전히 유실될 수 있다.
+
+---
+
+## 14. `SIGNPAD_CALLBACK` 시그니처
+
+```cpp
+typedef void (__stdcall *SIGNPAD_CALLBACK)(
+    int readerId,
+    int eventType,
+    unsigned char commandCode,
+    const unsigned char* data,
+    int dataLength,
+    void* userContext
+);
+```
+
+`READER_CALLBACK`/`PINPAD_CALLBACK`과 파라미터 개수/순서는 동일하지만 별도 타입이다.
+
+| 파라미터 | 의미 |
+|---|---|
+| `readerId` | 이 CALLBACK을 유발한 리더기/사인패드의 식별자(`Reader_OpenPort`가 발급한 값) |
+| `eventType` | `SignpadEventType` 값(§15 표) |
+| `commandCode` | 아래 표 참조 — **핀패드와 규약이 다르다** |
+| `data` | `SIGNPAD_EVENT_RESPONSE`(`0xB2` 데이터가 있는 경우)/`SIGNPAD_EVENT_COORD`일 때만 실제 데이터. 그 외는 `nullptr` |
+| `dataLength` | `data`의 byte 길이. `data == nullptr`이면 `0` |
+| `userContext` | `Reader_OpenPort` 호출 시 넘긴 값이 그대로 전달됨 |
+
+### `commandCode`/`data` 규약 상세 (PRD_사인패드.md §8.4)
+
+| 이벤트 | `commandCode` | `data` |
+|---|---|---|
+| `RESPONSE` (`0xA0` ACK) | `0xA0`(요청 코드 그대로) | `nullptr` — 제어 전문 응답이라 Command ID 없음 |
+| `RESPONSE` (`0xA2`/`0xAC` 종결) | `0xB2` / `0xBC`(수신한 응답 코드) | `0xB2` 응답 Data(서명 데이터 등). `0xBC`는 Data가 없어 `nullptr` |
+| `RESPONSE` (`0xA6`) | `0xB6`(수신한 응답 코드) | 응답 Data |
+| `REJECTED` (`0xA0` ESC) | `0xA0` | `nullptr` |
+| `COORD` / `COORD_CLEAR` | `0xB1`(좌표 전문 코드) | `COORD`만 `{x, y}` `dataLength = 2`, `COORD_CLEAR`는 `nullptr` |
+| 그 외 실패 계열(`TIMEOUT`/`NAK`/`LRC_ERROR`/`SEND_FAIL`/`RECEIVE_ERROR`/`FRAME_STALL`) | 기다리고 있던 응답 코드 | `nullptr` |
+
+### 데이터 수명 규칙
+
+`READER_CALLBACK`/`PINPAD_CALLBACK`과 동일하다 — `data` 포인터는 CALLBACK 호출이 실행되는 동안에만 유효하며, 반환 즉시 DLL이 0으로 덮어쓰고 정리한다. 이후 필요하면 CALLBACK 내부에서 복사해야 한다.
+
+### 좌표 이벤트의 특례 (PRD_사인패드.md §7.4)
+
+- `SIGNPAD_EVENT_COORD`/`SIGNPAD_EVENT_COORD_CLEAR`는 프레임 1개당 정확히 1회, 수신 즉시 호출된다(모아두거나 배치로 묶지 않음) — 실시간 렌더링이 이 전문의 존재 이유이기 때문이다.
+- 좌표 이벤트는 **사인패드 상태(`signpadOperationState`)를 변경하지 않는다** — 리더기 `READER_EVENT_UNSOLICITED`가 `operationState`를 그대로 두는 것과 같은 성격이다.
+- 좌표 CALLBACK은 리더기 수신 스레드에서 직접 호출된다. **CALLBACK 안에서 무거운 작업(UI 직접 갱신 등)을 하면 안 된다** — 잠금(lock) + 버퍼 push만 수행하고, 실제 화면 렌더링은 별도 타이머에서 수행하는 패턴을 권장한다(`DOC/DLL연동가이드.md` §7 참조).
+- **종결 CALLBACK(`RESPONSE`/`REJECTED`/`TIMEOUT` 등) 수신 이후 도착하는 `COORD`/`COORD_CLEAR`는 무시해야 한다** — PRD_사인패드.md §13.4 복구 대기(최대 1초) 중에는 사인패드 상태가 여전히 `RUNNING`으로 유지되어 그 사이 늦게 도착한 좌표가 CALLBACK으로 전달될 수 있다(PRD_사인패드.md §7.2.1 예외 조항, Phase 24 P24-8(d)).
+
+---
+
+## 15. `SignpadCommandCode`/`SignpadEventType` 값 표
+
+### `SignpadCommandCode` (POS가 `Signpad_SendCommand`에 넘기는 값, `ReaderSerial.h`)
+
+핀패드(`PinpadCommandCode`)와 달리 DLL 자체 가상 코드가 아니라 **SPEC 실제 Command ID를 그대로** 쓴다.
+
+| 값 | 이름 | 의미 |
+|---|---|---|
+| `0xA0` | `SIGNPAD_CMD_INIT` | 초기화 요청 |
+| `0xA1` | `SIGNPAD_CMD_SIGN_INPUT` | 서명 입력 요청 |
+| `0xA2` | `SIGNPAD_CMD_SIGN_SEND` | 서명 전송 요청(`0xA1` 진행 중에만 허용) |
+| `0xAC` | `SIGNPAD_CMD_SIGN_CANCEL` | 서명 취소 요청(`0xA1` 진행 중에만 허용) |
+| `0xA6` | `SIGNPAD_CMD_CASH_RANDOM` | 현금카드 입력 요청(난수) |
+
+### `SignpadEventType` (`SIGNPAD_CALLBACK`의 `eventType`, `ReaderSerial.h`)
+
+0~7은 `PinpadEventType`과 정확히 같은 자리를 쓴다(4번만 `REJECTED`로 의미가 갈린다 — 사인패드는 Tamper 개념이 없고, 대신 `0xA0` 요청이 ESC로 거부되는 경우가 그 자리를 대신한다). POS가 세 장비의 실패 계열 이벤트를 같은 switch/case로 처리할 수 있도록 의도적으로 슬롯을 맞췄다. 8부터는 사인패드 전용(좌표 스트림) — 오류가 아니라 정상 경로다.
+
+| 값 | 이름 | 의미 | `data` |
+|---:|---|---|---|
+| 0 | `SIGNPAD_EVENT_RESPONSE` | 유일한 정상 완료. `commandCode`로 결과를 구분(`0xA0`/`0xB2`/`0xBC`/`0xB6`) | 위 §14 표 참조 |
+| 1 | `SIGNPAD_EVENT_TIMEOUT` | 단계 응답 대기 시간 초과. 종료 후 PRD_사인패드.md §13.4 복구(초기화 전문 재전송)가 자동 수행됨 | `nullptr` |
+| 2 | `SIGNPAD_EVENT_NAK` | 서명 데이터 크기 초과(SPEC §5.3.2) | `nullptr` |
+| 3 | `SIGNPAD_EVENT_LRC_ERROR` | 수신 전문 LRC 불일치(좌표 프레임 `0xB1`의 LRC 오류는 예외 — 해당 좌표 1개만 조용히 폐기, PRD §12.4) | `nullptr` |
+| 4 | `SIGNPAD_EVENT_REJECTED` | `0xA0` 요청에 ESC 응답 — VAN사 식별코드 불일치 | `nullptr` |
+| 5 | `SIGNPAD_EVENT_SEND_FAIL` | 포트 쓰기(송신) 실패 | `nullptr` |
+| 6 | `SIGNPAD_EVENT_RECEIVE_ERROR` | 포트 물리 장애(리더기/핀패드와 동일 원인) | `nullptr` |
+| 7 | `SIGNPAD_EVENT_FRAME_STALL` | 미완성 프레임 정체(리더기/핀패드와 동일 원칙) | `nullptr` |
+| 8 | `SIGNPAD_EVENT_COORD` | `0xA1` 진행 중 좌표 전문(`0xB1`) 수신. 상태 불변, 프레임당 1회 | `{x, y}`, `dataLength = 2` |
+| 9 | `SIGNPAD_EVENT_COORD_CLEAR` | `0xA1` 진행 중 좌표가 `0xEE`/`0xEE`(전체 Clear)일 때. 상태 불변 | `nullptr` |
+
+---
+
+## 16. `commandCode` 규약 — 리더기·핀패드·사인패드 3자 비교 (중요, 세 장비를 함께 쓰는 POS가 가장 헷갈리는 지점)
+
+세 CALLBACK 모두 `commandCode`라는 같은 이름의 파라미터를 갖지만, 채워지는 규칙이 서로 다르다.
+
+| 장비 | 규약 | 이유 |
+|---|---|---|
+| 리더기(`READER_CALLBACK`) | **수신한 실제 응답 코드**(`0x70` 등) — `TIMEOUT`/`FRAME_STALL`은 "기다리고 있던" 응답 코드 | `Reader_SendCommand`가 SPEC 실제 코드를 그대로 받으므로, CALLBACK도 SPEC 실제 코드로 답하는 것이 자연스럽다 |
+| 핀패드(`PINPAD_CALLBACK`) | **POS가 요청한 가상 코드 고정**(`0xD0`~`0xD4`) — 시퀀스가 내부적으로 몇 단계(`0xF1`→`0xF3`→`0xF7` 등)를 거치든 항상 동일 | `Pinpad_SendCommand`의 `commandCode` 자체가 DLL이 부여한 가상 코드라, POS는 내부 SPEC Fc/subCode를 모른다 — 내부 단계가 바뀌어도 CALLBACK 값이 안정적이어야 POS가 추적하기 쉽다 |
+| 사인패드(`SIGNPAD_CALLBACK`) | 리더기와 동일하게 **수신한 실제 응답 코드**(`0xA0`/`0xB2`/`0xBC`/`0xB6`) | `Signpad_SendCommand`가 SPEC 실제 코드를 그대로 받는다는 점이 리더기와 동일한 데다, 하나의 요청(`0xA1`)이 `0xB2`/`0xBC` 두 결과로 갈릴 수 있어 응답 코드가 실려야 POS가 구분할 수 있다 |
+
+**핵심 요약**: 리더기·사인패드는 "무엇이 왔는가"(응답 코드)를 담고, 핀패드만 "무엇을 요청했는가"(가상 요청 코드)를 담는다. 이 차이를 모르고 핀패드 코드를 사인패드/리더기에 그대로 적용하면(또는 그 반대) 잘못된 분기를 타게 된다.
+
+---
+
+## 17. 각주 — PRD 문구와 실제 구현 간 확인된 차이
 
 [^1]: 2026-08-05 이전에는 `Reader_OpenPort` 구현이 `115200`이 아닌 모든 `baudRate` 값을 `READER_ERR_INVALID_ARGUMENT`로 즉시 거부하는 하드 체크였다(당시 근거: `ReaderApi.cpp`의 `SUPPORTED_BAUD_RATE` 상수). PRD §8.4가 "기본 권장값 115200"으로 표현한 것과도 실제로는 더 좁게 동작해 각주로 남겼던 항목이다. 이후 이 하드 체크를 제거하고 `baudRate > 0`인 값은 그대로 `SetCommState`에 전달하도록 변경했다(POS가 리더기 SPEC에 맞는 값을 자유롭게 설정할 수 있어야 한다는 요구).
 

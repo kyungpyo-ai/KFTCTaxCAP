@@ -35,12 +35,14 @@
 //     SIGNPAD_CALLBACK, void* userContext, int* outReaderId) — 6인자 + out(7번째)인 최신 시그니처.
 //     DllImport 선언이 동일한 순서·타입으로 일치.
 //   - Reader_ClosePort(int readerId) — 일치.
-//   - Reader_IsPortOpen(int readerId) — 일치.
+//   - Reader_IsPortOpen — 2026-11-16 DLL 공개 API에서 제거됐다(원본 저장소 ac962de). 이 앱은 호출한 적이 없어
+//     선언과 ReaderService.IsPortOpen()만 지웠다. 포트 상태는 OpenPort 성공·SendCommand의 PORT_NOT_OPEN·
+//     RECEIVE_ERROR 콜백으로 안다.
 //   - Reader_SendCommand(int readerId, unsigned char commandCode, const unsigned char* data,
 //     int dataLength) — commandCode가 byte(헤더의 unsigned char와 대응, 과거 int 아님) — 일치.
 //   - Pinpad_SendCommand(int readerId, unsigned char commandCode, const unsigned char* data,
 //     int dataLength) — commandCode가 byte — 2026-08-13 변경 반영, 일치.
-//   => 5개 함수·3개 CALLBACK·3개 enum 모두 헤더와 선언이 정확히 일치함을 확인했다.
+//   => (IsPortOpen 제거 전 기준) 5개 함수·3개 CALLBACK·3개 enum 모두 헤더와 선언이 정확히 일치함을 확인했다.
 using System;
 using System.Runtime.InteropServices;
 
@@ -184,9 +186,6 @@ namespace KFTCTaxCAP.Interop
 
         [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
         internal static extern int Reader_ClosePort(int readerId);
-
-        [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
-        internal static extern int Reader_IsPortOpen(int readerId);
 
         // data는 dataLength==0일 때 null을 그대로 넘길 수 있다(마샬러가
         // null 배열을 IntPtr.Zero로 전달함 — ReaderSerial.h의 data==nullptr

@@ -15,9 +15,14 @@
   callback, --no-hw test mode")의 `package/` 산출물로 교체했다(SHA-256 `411677ac…b932`). `.lib`·`.h`는 바이트가 같아
   그대로 두었다. export 6종(인자 크기 포함)·x86·의존 DLL이 이전과 같아 앱 코드 변경 없음. 교체 후 `--memscan-test
   scanner`(6종 통과)·`self`(60/0)·`--payment-flow-test`(197/0) 회귀 통과.
+- 2026-11-16(같은 날, 이어서): `ReaderSerial.dll`/`.h`/`.lib`를 원본 저장소 커밋 `ac962de`("Remove Reader_IsPortOpen
+  from the public API")의 `package/` 산출물로 교체했다(DLL SHA-256 `9834ed75…0019`). 공개 함수에서 `Reader_IsPortOpen`이
+  빠졌다(export 5종). 이 앱은 그 함수를 호출한 적이 없어 P/Invoke 선언과 쓰지 않던 `ReaderService.IsPortOpen()`만
+  지웠다. `docs/reader_dll/`의 API명세서·연동가이드·오류코드정의서·연동SPEC docx도 `package/docs/`로 맞췄다.
+  `CSharpSample/`·`MfcSample/`은 예전 스냅샷 그대로다(원본 저장소 최신 샘플은 IsPortOpen 대신 앱이 포트 상태를 기억).
 
 - `ReaderSerial.dll` / `.lib` / `.h` — 배포 바이너리 및 공개 API 헤더(5개 함수: `Reader_OpenPort`/
-  `Reader_ClosePort`/`Reader_IsPortOpen`/`Reader_SendCommand`/`Pinpad_SendCommand`).
+  `Reader_ClosePort`/`Reader_SendCommand`/`Pinpad_SendCommand`/`Signpad_SendCommand` — `Reader_IsPortOpen`은 2026-11-16 제거).
 - `CSharpSample/` — 원본 저장소의 `src/ReaderSerialCSharpSample/` 예제 소스(참조용, 이 프로젝트 솔루션에
   포함되지 않음). P/Invoke 선언(`ReaderSerialNative.cs`)과 사용 패턴(`MainForm.cs`)의 검증된 참고 구현이다.
   **포트 오류 재시도 래퍼 `SendCommandSafe()`**가 여기 있다(`MainForm.cs`) — 이 프로젝트에서 필수 구현
