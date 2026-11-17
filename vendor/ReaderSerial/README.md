@@ -20,6 +20,10 @@
   빠졌다(export 5종). 이 앱은 그 함수를 호출한 적이 없어 P/Invoke 선언과 쓰지 않던 `ReaderService.IsPortOpen()`만
   지웠다. `docs/reader_dll/`의 API명세서·연동가이드·오류코드정의서·연동SPEC docx도 `package/docs/`로 맞췄다.
   `CSharpSample/`·`MfcSample/`은 예전 스냅샷 그대로다(원본 저장소 최신 샘플은 IsPortOpen 대신 앱이 포트 상태를 기억).
+- 2026-11-17: `ReaderSerial.dll`만 원본 저장소 `package/ReaderSerial.dll`(2026-11-16 15:49 빌드, `ac962de` 이후 미커밋
+  작업본 — `ReaderApi.cpp`·`FrameDispatcher.cpp`·사인패드 필드 변환 수정 포함, SHA-256 `9a3300e8…0cd2`)로 교체했다.
+  `.h`·`.lib`는 package와 바이트가 같아 그대로다. export 5종·x86·의존 DLL 동일, 앱 코드 변경 없음. 교체 후
+  `--memscan-test scanner`(6종 통과)·`self`(60/0)·`--payment-flow-test`(197/0) 회귀 통과.
 
 - `ReaderSerial.dll` / `.lib` / `.h` — 배포 바이너리 및 공개 API 헤더(5개 함수: `Reader_OpenPort`/
   `Reader_ClosePort`/`Reader_SendCommand`/`Pinpad_SendCommand`/`Signpad_SendCommand` — `Reader_IsPortOpen`은 2026-11-16 제거).
