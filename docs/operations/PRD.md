@@ -1644,8 +1644,8 @@ RSA2048 서명 검증, AES128 암·복호화, SHA256 해시, DUKPT 키 파생은
 | 8 | `PosTelegram.Write()` 내부의 `valueBytes`/`padded`(필드 1개 쓸 때마다 새로 생성) | `byte[]` | **있음**(2026-09-03 P25-5) — `char[]` 오버로드에만 적용(`string` 오버로드는 민감하지 않은 필드 전용이라 대상 아님) | **적용 완료** |
 | 9 | `PosTelegram.ToBody()`/`PosResponseTelegram.ToFrame()`이 매번 만드는 복사본 | `byte[]` | **있음**(2026-09-03 P25-5/P25-6부속) — `ToFrame()` 내부 복사본, `PosSocketServer`의 요청/응답 로깅용 `ToBody()` 복사본 각각 `try/finally` | **적용 완료** |
 | 10 | `FnaisCrdVanInvoker`의 `inData`(NUL 종단 복사본) | `byte[]` | **있음**(Phase 24에서 추가, 결제·키다운로드 공용, 2026-09-03 P25-2에서 `SecureClear`로 방식 통일) | **적용 완료** |
-| 11 | `FnaisCrdVanInvoker`의 `outData`/`outRetCode`(VAN 응답 원본 4096B) | `byte[]` | **있음**(2026-09-03 P25-5) — `VanService.RelayAsync`도 키다운로드 경로와 동일하게 `try/finally`로 추가(당초 P25-6으로 계획했으나 구현 중 즉시 클리어가 안전함을 확인해 P25-5로 재분류) | **적용 완료** |
-| 12 | `VanService`가 잘라 만든 `responseBody` | `byte[]` | **대상 아님으로 판정 정정(2026-09-03)** — `VanRelayOutcome.Success(responseBody)` → `PosResponseTelegram.Relay` → `PosTelegram.FromBytes`(복사 없음)로 이어져 **그대로 #7(응답 본문) 그 자체가 된다.** 별도 임시 버퍼가 아니므로 #7의 클리어(위 참고)가 이 값도 지운다 — `VanService` 안에서 지우면 승인 응답이 깨진다 | **해당 없음** — #7에 통합 |
+| 11 | `FnaisCrdVanInvoker`의 `outData`/`outRetCode`(VAN 응답 원본 4096B) | `byte[]` | **있음**(2026-09-03 P25-5) — `VanService.RelayAsync`도 키다운로드 경로와 동일하게 `try/finally`로 추가(당초 P25-6으로 계획했으나 구현 중 즉시 클리어가 안전함을 확인해 P25-5로 재분류). **보강(2026-11-17)**: `FnaisCrdVanInvoker` 안에서 DLL 호출 중 예외가 나면(버퍼를 호출자에게 넘기기 전) 지우지 않았다 — 두 catch에서도 지운다(DLL 없이는 예외를 만들 수 없어 하네스 없음, 코드 리뷰로 확인) | **적용 완료** |
+| 12 | `VanService`가 잘라 만든 `responseBody` | `byte[]` | **대상 아님으로 판정 정정(2026-09-03)** — `VanRelayOutcome.Success(responseBody)` → `PosResponseTelegram.Relay` → `PosTelegram.FromBytes`(복사 없음)로 이어져 **그대로 #7(응답 본문) 그 자체가 된다.** 별도 임시 버퍼가 아니므로 #7의 클리어(위 참고)가 이 값도 지운다 — `VanService` 안에서 지우면 승인 응답이 깨진다. **보강(2026-11-17 P51-5 전 최종 점검)**: 이 판정은 성공 경로에만 맞았다. nRet=0인데 본문에 0x00이 섞여 통신 실패로 돌아가는 경로에서는 `responseBody`가 #7이 되지 않고 버려져 지워지지 않았다(GC는 메모리를 0으로 덮지 않는다) — 그 분기에서 반환 전에 `SecureClear`한다(`--memory-clear-test` 시나리오 6, 메모리 스캐너로 수정 전 잔존 1건 → 수정 후 0건) | 성공: **해당 없음** — #7에 통합 / 0x00 실패 경로: **적용 완료** |
 | 13 | `PosSocketServer`의 수신 요청 `body`, 송신 `frame` | `byte[]` | 송신 `frame`: **있음**(2026-09-03 P25-5, `SendResponse`가 `WriteFrame` 뒤 즉시 클리어). 수신 `body`: **대상 아님으로 판정 정정** — `PosRequestTelegram.Parse(body)` → `PosTelegram.FromBytes`(복사 없음)로 그대로 #7(요청 본문)이 된다 — 별도 버퍼가 아니다 | 송신: **적용 완료** / 수신: **해당 없음** — #7에 통합 |
 | 14 | 리더기 응답 파서 3종 — `InitResponseParser`(0x70)/`IntegrityResponseParser`(0x72)/`StatusResponseParser`(0x71) | 응답코드 `string`(2), `StatusResponseParser`만 추가로 `ReaderAuthId`(16)/`ModuleId`(10) `string` | 해당 없음 | **판정 완료(2026-09-03 P25-7) — 대상 아님.** Init/Integrity는 응답코드 2byte만 담아 카드정보가 원천적으로 없다. Status만 `ReaderAuthId`/`ModuleId`를 담지만 이건 **리더기 하드웨어 식별자**(H/W모델명12+F/W버전4, 모델코드3+IPEK버전1+Y1+M1+`####`4 — `StatusResponseParser.cs` 클래스 주석과 SPEC 원문 §3.2 표 그대로, CP3 Opus 리뷰 개선권장 F3에서 "일련번호"라는 SPEC에 없는 표현을 바로잡음)지 카드소유자 정보가 아니다 — `CardReadData.ReaderAuthId`(§4.4 #5)와 같은 비대칭 논리: 장비 식별자는 `ObservedIdentityStore`에 이미 영속화되는 값이라 메모리 클리어 대상에서 제외한다. `char[]` 전환도 하지 않는다(전환 대상은 카드정보뿐 — 확정 사항 3은 "카드정보"에 한정, 장비 식별자는 범위 밖) |
 | 15 | 키다운로드 SIGN/HASH/RND/암호화데이터(`KeyDownloadService`, `KeyDownloadVanClient`, `ReaderService`) | `byte[]` | **있음**(`Array.Clear` 1회 → 2026-09-03 P25-2에서 `SecureClear`(3회)로 방식 통일) | **적용 완료** |
@@ -1882,6 +1882,10 @@ DLL + 앱을 한 번에 본다.
 
 - 읽기 전용 이미지 영역(코드·상수)의 일치는 우연히 같은 상수일 뿐이라 **따로 집계만** 하고 실패로 보지 않는다.
   쓰기 가능한 영역(힙·스택·전역 변수)의 일치는 실패다(DLL 검사와 같은 판정).
+- **읽기 실패가 있으면 통과가 아니다**(2026-11-17 P51-5 전 최종 점검). ①② 검사 중 `ReadProcessMemory`로 읽지 못한 덩어리가
+  하나라도 있으면 카드데이터 일치가 0건이어도 그 회차는 **무효**다(읽지 못한 부분에 잔존이 있었을 수 있다). 일치가 있으면
+  읽기 실패와 무관하게 **실패**다. 예전 판정은 읽기 실패 건수를 보지 않았다(`--memscan-test scanner` ⑦로 확인). self 실측에서는
+  읽기 실패가 늘 0건이었다 — hw에서 무효가 잦으면 원인을 보고 다시 정한다.
 
 #### 4.8.5 검사 경로 (2026-11-13 사용자 확정 — 4종 모두)
 

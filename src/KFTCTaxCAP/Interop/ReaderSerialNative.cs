@@ -15,7 +15,8 @@
 //     (ReaderService에 호출부 없음) 지금 당장 동작에 영향은 없지만, 값 자체는 DLL 계약이므로
 //     맞춰 둔다 — 나중에 이 값을 그대로 갖다 쓰다 조용히 틀리는 것을 막기 위함.
 //   - 그 외(ReaderEventType/PinpadEventType/ReaderCallback/PinpadCallback/Reader_ClosePort/
-//     Reader_IsPortOpen/Reader_SendCommand/Pinpad_SendCommand 시그니처)는 이번 개정으로 바뀌지 않았다.
+//     Reader_IsPortOpen/Reader_SendCommand/Pinpad_SendCommand 시그니처)는 이번 개정으로 바뀌지 않았다
+//     (그 뒤 Reader_IsPortOpen은 2026-11-16 공개 API에서 제거됐다 — 아래 항목 참고).
 //   - 사인패드 콜백(SignpadCallback)이 실제로 이벤트를 받아 처리하는 로직(SignpadEventType 분기 등)은
 //     이번 범위에 없다 — 이 앱에 사인패드를 쓰는 기능 자체가 아직 없어서, 지금은 Reader_OpenPort
 //     시그니처를 맞추기 위해 델리게이트 타입만 선언하고 항상 null을 넘긴다(ReaderService.OpenPort).

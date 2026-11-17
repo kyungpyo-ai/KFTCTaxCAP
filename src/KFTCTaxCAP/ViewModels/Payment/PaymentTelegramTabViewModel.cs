@@ -554,6 +554,7 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
         // Phase 40 P40-3 — SendCompleted를 정확히 한 번만 올리기 위한 표지. 응답이 온 경로는 아래 try 안에서
         // HasResponse=true 직전에 올리고, 그 전에(요청 직렬화·연결·전송·수신) 던진 예외는 catch에서 올린다.
         bool completionRaised = false;
+        bool requestSent = false; // 연결이 끝나 전문을 보내기 시작했는가 — 연결 단계 시간 초과와 응답 대기 시간 초과를 가른다.
 
         try
         {
@@ -565,12 +566,14 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
             byte[] responseBody;
             if (_transportOverride is not null)
             {
+                requestSent = true;
                 responseBody = await _transportOverride(requestBody, timeout).ConfigureAwait(true);
             }
             else
             {
                 using var client = new PosClient();
                 await client.ConnectAsync().ConfigureAwait(true);
+                requestSent = true;
                 responseBody = await client.SendAsync(requestBody, timeout).ConfigureAwait(true);
             }
 
@@ -620,7 +623,15 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
         catch (Exception ex)
         {
             ResponseCodeBand = null;
-            StatusMessage = $"전송 실패: {ex.Message}";
+            // 2026-11-17 P51-5 전 최종 점검 #8 — 응답 대기 시간 초과는 "실패"가 아니라 "결과를 알 수 없음"이다. 원캡은 그 뒤에도
+            // 처리를 이어가 VAN 승인을 받았을 수 있다(대기 시간은 원캡 최악 처리 시간보다 길게 잡았지만 그래도 넘으면). 다시 보내면
+            // 중복 승인이 될 수 있어 문구로 알린다. 연결 단계 시간 초과(전문 미전송)는 기존 "전송 실패" 그대로다. "승인" 표현은 승인
+            // 전문(902614)에만 쓴다(2차 재검증 L-1).
+            StatusMessage = ex is TimeoutException && requestSent
+                ? (TransactionTypeCode == KFTCTaxCAP.Protocol.Pos.Schemas.CardApprovalSchema.FixedTransactionType
+                    ? $"응답 대기 시간 초과 — 처리 결과를 알 수 없습니다(승인됐을 수 있음). 다시 보내기 전에 로그를 확인하세요. ({ex.Message})"
+                    : $"응답 대기 시간 초과 — 처리 결과를 알 수 없습니다. 다시 보내기 전에 로그를 확인하세요. ({ex.Message})")
+                : $"전송 실패: {ex.Message}";
             IsStatusError = true;
 
             // 전송 예외(연결 실패·타임아웃 등)는 HasResponse를 false로 둔 채 끝난다 — 연쇄 쪽에 실패를 알릴 수

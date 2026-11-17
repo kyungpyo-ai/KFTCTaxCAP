@@ -4787,6 +4787,67 @@ P31-1~P31-3부속(CP1 통과) + P31-4(실측 검증) 전부 완료. 가맹점 �
   해당 없음. 알려진 한계로 기록한다.
 - 실측 미확인: hw 모드 실제 실행(리뷰어는 실 VAN 호출을 피해 생략 — 에이전트 B가 501008·취소로 확인), `KFTC_DISTRIBUTION` 빌드(코드 추적).
 
+## P51-5 전 최종 점검 (2026-11-17, 기준 77306eb)
+
+실카드 총테스트 직전 전 범위 코드 점검. 진행: 점검(영역별 읽기 전용 Opus 에이전트 4개 — 결제 흐름·보안·동시성/성능·구조/Win7/업데이트)
+→ 보고·사용자 승인 → 항목마다 재현 하네스 먼저 추가(수정 전 실패 확인) → 수정 → 빌드·하네스 → 전체 회귀 → 독립 재검증
+(`checkpoint-reviewer`, 새 에이전트·중립 프롬프트, diff 직접 읽고 하네스 직접 재실행) → 지적 반영 → 재검증.
+
+### 수정한 것 (사용자 승인)
+
+| # | 결함 | 수정 | 재현 하네스(수정 전 → 후) |
+|---|---|---|---|
+| 1 | 리더기 2대 중 1대 송신 실패(`DllCallFailure`)가 "먼저 응답"으로 채택돼 정상 리더기까지 무효화·거래 실패(PRD §2.2.3·참조 구현과 불일치) | `CardReadBroadcaster` — 송신 실패는 채택 후보에서 빼고 남은 리더기 대기, 전원 실패면 마지막 실패. 무효화·취소/타임아웃 정리 0x60 대상에서도 제외(독립 재검증 L-1 반영) | `--payment-flow-test` 시나리오 27 (a)(b)(c): 201/2·208/1 → 209/0 |
+| 2 | VAN 응답에 0x00이 섞인 실패 경로의 `responseBody` 사본 미클리어, `FnaisCrdVanInvoker` 예외 경로 outData/outRetCode 미클리어 | 두 경로 `SecureClear`. 검증용으로 `VanService`에 FNAISCRDVAN 호출부 주입 생성자(internal, 운영은 기존 호출) | `--memory-clear-test` 시나리오 6(메모리 스캐너): 표식 잔존 1건(9/1) → 0건(10/0, 3회). Invoker 예외 경로는 DLL 없이 재현 불가 — 코드 리뷰 |
+| 3 | 설정 화면 게이트가 창 `Loaded`에서야 등록돼 그 사이 시작된 거래가 통과(설정 창과 결제가 같은 리더기 동시 사용) | `SetupScreenGate.TryReserve`(등록 → 결제 중 확인, 결제 중이면 해제) + 게이트 읽기 `Interlocked`. 리더기·가맹점·업데이트 창 공통. 창 자신의 Loaded/Closed 등록·업데이트 핸드오프 뒤 미해제 규칙은 유지 | `--payment-flow-test` 시나리오 28(불변식 4건 — 경합 자체는 결정적 재현 불가) |
+| 4 | (하네스) `PaymentChainBehaviorSelfTest` ⑦이 11-02(f4360fc) 902614 #8/#9 전송마다 갱신을 몰라 늘 실패 | "요청 칸 불변" 비교에서 #8/#9 제외 | `--receipt-print-test self` 종합 실패 → 통과 |
+| 5 | (하네스) 메모리 잔존 판정이 읽기 실패를 보지 않아 읽지 못한 영역이 있어도 "통과" | `MemoryResidueRoundRunner.Judge` — ①② 읽기 실패 있으면 일치 0건이어도 무효(일치 있으면 실패 우선). PRD §4.8.4 | `--memscan-test scanner` ⑦: 옛 판정으로 실패 → 통과 |
+| 6 | 결제 중 종료 허용 — UI 스레드 큐 정지 대기(5초)와 알림창 `Dispatcher.Invoke`가 서로 막히고 POS 무응답·VAN 결과 미저장 | 트레이 "프로그램 종료" 결제 중 잠금(흐린 표시), 홈 버튼·X·Alt+F4 조용히 무시, 종료 확인 "예" 사이 결제 시작 시 취소. 안내 알림 없음(Topmost 알림창 뒤에 가려짐) | `--tray-menu-test payment`/`idle` 화면 확인 |
+| 7 | 첫 요청 Read 무제한 — 접속만 하고 안 보내는 연결 16개면 이후 접속 전부 거부 | `PosSocketServer` 연결 시작 때 `ReadTimeout` 10초(사용자 확정). PRD 결정 표 | `--pos-client-resilience-test` 첫 요청 제한(접속만/일부만): 20초 경과 미종료 → 10.0초 종료 |
+| 8 | 결제창 응답 대기(902614 150초, 501008 10초)가 원캡 최악 처리 시간보다 짧아 승인됐는데 화면은 실패 | 800000·902614 = 카드 대기 + `PaymentOrchestrator.WorstCaseOverheadBeyondCardDeadline`(175초) + 15초, 501008 = 60 + 15초. 초과 시 "결과를 알 수 없음" 문구. PRD §12.4 | `--pos-client-resilience-test` 902614 타임아웃 여유: 4개 설정값·501008 모두 실패 → 통과 |
+| 9 | 문서·주석 | CLAUDE.md DB 경로(`C:\KFTC_PosAgent\KFTCTaxData`), `ReaderSerialNative.cs` IsPortOpen 주석 | — |
+
+### 회귀 (Release, asInvoker 임시 — 끝난 뒤 원복)
+
+| 하네스 | 기준(77306eb) | 수정 후 |
+|---|---|---|
+| `--payment-flow-test` | 197/0 | 209/0 |
+| `--memscan-test scanner` / `self` | 6종 / 60/0 | 7종 / 60/0 |
+| `--memory-clear-test` | 8/0 | 10/0 |
+| `--pos-client-resilience-test` | 2종 | 3종(첫 요청 제한 추가) |
+| `--receipt-print-test self` | 종합 실패(Phase40 ⑦) | 종합 통과 |
+| keydown 128/0 · pin-encryption 26/0 · response-code 91/91 · log-file-reader 17/0 · secure-clear · random-value · realistic-value · field-chain · alert-dialog self | 통과 | 동일 |
+| rtms self 62 · update self 120 · update-ui self 136 · update-auto self 80 · rtms mock 170 · update mock 149 · update-ui mock 75 · update-auto mock 78 | 전부 통과 | 동일 |
+
+실행하지 않음: `--memscan-test hw`·`--van-call-test`·`--pos-client-test`(실장비·실 VAN), `--repeat-transactions-test`(실제 8002로 보냄).
+참고: 하네스 결과를 읽는 쪽이 로그 파일을 `FileShare.Read`로 열면 앱 로그 쓰기가 조용히 실패한다(점검 중 `--update-test mock` #10이
+이 때문에 실패했다가 공유 모드로 읽자 통과) — 아래 열린 항목 D-2.
+
+### 독립 재검증 (`checkpoint-reviewer`)
+
+1차: 조건부 통과(치명·높음 0). M-1(DLL 멈춤 시 결제 중 상태가 안 풀려 앱 안 종료 불가) → 사용자 결정: 자동 해제 없음, 관리자 작업
+관리자로 강제 종료(PRD 결정 표 기록). M-2(첫 요청 10초는 키오스크 계약 변경) → PRD 결정 표에 기록, 전산설계서 반영은 미정.
+L-1(송신 실패 리더기에도 정리 0x60) → 수정(위 #1). L-3(하네스 주석 위치) → 수정. L-2(결제창 대기에 큐 대기 미포함, VAN 60초는 추정) → PRD §12.4에 한계로 기록.
+
+2차(새 리뷰어, 최종 diff): **통과**(치명·높음·중간 0, 직접 재실행 payment-flow 209/0·memory-clear 10/0·memscan self 60/0 등).
+낮음 4건 모두 반영 — L-1 결제창 연결 단계 시간 초과는 "결과를 알 수 없음"이 아니라 "전송 실패"로, "승인됐을 수 있음"은 902614에만;
+L-2 전원 송신 실패 로그를 "채택"이 아니라 "전원 송신 실패"(WARN)로; L-3 코드 주석 번호를 위 표 #번호로 통일; L-4 송신 진행 중 취소가
+먼저 확정되는 좁은 틈에서는 송신 실패 리더기에도 정리 0x60이 갈 수 있음을 PRD §2.2.3에 명시(예전 동작과 같음).
+
+### 열린 항목 (기록만 — P51-5 뒤 결정)
+
+- 높음: VAN 결과를 알 수 없는 실패(nRet=-1·길이 불일치·0x00)도 D02 확정 실패로 응답·저장 — "결과 불명" 코드 여부 정책 결정(A-3).
+  902614 #53(EMV DATA)은 원문 유지(2026-11-17 사용자 확정).
+- 중간: 800000 #14·영수증이 리더기 마스킹을 검증 없이 사용(B-3), VAN 호출 앱 쪽 상한 없음(A-5, 위 M-1의 원인), 죽은 리더기 1대가
+  매 거래 무결성 재검사로 3~5초 지연(D-1), 800000 #15와 902614 #27 금액 기준(A-8, SPEC 확인), 501008 납세자번호·성명·주소 원문 로그(B-4),
+  메모리 검사 사각지대(HEX 소문자·BASE64 미탐색, FALLBACK·VAN 실패 경로 미검사 — B-5).
+- 낮음: 알림창 Alt+F4 취소 미처리, 마스터키 파일을 PIN 입력 뒤 처음 읽음, 끊긴 POS 요청도 카드 리딩 진행, E99 §7 미저장, E40 공통부 공백,
+  E43 직후 RST 가능, 800000 공통부 SET 장소 표기, PIN `char[4]` 사본 경합, 902614 #44 타입(AN2↔SPEC N2), `PendingCleanupTask` volatile,
+  로그 파일 외부 읽기 시 쓰기 유실(D-2), SQLite 호출마다 열기, 기동 동기 작업, 설치 5분 초과 시 앱 재실행, Win7 TLS 미실측,
+  `supportedOS` 없음, 리더기 설정 저장 실패 무시, 설치 파일 서명 미검증.
+- 개선 제안: 쓰이지 않는 테마 리소스 4개, DWM 코드 3중 복제, 업데이트 엔진 생성 중복, 마스터키 파일 비밀번호 상수, 검사기 XOR 1바이트,
+  배포본에서 `Services/Diagnostics` 제외, `App.xaml.cs` 하네스 분기 분리.
+
 ## P51-5. 실기 측정 (메인 + 사용자)
 
 - 착수 전 사용자에게 실카드·리더기(COM3)·VAN 모드(OT) 준비를 요청한다.

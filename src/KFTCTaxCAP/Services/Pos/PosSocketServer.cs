@@ -67,9 +67,17 @@ internal sealed class PosSocketServer
     /// <c>stream.ReadTimeout</c>이 다시 걸리고, 그 안에 다음 요청이 오면 정상 처리 후 또 다시
     /// 걸린다 — 영향받지 않는다. **최초 요청을 기다리는 동안**(아직 응답을 한 번도 보내지 않은
     /// 상태)은 <c>ReadTimeout</c>을 건드리지 않아(기본값 <see cref="Timeout.Infinite"/>) 여전히
-    /// 무제한 대기한다.
+    /// 무제한 대기했다 — 2026-11-17부터는 <see cref="FirstRequestTimeoutMilliseconds"/>로 제한한다.
     /// </summary>
     private const int IdleAfterResponseTimeoutMilliseconds = 10000;
+
+    /// <summary>
+    /// 2026-11-17 P51-5 전 최종 점검 #7(사용자 확정 10초) — 첫 요청을 기다리는 동안(아직 응답을 한 번도 보내지 않은 상태)
+    /// 이 시간 동안 아무 바이트도 오지 않으면 서버가 먼저 닫는다. 위 주석의 "최초 요청은 무제한 대기"를 바꾼 것이다 — 접속만 하고
+    /// 보내지 않거나 일부만 보내고 멈춘 연결(키오스크 전원 차단으로 FIN이 오지 않는 경우 등)이 영원히 남아, 동시 연결 상한 16개를
+    /// 채우면 그 뒤 접속이 응답 없이 전부 거부됐다. <c>SO_RCVTIMEO</c>라 Read 한 번마다의 제한이다(바이트가 계속 조금씩 오면 유지).
+    /// </summary>
+    private const int FirstRequestTimeoutMilliseconds = 10000;
 
     private readonly TransactionQueue _queue;
     private readonly int _port;
@@ -244,7 +252,7 @@ internal sealed class PosSocketServer
     /// 응답을 기다렸다가 다음 요청을 보내는 동기 프로토콜이라 이 대기가 별도 지연을 만들지 않는다).
     /// 마지막으로 처리한 프레임의 응답까지 다 나간 뒤에야 <see cref="IdleAfterResponseTimeoutMilliseconds"/>를
     /// 걸고 다음 <c>Read</c>로 들어간다. 최초 요청을 기다리는 첫 <c>Read</c>는 아무 응답도 보낸 적이
-    /// 없으므로 <c>ReadTimeout</c>을 건드리지 않아 무제한 대기 그대로다.
+    /// 없으므로 <c>ReadTimeout</c>을 건드리지 않아 무제한 대기였다 — 2026-11-17부터 <see cref="FirstRequestTimeoutMilliseconds"/>(10초)를 연결 시작 때 건다.
     /// </summary>
     private void HandleConnection(TcpClient client, CancellationToken token)
     {
@@ -269,6 +277,8 @@ internal sealed class PosSocketServer
             using (NetworkStream stream = client.GetStream())
             {
                 stream.WriteTimeout = SendTimeoutMilliseconds; // H-1 — 응답 쓰기가 워커 스레드를 무한정 붙잡지 않도록.
+                stream.ReadTimeout = FirstRequestTimeoutMilliseconds; // P51-5 전 최종 점검 #7 — 첫 요청도 무제한 대기하지 않는다.
+                bool anyResponseSent = false;
                 var buffer = new byte[ReceiveBufferSize];
                 while (!token.IsCancellationRequested)
                 {
@@ -279,7 +289,10 @@ internal sealed class PosSocketServer
                     }
                     catch (IOException ex) when (IsReadTimeout(ex))
                     {
-                        FileLogger.Warn(LogCategory.Pos, $"[PosSocketServer] {remote} 응답 전송 후 {IdleAfterResponseTimeoutMilliseconds}ms 동안 다음 요청이 없어 서버가 먼저 닫음(POS 개발 실수 대비)");
+                        if (anyResponseSent)
+                            FileLogger.Warn(LogCategory.Pos, $"[PosSocketServer] {remote} 응답 전송 후 {IdleAfterResponseTimeoutMilliseconds}ms 동안 다음 요청이 없어 서버가 먼저 닫음(POS 개발 실수 대비)");
+                        else
+                            FileLogger.Warn(LogCategory.Pos, $"[PosSocketServer] {remote} 접속 후 {FirstRequestTimeoutMilliseconds}ms 동안 전문을 받지 못해(미전송 또는 일부만 수신) 서버가 먼저 닫음");
                         break;
                     }
                     catch (IOException ex)
@@ -341,6 +354,7 @@ internal sealed class PosSocketServer
                     if (responseSentThisRound)
                     {
                         stream.ReadTimeout = IdleAfterResponseTimeoutMilliseconds; // 다음 Read부터 유휴 타임아웃 적용.
+                        anyResponseSent = true;
                     }
                 }
             }

@@ -68,6 +68,19 @@ internal sealed class PaymentOrchestrator
     // 07/12 응답이 반복되면 무한 루프가 된다 — 최대 3라운드(최초 1 + 재요청 2)로 제한.
     private const int MaxCardReadRounds = 3;
 
+    /// <summary>
+    /// 2026-11-17 P51-5 전 최종 점검 #8 — 카드리딩 거래(800000·902614)의 최악 처리 시간 중 카드 대기 시간(가맹점 설정
+    /// <c>TIMEOUT</c>)을 뺀 나머지. 결제창(<c>PosClient.ComputeCardReadResponseTimeout</c>)이 이보다 짧게 기다리면 원캡은 승인을
+    /// 받았는데 결제창은 실패로 끝날 수 있다. 이 클래스의 상수에서 바로 계산해 어긋나지 않게 한다:
+    /// 데드라인 시작 전 무결성 검사 리더기 2대 × (0x61 + 0x62) + 데드라인 연장 최대 <see cref="MaxCardReadRounds"/>회
+    /// (FALLBACK·12 재요청 2회 + PIN 1회) + VAN 호출(FNAISCRDVAN 타임아웃) + 종료 정리 0x60.
+    /// </summary>
+    internal static TimeSpan WorstCaseOverheadBeyondCardDeadline =>
+        TimeSpan.FromTicks(IntegrityCommandTimeout.Ticks * 2 * 2)
+        + TimeSpan.FromTicks(UserInputStepExtension.Ticks * MaxCardReadRounds)
+        + TimeSpan.FromSeconds(KFTCTaxCAP.Interop.KftcGiroNative.DefaultTimeoutSeconds)
+        + InvalidationTimeout;
+
     private const string AidIndexDefault = "0";
     private const string PinBlockInputRequiredDefault = "0";
 
@@ -871,7 +884,10 @@ internal sealed class PaymentOrchestrator
             TimeSpan roundTimeout = Timeout.InfiniteTimeSpan;
             FileLogger.Info(LogCategory.Payment, $"[PaymentOrchestrator] 카드 리딩 라운드 {round}/{MaxCardReadRounds} 시작 — 참여 {roundParticipants.Count}대, 거래구분={transactionTypeCode}, 남은데드라인={deadline.Remaining.TotalSeconds:F1}s", code: null, txId);
 
-            Task<CardReadBroadcastResult> broadcastTask = CardReadBroadcaster.SendAsync(roundParticipants, infoRequest, roundTimeout, txId);
+            // 2026-11-17 독립 재검증 L-1 — 송신에 실패한 리더기는 대기 중인 명령이 없으므로 취소·타임아웃 정리 0x60 대상에서 뺀다
+            // (보내면 이미 리셋된 readerId 때문에 Reader_OpenPort만 다시 시도한다 — 아래 DllCallFailure 분기 주석과 같은 이유).
+            Task<CardReadBroadcastResult> broadcastTask = CardReadBroadcaster.SendAsync(roundParticipants, infoRequest, roundTimeout, txId,
+                onSendFailed: scope.RemovePendingParticipant);
             Task interruptTask = gate.Interrupted;
             Task firstCompleted = await Task.WhenAny(broadcastTask, interruptTask).ConfigureAwait(false);
 
@@ -1223,6 +1239,21 @@ internal sealed class PaymentOrchestrator
         {
             get => _pendingParticipants;
             set => _pendingParticipants = value;
+        }
+
+        /// <summary>2026-11-17 독립 재검증 L-1 — 송신에 실패한 리더기를 정리 대상에서 뺀다. 브로드캐스터의 이어 실행(스레드풀)에서
+        /// 불리고 라운드 시작(워커)과 겹칠 수 있어, 목록을 새로 만들어 비교·교환으로 바꾼다(읽는 쪽은 늘 완성된 목록만 본다).</summary>
+        internal void RemovePendingParticipant(IReaderEndpoint endpoint)
+        {
+            while (true)
+            {
+                IReadOnlyList<IReaderEndpoint> current = _pendingParticipants;
+                if (!System.Linq.Enumerable.Contains(current, endpoint))
+                    return;
+                IReadOnlyList<IReaderEndpoint> next = System.Linq.Enumerable.ToArray(System.Linq.Enumerable.Where(current, p => !ReferenceEquals(p, endpoint)));
+                if (ReferenceEquals(Interlocked.CompareExchange(ref _pendingParticipants, next, current), current))
+                    return;
+            }
         }
     }
 

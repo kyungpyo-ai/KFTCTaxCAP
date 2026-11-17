@@ -113,6 +113,10 @@ internal static class FnaisCrdVanInvoker
             return FnaisCrdVanInvokeResult.ArgumentRejected(rejectionReason);
         }
 
+        // 2026-11-17 P51-5 전 최종 점검(B-7) — 아래 catch 두 곳에서 지울 수 있게 try 밖에 둔다. DLL이 outData를 일부
+        // 쓴 뒤 예외가 나면 그 내용이 호출자에게 넘어가지 않은 채 힙에 남았다(성공 경로는 호출자가 finally에서 지운다).
+        byte[]? outData = null;
+        byte[]? outRetCode = null;
         try
         {
             byte[] modeBytes = BuildNulTerminatedAscii(mode);
@@ -121,8 +125,10 @@ internal static class FnaisCrdVanInvoker
 
             // 매 호출마다 새로 할당한다 — 재사용하면 이전 거래의 잔여 바이트가 다음 응답에 섞일 수
             // 있다. 카드 데이터가 흐르는 경로이므로 특히 중요하다.
-            byte[] outData = new byte[KftcGiroNative.OutDataBufferSize];
-            byte[] outRetCode = new byte[KftcGiroNative.RetCodeBufferSize];
+            outData = new byte[KftcGiroNative.OutDataBufferSize];
+            outRetCode = new byte[KftcGiroNative.RetCodeBufferSize];
+            byte[] dllOutData = outData;
+            byte[] dllOutRetCode = outRetCode;
 
             var stopwatch = Stopwatch.StartNew();
             int nRet;
@@ -131,7 +137,7 @@ internal static class FnaisCrdVanInvoker
                 // FNAISCRDVAN은 블로킹 호출이다(타임아웃 인자를 받는 것 자체가 근거) — 호출 스레드를
                 // 최대 타임아웃 시간만큼 붙잡지 않도록 Task.Run으로 감싼다.
                 nRet = await Task.Run(() => KftcGiroNative.FNAISCRDVAN(
-                    modeBytes, inData, outData, outRetCode, timeoutSeconds, hostCodeBytes)).ConfigureAwait(false);
+                    modeBytes, inData, dllOutData, dllOutRetCode, timeoutSeconds, hostCodeBytes)).ConfigureAwait(false);
             }
             finally
             {
@@ -145,15 +151,19 @@ internal static class FnaisCrdVanInvoker
 
             stopwatch.Stop();
 
-            return FnaisCrdVanInvokeResult.Success(nRet, outData, outRetCode, stopwatch.ElapsedMilliseconds);
+            return FnaisCrdVanInvokeResult.Success(nRet, dllOutData, dllOutRetCode, stopwatch.ElapsedMilliseconds);
         }
         catch (Exception ex) when (ex is DllNotFoundException or EntryPointNotFoundException or BadImageFormatException)
         {
+            SecureClear.Clear(outData);
+            SecureClear.Clear(outRetCode);
             return FnaisCrdVanInvokeResult.DllLoadFailure(ex);
         }
         catch (Exception ex)
         {
             // DLL 호출 실패로 앱이 죽으면 안 된다(PRD §9) — 어떤 예외도 밖으로 던지지 않는다.
+            SecureClear.Clear(outData);
+            SecureClear.Clear(outRetCode);
             return FnaisCrdVanInvokeResult.GenericFailure(ex);
         }
     }

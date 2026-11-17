@@ -43,10 +43,11 @@ internal static class MemoryResidueScannerSelfTest
             bool c4 = RunWorkingBufferExclusion();
             bool c5 = RunObserverUnit();
             bool c6 = RunHitRecordLimitPerCategory();
+            bool c7 = RunJudgeReadFailure();
 
-            bool all = c12 && c3 && c4 && c5 && c6;
+            bool all = c12 && c3 && c4 && c5 && c6 && c7;
             FileLogger.Info(LogCategory.App,
-                $"{Tag} 완료 — ①양성={Mark(c1)}, ②음성={Mark(c2)}, ③경계={Mark(c3)}, ④작업버퍼제외={Mark(c4)}, ⑤관측장치={Mark(c5)}, ⑥구분별기록한도={Mark(c6)}, 종합={Mark(all)}");
+                $"{Tag} 완료 — ①양성={Mark(c1)}, ②음성={Mark(c2)}, ③경계={Mark(c3)}, ④작업버퍼제외={Mark(c4)}, ⑤관측장치={Mark(c5)}, ⑥구분별기록한도={Mark(c6)}, ⑦읽기실패판정={Mark(c7)}, 종합={Mark(all)}");
         }
         catch (Exception ex)
         {
@@ -249,6 +250,39 @@ internal static class MemoryResidueScannerSelfTest
             set.Clear();
             SecureClear.Clear(mW);
         }
+    }
+
+    // ================================================================ ⑦ 판정 — 읽기 실패(2026-11-17 P51-5 전 최종 점검)
+
+    /// <summary>①② 검사 중 읽지 못한 덩어리가 있으면 카드데이터 일치가 0건이어도 "통과"가 아니라 "무효"인지, 일치가 있으면
+    /// 읽기 실패와 무관하게 "실패"인지 본다(<see cref="MemoryResidueRoundRunner.Judge"/>). 예전 판정은 읽기 실패를 보지 않았다.</summary>
+    private static bool RunJudgeReadFailure()
+    {
+        ResidueRoundReport Make(int immediateReadFailures, int delayedReadFailures, int writableHits)
+        {
+            var report = new ResidueRoundReport(1, "902614", "000", ResidueRoundPath.Normal, TimeSpan.FromSeconds(30))
+            {
+                PositiveControl = new PositiveControlOutcome(1, "⑦ 판정 시험") { Ran = true, Valid = true },
+            };
+            foreach (ResidueScanStage stage in new[] { report.Immediate, report.Delayed })
+            {
+                stage.Ran = true;
+                stage.Completed = true;
+            }
+
+            report.Immediate.ReadFailures = immediateReadFailures;
+            report.Delayed.ReadFailures = delayedReadFailures;
+            report.Immediate.CardData = new HitCounts(writableHits, 0, 0);
+            MemoryResidueRoundRunner.Judge(report);
+            return report;
+        }
+
+        ResidueRoundReport clean = Make(0, 0, 0);
+        ResidueRoundReport unread = Make(0, 3, 0);
+        ResidueRoundReport hitAndUnread = Make(2, 0, 1);
+        return Check($"⑦ 읽기 실패 0건·일치 0건 → 통과(실제 {clean.Verdict})", clean.Verdict == ResidueRoundVerdict.Pass)
+               & Check($"⑦ ② 읽기 실패 3건·일치 0건 → 무효(실제 {unread.Verdict}, 사유 \"{unread.VerdictReason}\")", unread.Verdict == ResidueRoundVerdict.Invalid)
+               & Check($"⑦ 읽기 실패 있어도 일치 1건 → 실패(실제 {hitAndUnread.Verdict})", hitAndUnread.Verdict == ResidueRoundVerdict.Fail);
     }
 
     // ================================================================ ⑥ 일치 위치 기록 한도 — 구분별(CP2 M-1)

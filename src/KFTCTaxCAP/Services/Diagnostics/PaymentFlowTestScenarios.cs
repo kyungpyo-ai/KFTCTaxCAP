@@ -64,6 +64,8 @@ internal static class PaymentFlowTestScenarios
             await Scenario24_StatusInquiryNoMatchYieldsE07().ConfigureAwait(false);
             Scenario25_NoE07LiteralOutsidePosResultCodeMapper();
             Scenario26_MaskedCardNumberExtractorBoundaries();
+            await Scenario27_DualReaderSendFailureDoesNotDefeatHealthyReader().ConfigureAwait(false);
+            Scenario28_SetupGateReservedBeforeProcessingCheck();
 
             FileLogger.Info($"[payment-flow-test] 완료 — 통과 {_passCount}건, 실패 {_failCount}건");
         }
@@ -237,6 +239,91 @@ internal static class PaymentFlowTestScenarios
     }
 
     // ===== 시나리오 =====
+
+    /// <summary>2026-11-17 P51-5 전 최종 점검 #3 — 설정 화면을 열 때 게이트를 "결제 중인가" 확인보다 <b>먼저</b> 잡는지.
+    /// 예전 순서(확인 → 창 Loaded에서 등록)는 그 사이에 시작된 거래가 게이트를 통과했다. 경합 자체는 결정적으로 재현할 수
+    /// 없어, 새 불변식(확인하는 순간 이미 게이트가 닫혀 있음)과 결제 중이면 예약을 남기지 않는 것을 확인한다.</summary>
+    private static void Scenario28_SetupGateReservedBeforeProcessingCheck()
+    {
+        var gate = new KFTCTaxCAP.Views.SetupScreenGate();
+
+        bool gateClosedWhenChecked = false;
+        bool reserved = gate.TryReserve(() => { gateClosedWhenChecked = gate.IsSetupScreenOpen; return false; });
+        Check("설정 게이트 예약: 결제 중인지 확인하는 순간 게이트가 이미 닫혀 있음(워커가 그 뒤 거래를 시작하면 E03으로 거부)", gateClosedWhenChecked);
+        Check("설정 게이트 예약: 결제 중이 아니면 예약 성공·게이트 닫힘", reserved && gate.IsSetupScreenOpen);
+        gate.Unregister();
+        Check("설정 게이트 예약: 창이 닫힌 뒤 해제하면 게이트 열림", !gate.IsSetupScreenOpen);
+
+        bool rejected = !gate.TryReserve(() => true);
+        Check("설정 게이트 예약: 결제 중이면 예약 실패·게이트를 남기지 않음", rejected && !gate.IsSetupScreenOpen);
+    }
+
+    /// <summary>2026-11-17 P51-5 전 최종 점검 #1 — 리더기 2대 중 1대가 송신 단계에서 실패(<c>DllCallFailure</c>,
+    /// 케이블 빠짐 등)하면 응답을 기다리지 않고 곧바로 끝나 <c>Task.WhenAny</c>의 "먼저 응답한 쪽"으로 채택되던 결함.
+    /// 정상 리더기가 0x60으로 무효화되고 거래가 R24~R28로 실패했다(PRD §2.2.3 "가능한 쪽으로 진행"·참조 구현
+    /// BroadcastFailover "송신 성공한 리더기만 참여"와 불일치). (a) 한쪽 송신 실패 → 다른 쪽 응답으로 승인,
+    /// (b) 양쪽 송신 실패 → 실패 응답(무한 대기 없음).</summary>
+    private static async Task Scenario27_DualReaderSendFailureDoesNotDefeatHealthyReader()
+    {
+        // (a) 리더기1 즉시 송신 실패, 리더기2 300ms 뒤 정상 응답.
+        {
+            var orchestrator = BuildOrchestrator(out var r1, out var r2, out var presenter, out var gate, out var vanRelay, out var lastTransactionResponseStore,
+                port1: "COM 05", port2: "COM 03");
+            r1.EnqueueCardReadOutcome(CardReadCommandOutcome.DllCallFailure(-1101, "READER_ERR_PORT_NOT_OPEN", "하네스: 송신 실패"));
+            r2.EnqueueCardReadOutcome(SuccessOutcome(cardNumber: "9412345678901234"), TimeSpan.FromMilliseconds(300));
+
+            var request = BuildRequest("800000", new Dictionary<int, string> { [15] = "1000" });
+            PosResponseTelegram response = (PosResponseTelegram)await orchestrator.ProcessAsync(request).ConfigureAwait(false);
+
+            Check("이중화(한쪽 송신 실패): 정상 리더기 응답으로 성공(#7=000)", response.Telegram.Read(7) == "000");
+            Check("이중화(한쪽 송신 실패): VAN 요청 #14가 정상 리더기 카드번호로 채워짐", vanRelay.LastRequest?.Read(14) == "9412345678901234");
+            Check("이중화(한쪽 송신 실패): 두 리더기 모두 0x2B 1회씩 송신", r1.CardReadCallCount == 1 && r2.CardReadCallCount == 1);
+        }
+
+        // (b) 두 리더기 모두 즉시 송신 실패 — 마지막 실패 결과로 R코드 응답, VAN 미도달.
+        {
+            var orchestrator = BuildOrchestrator(out var r1, out var r2, out var presenter, out var gate, out var vanRelay, out var lastTransactionResponseStore,
+                port1: "COM 05", port2: "COM 03");
+            r1.EnqueueCardReadOutcome(CardReadCommandOutcome.DllCallFailure(-1101, "READER_ERR_PORT_NOT_OPEN", "하네스: 송신 실패"));
+            r2.EnqueueCardReadOutcome(CardReadCommandOutcome.DllCallFailure(-1101, "READER_ERR_PORT_NOT_OPEN", "하네스: 송신 실패"), TimeSpan.FromMilliseconds(50));
+
+            var request = BuildRequest("800000", new Dictionary<int, string> { [15] = "1000" });
+            Task<IPosOutboundResponse> processing = orchestrator.ProcessAsync(request);
+            bool finished = await Task.WhenAny(processing, Task.Delay(TimeSpan.FromSeconds(10))).ConfigureAwait(false) == processing;
+            Check("이중화(양쪽 송신 실패): 10초 안에 응답(무한 대기 없음)", finished);
+            if (finished)
+            {
+                PosResponseTelegram response = (PosResponseTelegram)await processing.ConfigureAwait(false);
+                Check("이중화(양쪽 송신 실패): R24(포트 미오픈) 응답", response.Telegram.Read(7) == "R24");
+                Check("이중화(양쪽 송신 실패): VAN 미도달", vanRelay.LastRequest == null);
+            }
+        }
+
+        // (c) 독립 재검증 L-1 — 리더기1 송신 실패, 리더기2 응답 대기 중 사용자 취소 → 취소 정리 0x60은 리더기2에만.
+        //     송신 실패한 리더기에는 대기 중인 명령이 없어 0x60을 보내면 불필요한 포트 재열기만 생긴다.
+        {
+            var orchestrator = BuildOrchestrator(out var r1, out var r2, out var presenter, out var gate, out var vanRelay, out var lastTransactionResponseStore,
+                port1: "COM 05", port2: "COM 03");
+            r1.EnqueueCardReadOutcome(CardReadCommandOutcome.DllCallFailure(-1101, "READER_ERR_PORT_NOT_OPEN", "하네스: 송신 실패"));
+            r2.EnqueueCardReadOutcome(SuccessOutcome(), TimeSpan.FromSeconds(2));
+
+            var request = BuildRequest("800000", new Dictionary<int, string> { [15] = "1000" });
+            Task<IPosOutboundResponse> processTask = orchestrator.ProcessAsync(request);
+            for (int i = 0; i < 40 && (r1.CardReadCallCount == 0 || r2.CardReadCallCount == 0); i++)
+                await Task.Delay(25).ConfigureAwait(false);
+            await Task.Delay(200).ConfigureAwait(false); // 리더기1 송신 실패가 처리될 시간
+            presenter.FireCanceled();
+
+            PosResponseTelegram response = (PosResponseTelegram)await processTask.ConfigureAwait(false);
+            Check("이중화(한쪽 송신 실패 후 취소): E01", response.Telegram.Read(7) == "E01");
+            for (int i = 0; i < 20 && r2.InvalidationCount < 1; i++)
+                await Task.Delay(50).ConfigureAwait(false);
+            await Task.Delay(200).ConfigureAwait(false);
+            Check($"이중화(한쪽 송신 실패 후 취소): 정상 리더기에만 정리 0x60(리더기1 {r1.InvalidationCount}회, 리더기2 {r2.InvalidationCount}회)",
+                r1.InvalidationCount == 0 && r2.InvalidationCount >= 1);
+        }
+    }
+
 
     /// <summary>501008 — 카드리딩 없이 즉시 relay. 리더기가 하나도 설정 안 된 상태에서도 성공해야
     /// 한다(P17-5 완료 조건).</summary>

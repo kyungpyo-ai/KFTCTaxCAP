@@ -138,6 +138,10 @@ internal sealed class ResidueScanStage
 
     internal long BytesRead { get; set; }
 
+    /// <summary>2026-11-17 P51-5 전 최종 점검 — 이 검사에서 읽지 못한 덩어리 수(<see cref="MemoryScanResult.ReadFailures"/>).
+    /// 0이 아니면 그 부분은 검사하지 못한 것이라 판정을 "통과"로 내지 않는다(<see cref="MemoryResidueRoundRunner.Judge"/>).</summary>
+    internal int ReadFailures { get; set; }
+
     internal string ToSummary()
     {
         if (!Ran)
@@ -529,6 +533,7 @@ internal sealed class MemoryResidueRoundRunner : IDisposable
         stage.Completed = result.Completed;
         stage.Elapsed = result.Elapsed;
         stage.BytesRead = result.BytesRead;
+        stage.ReadFailures = result.ReadFailures;
         if (!result.Completed)
         {
             stage.InvalidReason = result.FailureReason ?? "검사 실패";
@@ -577,8 +582,10 @@ internal sealed class MemoryResidueRoundRunner : IDisposable
                 $"{_tag} 회차 #{number} {stage.Name}   (정상 보관 값 일치 위치 기록 한도 초과 {result.NormallyRetainedHitsNotRecorded}건 — 건수는 집계됨)");
     }
 
-    /// <summary>PRD §4.8.4 판정. ③(강제 GC 뒤)은 쓰지 않는다.</summary>
-    private static void Judge(ResidueRoundReport report)
+    /// <summary>PRD §4.8.4 판정. ③(강제 GC 뒤)은 쓰지 않는다.
+    /// 2026-11-17 P51-5 전 최종 점검 — ①② 중 읽지 못한 덩어리가 있으면 카드데이터 일치가 없어도 "통과"가 아니라 "무효"다
+    /// (읽지 못한 부분에 잔존이 있었을 수 있다). 일치가 있으면 읽기 실패와 무관하게 "실패"다.</summary>
+    internal static void Judge(ResidueRoundReport report)
     {
         PositiveControlOutcome? pc = report.PositiveControl;
         if (pc == null)
@@ -610,6 +617,14 @@ internal sealed class MemoryResidueRoundRunner : IDisposable
         {
             report.Verdict = ResidueRoundVerdict.Fail;
             report.VerdictReason = "①② 카드데이터 실패 일치 " + failing.ToString(CultureInfo.InvariantCulture) + "건";
+            return;
+        }
+
+        int readFailures = report.Immediate.ReadFailures + report.Delayed.ReadFailures;
+        if (readFailures > 0)
+        {
+            report.Verdict = ResidueRoundVerdict.Invalid;
+            report.VerdictReason = "①② 읽기 실패 " + readFailures.ToString(CultureInfo.InvariantCulture) + "건 — 검사 불완전";
             return;
         }
 

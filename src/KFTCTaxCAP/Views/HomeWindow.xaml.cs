@@ -158,13 +158,24 @@ public partial class HomeWindow : Window
     /// </summary>
     private void OpenReaderSetup()
     {
-        if (App.PaymentQueue?.IsProcessing == true)
+        // 2026-11-17 P51-5 전 최종 점검 #3 — 위 주석의 "경합은 반대 방향 게이트가 받아 낸다"는 창 Loaded 등록 전까지의
+        // 틈(창 생성·레이아웃)을 덮지 못했다. 게이트를 먼저 잡고 결제 중인지 확인한다(SetupScreenGate.TryReserve).
+        if (!App.SetupScreenGate.TryReserve(IsPaymentProcessing))
         {
             return;
         }
 
-        ShowSetupDialog(new ReaderSetupWindow { Owner = this });
+        try
+        {
+            ShowSetupDialog(new ReaderSetupWindow { Owner = this });
+        }
+        finally
+        {
+            App.SetupScreenGate.Unregister();
+        }
     }
+
+    private static bool IsPaymentProcessing() => App.PaymentQueue?.IsProcessing == true;
 
     /// <summary>
     /// Phase 23(docs/operations/development_plan.md P23-4) — 리더기 설정 화면과 동일한 이유로
@@ -176,12 +187,20 @@ public partial class HomeWindow : Window
     /// </summary>
     private void OpenShopSetup()
     {
-        if (App.PaymentQueue?.IsProcessing == true)
+        // P51-5 전 최종 점검 #3 — OpenReaderSetup과 같은 이유로 게이트를 먼저 잡는다.
+        if (!App.SetupScreenGate.TryReserve(IsPaymentProcessing))
         {
             return;
         }
 
-        ShowSetupDialog(new ShopSetupWindow { Owner = this });
+        try
+        {
+            ShowSetupDialog(new ShopSetupWindow { Owner = this });
+        }
+        finally
+        {
+            App.SetupScreenGate.Unregister();
+        }
     }
 
     /// <summary>
@@ -203,26 +222,34 @@ public partial class HomeWindow : Window
             return;
         }
 
-        if (App.PaymentQueue?.IsProcessing == true)
+        // P51-5 전 최종 점검 #3 — OpenReaderSetup과 같은 이유로 게이트를 먼저 잡는다(창 자신의 Loaded 등록·핸드오프 뒤 미해제 규칙은 그대로).
+        if (!App.SetupScreenGate.TryReserve(IsPaymentProcessing))
         {
             AlertDialog.Show(this, UpdateMessages.PaymentInProgressMessage, "KFTCTaxCAP", AlertKind.Warning);
             return;
         }
 
-        UpdateWindowViewModel viewModel;
         try
         {
-            viewModel = UpdateWindowViewModel.CreateDefault(() => App.PaymentQueue?.IsProcessing == true);
-        }
-        catch (InvalidOperationException ex)
-        {
-            // CP1 L-1 — 앱 버전을 RTMS 4자리로 바꿀 수 없으면(PRD §2 제약 밖의 빌드) 앱을 죽이지 않고 준비 실패 공통 문구로 알린다(D10).
-            FileLogger.Error(LogCategory.Update, $"[업데이트 창] 열기 실패 — {ex.Message}");
-            AlertDialog.Show(this, UpdateMessages.PrepareFailedMessage, "KFTCTaxCAP", AlertKind.Error);
-            return;
-        }
+            UpdateWindowViewModel viewModel;
+            try
+            {
+                viewModel = UpdateWindowViewModel.CreateDefault(() => App.PaymentQueue?.IsProcessing == true);
+            }
+            catch (InvalidOperationException ex)
+            {
+                // CP1 L-1 — 앱 버전을 RTMS 4자리로 바꿀 수 없으면(PRD §2 제약 밖의 빌드) 앱을 죽이지 않고 준비 실패 공통 문구로 알린다(D10).
+                FileLogger.Error(LogCategory.Update, $"[업데이트 창] 열기 실패 — {ex.Message}");
+                AlertDialog.Show(this, UpdateMessages.PrepareFailedMessage, "KFTCTaxCAP", AlertKind.Error);
+                return;
+            }
 
-        ShowSetupDialog(new UpdateWindow(viewModel) { Owner = this });
+            ShowSetupDialog(new UpdateWindow(viewModel) { Owner = this });
+        }
+        finally
+        {
+            App.SetupScreenGate.Unregister();
+        }
     }
 
     /// <summary>설정창을 모달로 열고, 열려 있는 동안 <see cref="_openSetupDialog"/>에 기록한다. 이미 하나가 열려
@@ -393,6 +420,16 @@ public partial class HomeWindow : Window
         if (_openSetupDialog is UpdateWindow { ViewModel.IsUpdating: true })
             return;
 
+        // 2026-11-17 P51-5 전 최종 점검 #6(사용자 확정) — 결제 진행 중에는 종료하지 않는다(조용히 무시). 종료하면 UI 스레드의
+        // 큐 정지 대기(최대 5초)와 알림창 Dispatcher.Invoke가 서로 막히고, POS는 응답을 못 받으며 VAN 승인 결과도 저장되지 않는다.
+        // 트레이 메뉴는 항목 자체를 잠그고(TrayMenuViewModel.IsExitEnabled), 홈 버튼·X·Alt+F4는 여기서 막는다. 안내 알림은 결제
+        // 알림창(Topmost) 뒤에 가려지므로 띄우지 않는다. Windows 종료·로그오프(App.OnExit)는 막을 수 없어 기존 경로 그대로다.
+        if (IsPaymentProcessing())
+        {
+            FileLogger.Info(LogCategory.App, "[종료] 결제 진행 중이라 프로그램 종료 요청을 무시함");
+            return;
+        }
+
         var setupDialog = _openSetupDialog;
         Window owner = this;
         if (setupDialog != null)
@@ -415,6 +452,13 @@ public partial class HomeWindow : Window
 
         if (result != AlertResult.Yes)
             return;
+
+        // 종료 질문이 떠 있는 동안 결제가 시작됐으면 그때도 종료하지 않는다(위와 같은 이유).
+        if (IsPaymentProcessing())
+        {
+            FileLogger.Info(LogCategory.App, "[종료] 종료 확인 중 결제가 시작돼 프로그램 종료를 취소함");
+            return;
+        }
 
         switch (setupDialog)
         {

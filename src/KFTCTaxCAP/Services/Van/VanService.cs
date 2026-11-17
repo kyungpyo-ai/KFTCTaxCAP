@@ -51,13 +51,21 @@ internal sealed class VanService : IVanRelayService
     /// 설정을 바꿔도 앱을 재시작하기 전까지 반영되지 않는 캐시 버그가 된다.</summary>
     private readonly Func<ShopSettings> _loadSettings;
 
+    /// <summary>FNAISCRDVAN 호출부(mode, hostCode, #0+본문, 타임아웃 초). 운영은 항상 <see cref="FnaisCrdVanInvoker.InvokeAsync"/>다.
+    /// 2026-11-17 P51-5 전 최종 점검 — 응답 해석 분기(0x00 포함 등)의 메모리 클리어를 DLL 없이 검증하려고 둔 주입 지점이다
+    /// (<c>MemoryClearTestScenarios</c>만 다른 값을 넘긴다).</summary>
+    internal delegate Task<FnaisCrdVanInvokeResult> InvokeVan(string mode, string hostCode, byte[] framedRequest, int timeoutSeconds);
+
+    private readonly InvokeVan _invoke;
+
     public VanService() : this(new ShopSettingsService().Load)
     {
     }
 
-    internal VanService(Func<ShopSettings> loadSettings)
+    internal VanService(Func<ShopSettings> loadSettings, InvokeVan? invoke = null)
     {
         _loadSettings = loadSettings;
+        _invoke = invoke ?? FnaisCrdVanInvoker.InvokeAsync;
     }
 
     public async Task<VanRelayOutcome> RelayAsync(PosRequestTelegram populatedRequest)
@@ -106,7 +114,7 @@ internal sealed class VanService : IVanRelayService
                 // P24-3(docs/operations/development_plan.md) — P/Invoke 호출·NUL 종단·버퍼 할당·예외
                 // 차단은 FnaisCrdVanInvoker로 옮겨졌다. 이 메서드는 그 결과를 해석만 한다(응답 절단,
                 // H-1/L-1 방어, 마스킹 로깅은 여기 그대로 남는다 — invoker마다 규칙이 다르기 때문).
-                FnaisCrdVanInvokeResult invokeResult = await FnaisCrdVanInvoker.InvokeAsync(
+                FnaisCrdVanInvokeResult invokeResult = await _invoke(
                     vanMode, hostCode, framedRequest, KftcGiroNative.DefaultTimeoutSeconds).ConfigureAwait(false);
 
                 if (invokeResult.IsArgumentRejected)
@@ -210,11 +218,11 @@ internal sealed class VanService : IVanRelayService
                                 $"[VanService] 거래구분={transactionTypeCode} nRet=0인데 응답 본문에 0x00 바이트 포함 — " +
                                 "통신 실패로 처리",
                                 code: null, txId);
-                            // 여기서도 responseBody는 즉시 클리어하지 않는다 — 실패 응답 자체는 이
-                            // 배열을 담지 않으므로(CommunicationFailure는 responseBody를 넘기지 않는다)
-                            // 값이 어디로도 새지 않는다. GC가 회수할 뿐이라 P25-5의 "즉시 클리어" 대상이
-                            // 아니다(이 배열을 여기서 지운다고 심사 대응이 더 좋아지지 않는다 — 참조가
-                            // 그대로 사라지므로).
+                            // 2026-11-17 P51-5 전 최종 점검 #2 — 이 사본도 반드시 지운다. 예전 주석은 "참조가
+                            // 사라지고 GC가 회수하니 클리어 대상이 아니다"라고 했지만, GC는 회수한 메모리를 0으로
+                            // 덮지 않는다 — VAN 응답은 요청의 902614 #45/#46/#51/#53을 되돌려 보낼 수 있어
+                            // (operations PRD §4.2 #7) 그 값이 관리 힙에 그대로 남았다(--memory-clear-test 시나리오 6으로 재현).
+                            SecureClear.Clear(responseBody);
                             LogUnexpectedResponse(transactionTypeCode, outData, bodyLength, txId, "본문에 0x00 포함");
                             return VanRelayOutcome.CommunicationFailure(
                                 VanFailureKind.CommunicationFailure, "nRet=0이지만 응답 본문이 불완전함(0x00 포함, 방어적 처리)");

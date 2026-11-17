@@ -6,7 +6,7 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 기존 MFC(Win32)로 개발된 `KFTCOneCAP` 가맹점 결제 단말 관리 프로그램의 **홈 화면**과 **리더기 설정 화면**을 C# WPF로 동일한 UI/UX와 비즈니스 로직으로 재구현하는 프로젝트. 1차 범위는 이 두 화면이며, 나머지 화면(가맹점 설정, 결제, 전표 설정 등)은 범위 밖이다.
 
-**프로그램/프로젝트명은 `KFTCTaxCAP`**(2026-10-02 변경 — 이전 `KFTCOneCAP.Wpf`/저장소 `KFTCTAXGIROCAP`). 네임스페이스·어셈블리·레지스트리(`HKCU\Software\KFTC_VAN\KFTCTaxCAP\`)·DB 폴더(`%LOCALAPPDATA%\KFTCTaxCAP\`)가 모두 이 이름이다. 문서에 남은 `KFTCOneCAP`은 원본 MFC 앱이나 SPEC 원문 인용, 과거 기록을 가리킨다. 보안인증 식별번호(POS 식별번호 겸 902614 #43 프로그램 식별자)는 `##KFTCTAXCAP1001`.
+**프로그램/프로젝트명은 `KFTCTaxCAP`**(2026-10-02 변경 — 이전 `KFTCOneCAP.Wpf`/저장소 `KFTCTAXGIROCAP`). 네임스페이스·어셈블리·레지스트리(`HKCU\Software\KFTC_VAN\KFTCTaxCAP\`)가 모두 이 이름이다. DB 폴더는 계정과 무관한 고정 경로 `C:\KFTC_PosAgent\KFTCTaxData\`다(2026-11-10 변경 — 이전 `%LOCALAPPDATA%\KFTCTaxCAP\`, 기존 DB는 첫 기동 때 한 번 복사). 문서에 남은 `KFTCOneCAP`은 원본 MFC 앱이나 SPEC 원문 인용, 과거 기록을 가리킨다. 보안인증 식별번호(POS 식별번호 겸 902614 #43 프로그램 식별자)는 `##KFTCTAXCAP1001`.
 
 **현재 상태: 1차 범위(홈 화면 + 리더기 설정 화면 UX/UI 재구현, Phase 0~6) 완료.** 1차 범위 문서는 `docs/home_reader_setup/`(PRD_WPF.md, ROADMAP.md, screenshots/)에 모아 관리한다.
 

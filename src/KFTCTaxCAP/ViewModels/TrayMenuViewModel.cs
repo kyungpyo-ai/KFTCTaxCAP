@@ -83,6 +83,10 @@ public sealed partial class TrayMenuViewModel
     [RelayCommand(CanExecute = nameof(IsPaymentScreenEnabled))]
     private void PaymentScreen() => ActionRequested?.Invoke(this, TrayMenuAction.PaymentScreen);
 
-    [RelayCommand]
+    /// <summary>2026-11-17 P51-5 전 최종 점검 #6(사용자 확정: 트레이 항목 잠금) — 결제 진행 중에는 종료를 잠근다. 종료하면 POS가
+    /// 응답을 받지 못하고 VAN 승인 결과도 저장되지 않는다. 안내 알림은 결제 알림창(Topmost) 뒤에 가려지므로 띄우지 않는다.</summary>
+    public bool IsExitEnabled => State != TrayMenuState.PaymentInProgress;
+
+    [RelayCommand(CanExecute = nameof(IsExitEnabled))]
     private void Exit() => ActionRequested?.Invoke(this, TrayMenuAction.Exit);
 }

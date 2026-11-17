@@ -1,3 +1,4 @@
+using System;
 using System.Threading;
 using KFTCTaxCAP.Services.Payment;
 
@@ -32,9 +33,32 @@ internal sealed class SetupScreenGate : ISetupScreenGate
 {
     private int _openCount;
 
-    public bool IsSetupScreenOpen => Volatile.Read(ref _openCount) > 0;
+    /// <summary>2026-11-17 P51-5 전 최종 점검 #3 — 읽기를 <c>Interlocked</c>(완전 펜스)로 한다. 결제 워커는
+    /// <c>TransactionQueue._isProcessing = true</c>(쓰기) 뒤에 이 값을 읽고, 홈 화면은 <see cref="TryReserve"/>에서
+    /// 등록(쓰기) 뒤에 <c>IsProcessing</c>을 읽는다. 두 쪽 모두 "쓰기 → 펜스 → 읽기"라 적어도 한쪽은 반드시 상대의
+    /// 쓰기를 본다(volatile 읽기만으로는 앞선 쓰기와 순서가 바뀔 수 있다).</summary>
+    public bool IsSetupScreenOpen => Interlocked.CompareExchange(ref _openCount, 0, 0) > 0;
 
     internal void Register() => Interlocked.Increment(ref _openCount);
 
     internal void Unregister() => Interlocked.Decrement(ref _openCount);
+
+    /// <summary>
+    /// 2026-11-17 P51-5 전 최종 점검 #3 — 설정 화면을 열기 <b>전에</b> 게이트를 먼저 잡는다. 예전에는 "결제 중인가"를
+    /// 확인한 뒤 창의 <c>Loaded</c>에서야 등록해, 그 사이(창 생성·레이아웃 수백 ms)에 큐에서 나온 거래가 게이트를 통과해
+    /// 설정 창과 결제가 같은 리더기를 동시에 썼다. 이제 등록 → <paramref name="isPaymentProcessing"/> 확인 순서이고,
+    /// 결제 중이면 바로 해제하고 false를 돌려준다. true면 호출자가 창이 닫힌 뒤 <see cref="Unregister"/>를 한 번 부른다
+    /// (창 자신의 Loaded/Closed 등록은 그대로 둔다 — 카운터라 겹쳐도 짝이 맞는다).
+    /// </summary>
+    internal bool TryReserve(Func<bool> isPaymentProcessing)
+    {
+        Register();
+        if (isPaymentProcessing())
+        {
+            Unregister();
+            return false;
+        }
+
+        return true;
+    }
 }

@@ -43,6 +43,7 @@ internal static class MemoryClearTestScenarios
             Scenario3_PosTelegramClearBodyWorks();
             Scenario4_KeydownBufferClearWorks();
             Scenario5_NegativeControlUnclearedBufferStillHasData();
+            Scenario6_VanNulResponseCopyIsCleared();
 
             FileLogger.Info($"[memory-clear-test] 완료 — 통과 {_passCount}건, 실패 {_failCount}건");
         }
@@ -222,5 +223,85 @@ internal static class MemoryClearTestScenarios
 
         bool stillHasOriginalData = new string(uncleared) == "9412345678901234";
         Check("음성 대조군 — SecureClear를 거치지 않은 버퍼는 값이 그대로 남음(위 시나리오들의 검사 능력을 증명)", stillHasOriginalData);
+    }
+
+    /// <summary>2026-11-17 P51-5 전 최종 점검 #2 — FNAISCRDVAN이 nRet=0을 주면서 응답 본문에 0x00을 섞어 보내면
+    /// <see cref="VanService"/>는 본문을 따로 복사(<c>responseBody</c>)한 뒤 통신 실패로 돌아가는데, 그 사본을 지우지
+    /// 않았다(VAN 응답은 요청의 902614 #45/#46/#51/#53을 되돌려 보낼 수 있다 — PRD §4.2 #7). DLL 없이 그 분기를 타도록
+    /// 호출부를 주입하고, 902614 #46 자리에 넣은 표식이 거래 뒤 프로세스 메모리에 남는지 메모리 스캐너로 본다.
+    /// 표식은 가린 상태로만 만들고(평문 사본 없음) 응답 버퍼에 쓸 때만 푼다. 호출 동안 GC를 막아(<c>TryStartNoGCRegion</c>)
+    /// 배열 이동으로 생기는 옛 위치 사본 때문에 판정이 흔들리지 않게 한다.</summary>
+    private static void Scenario6_VanNulResponseCopyIsCleared()
+    {
+        const int MarkerLength = 24;
+        const int LengthPrefix = 4;
+        const string Alnum = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";
+        var random = new Random();
+        byte[] masked = new byte[MarkerLength];
+        for (int i = 0; i < MarkerLength; i++)
+            masked[i] = Services.Diagnostics.MemoryResidueMask.Mask((byte)Alnum[random.Next(Alnum.Length)]);
+
+        if (!PosSchemaRegistry.TryResolve("902614", out PosTelegramSchema? schema) || schema is null)
+        {
+            Check("VAN 0x00 응답 사본 클리어 — 902614 스키마 조회", false);
+            return;
+        }
+
+        PosTelegram telegram = PosTelegram.CreateEmpty(schema);
+        telegram.Write(1, "IGN");
+        telegram.Write(2, "095");
+        telegram.Write(3, "0200");
+        telegram.Write(4, "902614");
+        telegram.Write(6, "G");
+        telegram.Write(9, "0EC099999999");
+        PosRequestParseOutcome parsed = PosRequestTelegram.Parse(telegram.ToBody());
+        if (!parsed.IsSuccess || parsed.Telegram is null)
+        {
+            Check("VAN 0x00 응답 사본 클리어 — 요청 전문 조립", false);
+            return;
+        }
+
+        int bodyLength = schema.TotalLength;
+        int field46Position = schema.Fields.First(f => f.Number == 46).Position;
+        Services.Van.VanService.InvokeVan fakeInvoke = (mode, hostCode, framedRequest, timeoutSeconds) =>
+        {
+            byte[] outData = new byte[KFTCTaxCAP.Interop.KftcGiroNative.OutDataBufferSize];
+            byte[] lengthText = PosMessageEncoding.Value.GetBytes(bodyLength.ToString("D4"));
+            Buffer.BlockCopy(lengthText, 0, outData, 0, LengthPrefix);
+            for (int i = 0; i < bodyLength; i++)
+                outData[LengthPrefix + i] = (byte)' ';
+            for (int i = 0; i < MarkerLength; i++)
+                outData[LengthPrefix + field46Position + i] = (byte)(masked[i] ^ Services.Diagnostics.MemoryResidueMask.Key);
+            outData[LengthPrefix + bodyLength - 1] = 0; // 본문 안 0x00 — VanService H-1 방어 분기
+            byte[] retCode = new byte[KFTCTaxCAP.Interop.KftcGiroNative.RetCodeBufferSize];
+            return System.Threading.Tasks.Task.FromResult(Services.Van.FnaisCrdVanInvokeResult.Success(0, outData, retCode, 1));
+        };
+
+        var van = new Services.Van.VanService(() => new Services.Settings.ShopSettings(), fakeInvoke);
+        GC.Collect();
+        GC.WaitForPendingFinalizers();
+        bool noGc = GC.TryStartNoGCRegion(8 * 1024 * 1024);
+        Services.Van.VanRelayOutcome outcome;
+        try
+        {
+            outcome = van.RelayAsync(parsed.Telegram).GetAwaiter().GetResult();
+        }
+        finally
+        {
+            if (noGc && System.Runtime.GCSettings.LatencyMode == System.Runtime.GCLatencyMode.NoGCRegion)
+                GC.EndNoGCRegion();
+        }
+
+        Check("VAN 0x00 응답 사본 클리어 — 0x00 포함 응답은 통신 실패로 처리", outcome.ResponseBody is null && outcome.FailureKind == Services.Payment.VanFailureKind.CommunicationFailure);
+
+        var set = MaskedPatternSet.Create(new[]
+        {
+            MaskedPatternSource.FromMasked("VAN 응답 902614 #46 표식", ResidueCategory.CardData, PatternEncodings.Ascii, masked),
+        });
+        MemoryScanResult scan = MemoryResidueScanner.Scan(set);
+        int hits = scan.CardData.Writable;
+        Check($"VAN 0x00 응답 사본 클리어 — 거래 뒤 표식 잔존 {hits}건(기대 0, 검사 완료={scan.Completed}, GC 억제={noGc})",
+            scan.Completed && hits == 0);
+        SecureClear.Clear(masked);
     }
 }

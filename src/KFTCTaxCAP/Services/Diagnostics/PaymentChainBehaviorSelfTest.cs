@@ -140,6 +140,10 @@ internal static class PaymentChainBehaviorSelfTest
         }
     }
 
+    /// <summary>요청 칸 값을 이어 붙이되 전송마다 바뀌는 공통부 #8·#9는 뺀다(위 ⑦ 검사 주석).</summary>
+    private static string RequestRowsExceptPerSendFields(PaymentTelegramTabViewModel tab) =>
+        string.Join("|", tab.RequestRows.Where(r => r.Number != 8 && r.Number != 9).Select(r => r.Value));
+
     private static PosFieldRowViewModel Row(PaymentTelegramTabViewModel tab, int field) =>
         tab.RequestRows.First(r => r.Number == field);
 
@@ -444,13 +448,15 @@ internal static class PaymentChainBehaviorSelfTest
         ok &= Check("⑦ 승인(#7=000) 902614 → 영수증 자동 출력 1회(HasResponse 전이 경로 유지)", printed, $"출력 호출={h.Printer.CallCount}");
 
         // 902614 #7≠000 → 응답은 왔으므로 HasResponse=true지만 승인이 아니라 추가 출력은 없다. 연쇄 출처 항목이 없어 다른 칸은 그대로.
-        string before = string.Join("|", t902.RequestRows.Select(r => r.Value));
+        // 2026-11-17 P51-5 전 최종 점검 — 공통부 #8(전송 일시)·#9(전문관리번호)는 2026-11-02(f4360fc)부터 전송마다 바뀌므로
+        // (PaymentTelegramTabViewModel.RefreshPerSendCommonFields) "요청 칸 불변" 비교에서 뺀다. 그 전에는 이 검사가 그 변경을 몰라 늘 실패했다.
+        string before = RequestRowsExceptPerSendFields(t902);
         h.Transport.Modes[Approval] = Mode.BadCode;
         h.Send(Approval);
         WaitUntil(() => false, 300);
         ok &= Check("⑦ 902614 #7=111 → Failed·HasResponse=true·추가 출력 없음·요청 칸 불변",
             h.Events.Last() == "902614:Failed" && t902.HasResponse && h.Printer.CallCount == 1
-            && string.Join("|", t902.RequestRows.Select(r => r.Value)) == before);
+            && RequestRowsExceptPerSendFields(t902) == before);
 
         // 902614 전송 예외 → HasResponse=false, 출력 없음.
         h.Transport.Modes[Approval] = Mode.Throw;

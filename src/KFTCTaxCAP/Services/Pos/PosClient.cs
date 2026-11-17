@@ -32,14 +32,14 @@ public sealed class PosClient : IDisposable
     /// 막히는 경우도 같은 기준으로 포기한다.</summary>
     private const int WriteTimeoutMilliseconds = 5000;
 
-    /// <summary>카드리딩이 필요한 요청(800000/902614)의 응답 대기 타임아웃 = <c>CardReadTimeoutSeconds</c> +
-    /// 이 여유(네트워크 왕복·VAN 처리 시간 대비, PRD §12.4). 기본 120초 설정이면 150초가 된다. 여유가 양수라
-    /// 화면은 항상 가맹점 설정 카드 대기 시간보다 오래 기다린다.</summary>
-    private const int CardReadResponseTimeoutMarginSeconds = 30;
+    /// <summary>카드리딩이 필요 없는 요청(501008)의 기본 응답 대기. 2026-11-17 P51-5 전 최종 점검 #8 — 예전 10초(서버 유휴
+    /// 타임아웃과 대칭)는 원캡의 VAN 호출 타임아웃(60초)보다 짧아, 실서버 실측(약 21초)에서도 결제창이 먼저 포기할 수 있었다.
+    /// VAN 타임아웃 + <see cref="ResponseTimeoutMarginSeconds"/>로 잡는다.</summary>
+    public static readonly TimeSpan DefaultResponseTimeout =
+        TimeSpan.FromSeconds(Interop.KftcGiroNative.DefaultTimeoutSeconds + ResponseTimeoutMarginSeconds);
 
-    /// <summary>카드리딩이 필요 없는 요청(501008)의 기본 응답 대기 — 서버의 유휴 타임아웃
-    /// (<c>PosSocketServer.IdleAfterResponseTimeoutMilliseconds</c>=10초)과 대칭으로 잡는다.</summary>
-    public static readonly TimeSpan DefaultResponseTimeout = TimeSpan.FromSeconds(10);
+    /// <summary>원캡 최악 처리 시간 위에 더하는 여유(소켓 왕복·로그·스레드 전환).</summary>
+    private const int ResponseTimeoutMarginSeconds = 15;
 
     private readonly int _port;
     private readonly TcpClient _tcpClient = new();
@@ -58,8 +58,13 @@ public sealed class PosClient : IDisposable
 
     /// <summary>카드리딩이 필요한 800000(카드 정보 조회)·902614(카드 승인)에 쓸 응답 타임아웃을 가맹점 설정의 카드입력 타임아웃 기반으로 계산한다
     /// (임의로 정하지 않는다 — PRD §12.4).</summary>
+    /// <remarks>2026-11-17 P51-5 전 최종 점검 #8(사용자 확정: 대기 시간 늘림) — 예전 "카드 대기 + 30초"는 원캡 최악 처리 시간
+    /// (무결성·연장·PIN·VAN·정리 포함, <see cref="Payment.PaymentOrchestrator.WorstCaseOverheadBeyondCardDeadline"/>)보다 짧아
+    /// 원캡이 승인을 받았는데 결제창은 실패로 끝날 수 있었다. 이제 카드 대기 + 원캡 최악 나머지 + 여유다(기본 120초 설정이면 310초).</remarks>
     public static TimeSpan ComputeCardReadResponseTimeout(ShopSettings shopSettings) =>
-        TimeSpan.FromSeconds(shopSettings.CardReadTimeoutSeconds + CardReadResponseTimeoutMarginSeconds);
+        TimeSpan.FromSeconds(shopSettings.CardReadTimeoutSeconds)
+        + Payment.PaymentOrchestrator.WorstCaseOverheadBeyondCardDeadline
+        + TimeSpan.FromSeconds(ResponseTimeoutMarginSeconds);
 
     public async Task ConnectAsync(CancellationToken cancellationToken = default)
     {
