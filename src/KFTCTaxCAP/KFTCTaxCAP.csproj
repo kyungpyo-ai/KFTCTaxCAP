@@ -135,8 +135,11 @@
       (리더기 슬롯 각도 그대로 큰 회전 → 다이아몬드처럼 보임, 세워진 카드+두께 옆면으로 정정해도
       원본과 미세하게 다름) 실제 카드 이미지로 대체했다(2026-08-21). 이전의 카드까지 합성된 배경
       (BG_IMG_IC/MS/PROCESSING.png)은 더 이상 쓰지 않는다. LOCK/QR은 배치하지 않는다(범위 밖).
+      2026-08-24 몸통·원판 분리(reader_kftc.png/circle.png) 뒤 쓰지 않던 reader.png는 2026-11-18 삭제했다.
+      2026-11-18 설치 파일 크기 축소: 아래 이미지는 화면 표시 크기의 2배 픽셀로 줄였다(가로세로 비율 유지 —
+      코드는 비율(PixelHeight/PixelWidth)만 쓰고 좌표는 표시 단위 상수라 영향 없음). 원본 크기는
+      git 이력(커밋 ec9952d까지)에 있다.
     -->
-    <Resource Include="Assets\Images\PaymentNotice\reader.png" />
     <Resource Include="Assets\Images\PaymentNotice\reader_kftc.png" />
     <Resource Include="Assets\Images\PaymentNotice\circle.png" />
     <Resource Include="Assets\Images\PaymentNotice\arrow_ic.png" />
