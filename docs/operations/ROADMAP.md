@@ -568,9 +568,18 @@ Phase로 한다.
       회차별 요약 (PRD §4.8.4)
 - [x] `--memscan-test self` — 가짜 리더기(무작위 0x3B → 실제 파서)로 902614·800000·취소·타임아웃 자동 실행
       (PRD §4.8.5)
-- [ ] 실기 측정 — 실카드로 902614·800000·취소·타임아웃 (사용자 동석)
-- [ ] (잔존 시) 원인 판정 → 수정 방법 사용자 확정 → 수정 → 재측정 (PRD §4.8.6)
-- [ ] 회귀 — `--payment-flow-test`, `--memory-clear-test`, `--secure-clear-self-test`, `--pos-client-test`
+- [x] 실기 측정 — 실카드로 902614·800000·취소·타임아웃 (사용자 동석) — 2026-11-17, 네 회차 모두 양성 대조 성공·잔존 0
+- [x] (잔존 시) 원인 판정 → 수정 방법 사용자 확정 → 수정 → 재측정 (PRD §4.8.6) — 잔존이 없어 해당 없음
+- [x] 회귀 — `--payment-flow-test`, `--memory-clear-test`, `--secure-clear-self-test`, `--pos-client-test`
+      (`--pos-client-test`의 실기 경로는 `--leak-test`의 실리더기·VAN 반복으로 확인)
+- [x] (추가, PRD §4.8.7) 장시간 실행 `--leak-test` — 16.5시간·2,151건에서 관리 힙 증가 발견 → 원인(dotnet/wpf #7289 내장 글꼴)
+      수정(글꼴 파일 배포) → 재측정 69세트·207건 평탄
+
+**완료(2026-11-18)**: 실기 네 회차(902614 정상·800000·PIN 취소·PIN 시간 초과) 모두 즉시·30초·강제 GC 뒤 쓰기 가능 영역
+잔존 0건, P51-6 불필요. 장시간 실행에서 찾은 관리 힙 증가(세트당 약 1.2KB)는 .NET Framework WPF 내장 글꼴 결함이 원인이라
+글꼴을 `Assets\Fonts\` 파일로 배포하도록 고쳤고(설치본에서 파일 로드 확인), 재측정에서 20→69세트 관리 힙 +5KB·
+`UnmanagedMemoryStream` 증가 0. 회귀 21종 통과, `dotnet build` Debug/Release 경고 0/오류 0, `app.manifest`
+`requireAdministrator` 원복·내장 확인. 상세는 `development_plan.md` Phase 51.
 
 **완료 기준**: `self`가 네 경로 모두 양성 대조 성공 + 종료 직후·30초 시점 쓰기 가능 영역 0건으로 통과하고,
 `hw` 실기 네 경로가 같은 기준을 만족한다(잔존이 나왔다면 수정 뒤 재측정으로). 운영 경로(인자 없음)에서 관측

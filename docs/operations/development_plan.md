@@ -4906,7 +4906,8 @@ L-2 전원 송신 실패 로그를 "채택"이 아니라 "전원 송신 실패"(
   테스트 서버의 자정 전후 처리로 보임(확정 아님).
 - `R04`(리더기 응답코드 04 거래요청 Timeout) 428건: 11-18 00:22 ~ 08:32 동안 800000·902614 전부 — 리더기가 약 60초 동안 카드를
   감지하지 못하고 04를 돌려줌. 앱은 매번 R04로 확정·응답해 멈추지 않았고, 08:33 한 건이 33초 걸려 성공한 뒤로 다시 전부 정상
-  (카드를 다시 꽂은 시점으로 추정, 사용자 확인 필요). 원인(카드 접촉·리더기 상태)은 앱 밖이며 ReaderSerial.dll은 수정 대상이 아니라 기록만 한다.
+  (**사용자 확인: 08:33에 카드를 다시 꽂음**). 즉 밤새 꽂힌 채인 카드를 리더기가 감지하지 못하게 된 상태였고 다시 꽂자 회복됐다 —
+  카드 접촉·리더기 상태 쪽 현상으로 앱 밖이며 ReaderSerial.dll은 수정 대상이 아니라 기록만 한다. 앱은 그 8시간 동안 매번 R04로 응답해 멈추지 않았다.
 
 | 시점 | 관리 힙 | 전용 메모리 | 핸들 | GDI / USER | 스레드 |
 |---|---|---|---|---|---|
@@ -4973,6 +4974,31 @@ L-2 전원 송신 실패 로그를 "채택"이 아니라 "전원 송신 실패"(
 update-test self 120/0·mock 149/0, alert-dialog self, payment-flow 209/0, memory-clear 10/0, memscan scanner 7종·self 60/0,
 pos-client-resilience, receipt-print self, pin-encryption 26/0, random-value·field-chain-converter·log-file-reader 17/0·rtms self 전부 통과.
 
+**설치본·최종 확인 (2026-11-18 오후, main `0a864bd` — 글꼴 수정 + 설치 파일 크기 축소까지).**
+- 설치본 글꼴: 개발용 설치 파일(`1.0.2+0a864bd`)을 이 PC에 설치 — `{app}\Assets\Fonts\`에 Pretendard 3개(소스와 해시 같음), 홈 화면 실화면이
+  Pretendard로 그려짐. 이 PC에는 Pretendard가 Windows 글꼴로 설치돼 있지 않고 exe에도 더는 들어 있지 않으므로 설치 폴더 파일에서 읽은 것이다.
+- 설치본으로 보낸 501008 1건(KioskSim): 요청·응답 모두 CP949 710바이트(`#0`=`0706` + 본문 706), 앱은 원문 그대로 중계. SPEC p.8~9 표대로
+  56개 필드를 바이트 단위로 잘라 대조 — 응답 `#3`=`0210`·`#6`=`C`·`#7`=`000`, 한글 필드 짝수 바이트·뒤 필드 정렬 이상 없음, `#25`=`#52`=`#30`(`#44`=`B`).
+  참고(앱 밖): 이 고지서는 501008 `#54`=`N`(카드 납부 제한), KioskSim은 kiosk SET이 아닌 N 필드를 공백 대신 `0`으로 채워 보냄(SPEC p.5 각주는 space, 서버는 수용).
+- 회귀 21종(asInvoker 일시 적용 후 원복·Release 재빌드, 내장 requireAdministrator 확인): alert-dialog self, payment-flow 209/0, memory-clear 10/0,
+  memscan scanner·self 60/0, pos-client-resilience, receipt-print self, pin-encryption 26/0, keydown 128/0, random-value, realistic-test-value,
+  field-chain-converter, log-file-reader 17/0, rtms self·mock 170/0, update-test self 120/0·mock 149/0, update-ui-test self 136/0·mock 75/0,
+  update-auto-test self 80/0·mock 78/0 전부 통과.
+- 세트 반복 `--leak-test soak 20 0.4`(14:35~14:59, 테스트 카드 꽂은 채, VAN OT): **69세트·207건, 무응답 0**, 응답 501008 `311`×69·800000 `000`×69·902614 `332`×69.
+
+| 시점 | 관리 힙 | 전용 메모리 | 핸들 | GDI / USER | 스레드 |
+|---|---|---|---|---|---|
+| 1세트 | 2,650KB | 86MB | 577 | 35 / 35 | 20 |
+| 20세트 | 3,115KB | 95MB | 576 | 35 / 35 | 15 |
+| 40세트 | 3,123KB | 98MB | 582 | 35 / 35 | 15 |
+| 60세트 | 3,113KB | 104MB | 584 | 35 / 36 | 15 |
+| 69세트(끝) | 3,120KB | 104MB(측정 직후 94MB) | 581 | 35 / 35 | 14 |
+
+  - 관리 힙은 20세트 뒤로 평탄(20→69세트 +5KB). 수정 전 장시간 실행은 같은 구간에서 세트당 약 1.2KB씩 늘었다.
+  - ClrMD 살아 있는 객체 비교(예열 3세트 뒤 → 69세트 뒤): 39,952 → 40,140개, **+8.9KB(세트당 약 0.13KB)** — 약한 참조·명령 CanExecuteChanged 약한
+    이벤트 항목 등 WPF가 지연 정리하는 것들. `UnmanagedMemoryStream` 29 → 29, `BamlStream` 15 → 15, 글꼴 `ResourcePart` 없음, 창 객체 증가 없음.
+  - 핸들·GDI·USER·스레드 평탄. 전용 메모리는 오르내림(끝 측정 직후 94MB로 내려감) — 이전 16시간 실행에서도 첫 2시간 오른 뒤 129MB 근처에서 멈췄다.
+
 ## P51-6. (조건부) 잔존 수정
 
 - 잔존이 나오면 영역 정보와 시점별 변화로 원인을 가르고(새 누락 경로 / GC가 옮기기 전 위치) 사용자에게 보고한다.
@@ -4985,5 +5011,11 @@ pos-client-resilience, receipt-print self, pin-encryption 26/0, random-value·fi
 - 문서: PRD §4.8에 측정 결과·확정 사항 반영, §4.4 한계 갱신(필요 시), ROADMAP Phase 51 체크박스·완료 기록, CLAUDE.md 3차
   Phase 목록에 51 추가.
 - `app.manifest` 원복 확인, `dotnet build` Debug/Release 경고 0/오류 0.
+
+**완료 기록(2026-11-18).** 회귀는 위 "설치본·최종 확인"의 21종(`--payment-flow-test`·`--memory-clear-test`·`--memscan-test self` 포함)
+통과. `--secure-clear-self-test`는 2026-11-17 통과 기록(이후 변경은 글꼴·이미지뿐이라 영향 없음), `--pos-client-test`의 실기 경로는
+`--leak-test` 실리더기·VAN 반복(16.5시간 + 69세트)으로 대신 확인. PRD §4.8.7에 재측정 반영, ROADMAP Phase 51 체크·완료 기록,
+CLAUDE.md 3차 Phase 목록에 51 추가. `dotnet build` Debug/Release 경고 0/오류 0, `app.manifest` 커밋본과 같음·Release 내장
+`requireAdministrator` 확인. **Phase 51 완료.**
 
 ---
