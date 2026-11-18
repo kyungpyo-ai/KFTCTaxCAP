@@ -319,8 +319,28 @@ internal static class UpdateAutoTestScenarios
     }
 
     /// <summary>
+    /// Typography.xaml에서 정의 방식 대신 글꼴 이름만 비교하는 키 — 2026-11-18. 값 = 앱 XAML <c>x:Static Member</c>에 있어야 할 문자열과
+    /// 그 멤버의 실제 FontFamily(정의처 <see cref="Themes.AppFonts"/>). Member까지 확인해 두 키가 서로 바뀌거나 엉뚱한 멤버를 가리키면 잡는다.
+    /// </summary>
+    private static readonly Dictionary<string, (string Member, System.Windows.Media.FontFamily Family)> FontFamilyKeys = new(StringComparer.Ordinal)
+    {
+        ["PretendardFontFamily"] = ("theme:AppFonts.Pretendard", Themes.AppFonts.Pretendard),
+        ["PretendardMediumFontFamily"] = ("theme:AppFonts.PretendardMedium", Themes.AppFonts.PretendardMedium),
+    };
+
+    /// <summary>FontFamily 원본 문자열에서 '#' 뒤 글꼴 이름 목록(쉼표 뒤 공백 정리). '#'이 없으면 빈 문자열.</summary>
+    private static string FamilyNamesAfterHash(string source)
+    {
+        int i = source.IndexOf('#');
+        if (i < 0) return string.Empty;
+        return string.Join(", ", source.Substring(i + 1).Split(',').Select(s => s.Trim()));
+    }
+
+    /// <summary>
     /// S4 — 시나리오 9(계약 C14): 로딩창 exe <c>Themes/*.xaml</c>의 키 <b>전부</b>가 앱 <c>Themes/</c> 같은 이름 파일의 같은 키와 값이 같은지(XAML 원본을 키별로 비교 —
     /// 요소 종류·속성·글자 값·하위 요소, 색 16진은 대소문자 무시, 공백 정리), 문구 상수(<c>UpdaterTexts</c>)가 앱 상수와 같은지.
+    /// 예외(2026-11-18): Typography.xaml의 <c>PretendardFontFamily</c>·<c>PretendardMediumFontFamily</c>는 정의 방식이 다른 것이 정상이라
+    /// 앱 정의가 정해진 <c>x:Static</c> 멤버인지와 글꼴 이름('#' 뒤)이 같은지만 비교한다(<see cref="FontFamilyKeys"/>).
     /// </summary>
     private static void SelfDesignParity()
     {
@@ -358,6 +378,18 @@ internal static class UpdateAutoTestScenarios
                         continue;
                     }
                     string c = Canonical(a);
+                    if (string.Equals(file, "Typography.xaml", StringComparison.OrdinalIgnoreCase) && FontFamilyKeys.TryGetValue(kv.Key, out var expected))
+                    {
+                        // 2026-11-18 예외(사용자 확정): 앱은 글꼴을 파일(Assets\Fonts\)로 열어 x:Static AppFonts로 정의하고(dotnet/wpf #7289
+                        // 내장 글꼴 누수 회피 — Themes/AppFonts.cs), 로딩창 exe는 잠깐 떴다 닫혀 내장 글꼴을 그대로 쓴다 — 정의 방식이 다른 것이
+                        // 정상이다. 대신 글꼴 이름 부분('#' 뒤, 예: "Pretendard, Malgun Gothic")이 같은지 비교한다.
+                        string updNames = FamilyNamesAfterHash(kv.Value.Value);
+                        string appNames = FamilyNamesAfterHash(expected.Family.Source);
+                        bool appIsStatic = a.Name.LocalName == "Static" && a.Attribute("Member")?.Value == expected.Member;
+                        if (!appIsStatic || updNames.Length == 0 || !string.Equals(updNames, appNames, StringComparison.Ordinal))
+                            mismatches.Add($"{kv.Key}: 앱 정의가 x:Static {expected.Member}여야 하고 글꼴 이름이 같아야 함 — 로딩창 exe \"{updNames}\" / 앱 AppFonts \"{appNames}\"(앱 정의 {c})");
+                        continue;
+                    }
                     if (!string.Equals(u, c, StringComparison.Ordinal))
                         mismatches.Add($"{kv.Key}: 로딩창 exe {u} ≠ 앱 {c}");
                 }

@@ -322,6 +322,9 @@ public partial class App : Application
         MemoryResidueRoundRunner? memscanHwRunner = null;
         if (isMemscanHw)
             paymentPresenter = MemoryResidueHwHarness.Install(paymentPresenter, out memscanHwRunner);
+        // 2026-11-17 누수 측정(진단용) — --leak-test 902614에서만 PIN 화면 진입 시 테스트 PIN을 자동으로 넣는다(LeakTestHarness 주석).
+        if (args.Length > 1 && args[0].ToLowerInvariant() == "--leak-test" && (args[1] == "902614" || args[1].ToLowerInvariant() == "soak"))
+            paymentPresenter = LeakTestHarness.WrapForAutoPin(paymentPresenter);
         // 2026-10-06 — VAN 서버 개발 완료로 스텁(StubVanRelayService)에서 실제 FNAISCRDVAN 호출로 교체.
         // 스텁으로 되돌리려면 아래를 new StubVanRelayService()로 바꾼다(검증 하네스는 계속 스텁을 쓴다).
         var vanRelay = new VanService();
@@ -681,6 +684,25 @@ public partial class App : Application
             // 5회마다 로그에 남긴다 — PRD §9 "장시간 실행 시 메모리 누수 없음"을 확인하는 용도.
             StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
             System.Threading.Tasks.Task.Run(RepeatedTransactionResourceTest.Run);
+        }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--leak-test")
+        {
+            // 2026-11-17 누수 측정(진단용, 최종 산출물 아님): 실제 리더기·알림창·VAN 배선 그대로 자기 8002에 같은 전문을 반복하고
+            // 5회마다 강제 GC 뒤 메모리·핸들·GDI/USER를 기록한다. 사용법: --leak-test 501008|800000|902614 [횟수, 기본 30].
+            StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
+            string leakType = args.Length > 1 ? args[1] : "501008";
+            if (leakType.ToLowerInvariant() == "soak")
+            {
+                // --leak-test soak <간격초, 기본 60> [시간, 기본 24] — 장기 실행(LeakTestHarness.RunSoak).
+                int soakSeconds = args.Length > 2 && int.TryParse(args[2], out int sec) && sec > 0 ? sec : 60;
+                double soakHours = args.Length > 3 && double.TryParse(args[3], System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out double h) && h > 0 ? h : 24;
+                System.Threading.Tasks.Task.Run(() => LeakTestHarness.RunSoak(TimeSpan.FromSeconds(soakSeconds), TimeSpan.FromHours(soakHours)));
+            }
+            else
+            {
+                int leakCount = args.Length > 2 && int.TryParse(args[2], System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int n) && n > 0 ? n : 30;
+                System.Threading.Tasks.Task.Run(() => LeakTestHarness.Run(leakType, leakCount));
+            }
         }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--payment-flow-test")
         {

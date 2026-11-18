@@ -28,7 +28,9 @@
   <!--
     Phase 49 P49-3(실행계획서 D25·계약 C14): Pretendard 3개를 앱 폴더의 원본 파일 그대로 "링크된 Resource"로 넣는다 — 저장소에 복사본을
     두지 않고, 빌드 결과는 exe 내부 리소스라 단일 exe 원칙이 유지된다(외부 dll·파일 없음, exe 약 8MB). Link 경로를 앱과 같은 Assets\Fonts\로
-    두어 pack URI(pack://application:,,,/Assets/Fonts/#Pretendard)도 앱 Typography.xaml과 같은 문자열이 된다. 코드·XAML 참조가 아니다.
+    두어 pack URI(pack://application:,,,/Assets/Fonts/#Pretendard)를 쓴다. 코드·XAML 참조가 아니다.
+    2026-11-18: 앱은 글꼴을 파일(Assets\Fonts\, Content)로 바꿨지만(앱 Themes/AppFonts.cs — dotnet/wpf #7289 내장 글꼴 누수 회피), 이 exe는
+    잠깐 떴다 닫히고 %TEMP%에서 실행돼 내장 Resource를 유지한다. 앱 csproj에서 글꼴이 Content가 됐어도 이 링크는 원본 ttf 파일을 가리키므로 그대로 동작한다.
   -->
   <ItemGroup>
     <Resource Include="..\KFTCTaxCAP\Assets\Fonts\Pretendard-Regular.ttf" Link="Assets\Fonts\Pretendard-Regular.ttf" />

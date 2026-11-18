@@ -306,11 +306,11 @@ internal static class AlertFixedPhraseSelfTest
     /// 일반 모드 글꼴(Typography.xaml:17과 같은 Pretendard + Malgun Gothic 대체)을 <b>명시적으로</b> 만든다.
     /// CP1 L-1(2026-10-02) — 앱 리소스 <c>PretendardFontFamily</c>를 그대로 쓰면 ① 컴팩트 모드에서는 그 값이 Malgun
     /// Gothic이고 ② <c>pack://application</c> 해석이 어긋나 Pretendard 로드에 실패해도 대체 글꼴로 조용히 재서 "통과"가
-    /// 나왔다. 그래서 어셈블리를 명시한 pack URI로 만들고, <see cref="VerifyPretendardLoaded"/>로 실제 로드된 글꼴
-    /// 파일을 확인한다.
+    /// 나왔다. 그래서 앱 리소스 조회를 거치지 않고 일반 모드 값의 정의처(<see cref="Themes.AppFonts"/>)를 직접 쓰며,
+    /// <see cref="VerifyPretendardLoaded"/>로 실제 로드된 글꼴 파일을 확인한다.
+    /// 2026-11-18: 글꼴을 exe 내장 리소스에서 출력 폴더 파일(절대 경로)로 바꿨다(AppFonts 주석 — dotnet/wpf #7289 누수 회피).
     /// </summary>
-    private static FontFamily GetPretendardFontFamily() =>
-        new FontFamily(new Uri("pack://application:,,,/KFTCTaxCAP;component/"), "./Assets/Fonts/#Pretendard, Malgun Gothic");
+    private static FontFamily GetPretendardFontFamily() => Themes.AppFonts.Pretendard;
 
     /// <summary>CP1 L-1 — 제목(Bold)·본문(Normal) 측정에 실제로 Pretendard 글꼴 파일이 쓰이는지 확인한다. 대체 글꼴
     /// (Malgun Gothic 등)로 떨어졌으면 Pretendard 측정값이 의미가 없으므로 실패 처리한다.</summary>
@@ -319,17 +319,30 @@ internal static class AlertFixedPhraseSelfTest
         bool ok = true;
         RunOnUiThread(() =>
         {
-            var family = GetPretendardFontFamily();
-            foreach (var weight in new[] { FontWeights.Bold, FontWeights.Normal })
+            // 2026-11-18: Medium(별도 family)도 함께 확인한다 — 셋 다 같은 Assets\Fonts\ 파일 폴더에서 와야 한다.
+            var cases = new[]
+            {
+                ("Bold", GetPretendardFontFamily(), FontWeights.Bold),
+                ("Normal", GetPretendardFontFamily(), FontWeights.Normal),
+                ("Medium", Themes.AppFonts.PretendardMedium, FontWeights.Normal),
+            };
+            foreach (var (label, family, weight) in cases)
             {
                 var typeface = new Typeface(family, FontStyles.Normal, weight, FontStretches.Normal);
                 string fontUri = typeface.TryGetGlyphTypeface(out GlyphTypeface glyph) ? glyph.FontUri.ToString() : "(로드 실패)";
                 bool loaded = fontUri.IndexOf("Pretendard", StringComparison.OrdinalIgnoreCase) >= 0;
-                if (loaded)
-                    FileLogger.Info($"[alert-dialog-test self] [P39-4(B) Pretendard 로드 확인 — {weight}] 통과 — {fontUri}");
+                // 2026-11-18: 파일(file:)이 아닌 곳(exe 내장 리소스 pack:)에서 오면 dotnet/wpf #7289 누수가 다시 생기므로 실패 처리한다.
+                if (loaded && !fontUri.StartsWith("file:", StringComparison.OrdinalIgnoreCase))
+                {
+                    FileLogger.Error(LogCategory.App,
+                        $"[alert-dialog-test self] ★ [P39-4(B) Pretendard 로드 확인 — {label}] 파일이 아닌 곳에서 로드됨(Assets\\Fonts\\ 파일이어야 함) — {fontUri}");
+                    loaded = false;
+                }
+                else if (loaded)
+                    FileLogger.Info($"[alert-dialog-test self] [P39-4(B) Pretendard 로드 확인 — {label}] 통과 — {fontUri}");
                 else
                     FileLogger.Error(LogCategory.App,
-                        $"[alert-dialog-test self] ★ [P39-4(B) Pretendard 로드 확인 — {weight}] 대체 글꼴로 떨어짐 — {fontUri}");
+                        $"[alert-dialog-test self] ★ [P39-4(B) Pretendard 로드 확인 — {label}] 대체 글꼴로 떨어짐 — {fontUri}");
                 ok &= loaded;
             }
         });

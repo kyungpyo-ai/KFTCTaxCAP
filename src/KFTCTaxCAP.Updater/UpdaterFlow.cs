@@ -277,10 +277,10 @@ internal sealed class UpdaterFlow
             WorkingDirectory = Path.GetDirectoryName(_args.SetupPath) ?? "",
         };
 
-        // 계약 C23 — 진행률 기준 = 설치 전 앱 폴더 파일 수(unins???.dat 제외, 0이면 진행률 없이 문구만).
+        // 계약 C23 — 진행률 기준 = 설치 전 앱 폴더 파일 수(unins???.dat 제외, Assets\Fonts\*.ttf 포함 — 2026-11-18, 0이면 진행률 없이 문구만).
         string appDir = Path.GetDirectoryName(Path.GetFullPath(_args.AppPath)) ?? "";
         int expectedFiles = InstallLogTracker.CountExpectedFiles(appDir);
-        UpdaterLog.Info($"설치 진행률 기준 — 앱 폴더 파일 {expectedFiles}개({appDir}, unins*.dat 제외){(expectedFiles == 0 ? " — 진행률 없이 문구만 보입니다" : "")}");
+        UpdaterLog.Info($"설치 진행률 기준 — 앱 폴더 파일 {expectedFiles}개({appDir}, unins*.dat 제외·Assets\\Fonts\\ 글꼴 포함){(expectedFiles == 0 ? " — 진행률 없이 문구만 보입니다" : "")}");
 
         UpdaterLog.Info($"설치 파일 실행 — \"{_args.SetupPath}\" {arguments}");
 

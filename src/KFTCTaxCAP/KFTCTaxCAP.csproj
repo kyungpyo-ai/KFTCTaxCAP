@@ -113,9 +113,17 @@
   </ItemGroup>
 
   <ItemGroup>
-    <Resource Include="Assets\Fonts\Pretendard-Regular.ttf" />
-    <Resource Include="Assets\Fonts\Pretendard-Medium.ttf" />
-    <Resource Include="Assets\Fonts\Pretendard-Bold.ttf" />
+    <!--
+      2026-11-18 Phase 51 장시간 실행(docs/operations/development_plan.md "장시간 실행"): 글꼴은 Resource(exe 내장)가 아니라
+      Content(출력 폴더 Assets\Fonts\로 복사)로 배포한다. 내장 글꼴은 .NET Framework WPF 결함(dotnet/wpf #7289 —
+      FontSource.GetUnmanagedStream이 만든 UnmanagedMemoryStream을 닫지 않아 ResourcePart 목록에 쌓임, .NET 4.5부터,
+      수정 PR #9948은 .NET(Core) WPF에만 들어감)으로 창을 만들 때마다 관리 힙이 늘었다(세트당 약 1.2KB, 16시간 +826KB).
+      Microsoft 문서 "Packaging Fonts with Applications"의 Content 방식이며 XAML 참조(pack://application:,,,/Assets/Fonts/#...)는
+      그대로다. 설치 스크립트가 Assets\Fonts\를 따로 담는다(installer/KFTCTaxCAP_Setup.iss [Files]).
+    -->
+    <Content Include="Assets\Fonts\Pretendard-Regular.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\Pretendard-Medium.ttf" CopyToOutputDirectory="PreserveNewest" />
+    <Content Include="Assets\Fonts\Pretendard-Bold.ttf" CopyToOutputDirectory="PreserveNewest" />
     <Resource Include="Assets\Images\img_ci_mark.png" />
     <Resource Include="Assets\Icons\KFTCTaxCAP.ico" />
     <!--

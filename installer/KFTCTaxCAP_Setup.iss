@@ -70,8 +70,11 @@ Name: "korean"; MessagesFile: "compiler:Languages\Korean.isl"
 [Files]
 ; Release 출력 폴더 전체(exe·.exe.config·관리 DLL·ReaderSerial.dll·KFTC_GIRO.dll·e_sqlite3.dll·MASTKEY2.key·
 ; 업데이트 로딩창 KFTCTaxCAP.Updater.exe — 7차 Phase 47, 위 #if에서 존재 확인).
-; pdb와 빌드 중 생긴 log 폴더는 넣지 않는다. 하위 폴더는 없다(recursesubdirs 미사용).
+; pdb와 빌드 중 생긴 log 폴더는 넣지 않는다. 하위 폴더는 아래 글꼴 폴더만 따로 담는다(recursesubdirs 미사용).
 Source: "{#BinDir}\*"; DestDir: "{app}"; Excludes: "*.pdb"; Flags: ignoreversion
+; 앱 글꼴 Pretendard 3종(2026-11-18 exe 내장 리소스 → 파일 배포 — dotnet/wpf #7289 내장 글꼴 누수 회피,
+; src/KFTCTaxCAP/Themes/AppFonts.cs가 {app}\Assets\Fonts\에서 연다). 빠지면 화면이 맑은 고딕으로 떨어진다.
+Source: "{#BinDir}\Assets\Fonts\*.ttf"; DestDir: "{app}\Assets\Fonts"; Flags: ignoreversion
 ; ReaderSerial.dll이 쓰는 VC++ 2015-2022 런타임(x86). 설치 후 지운다.
 Source: "{#VcRedist}"; DestDir: "{tmp}"; Flags: deleteafterinstall
 

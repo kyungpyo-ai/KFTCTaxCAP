@@ -73,7 +73,9 @@ if ($Dev) {
 }
 if ($LASTEXITCODE -ne 0) { throw "Release 빌드 실패" }
 # KFTCTaxCAP.Updater.exe: 업데이트 로딩창(7차 Phase 47) — 앱 프로젝트가 빌드 출력에 같이 복사한다.
-foreach ($f in "KFTCTaxCAP.exe", "KFTCTaxCAP.exe.config", "ReaderSerial.dll", "KFTC_GIRO.dll", "MASTKEY2.key", "e_sqlite3.dll", "KFTCTaxCAP.Updater.exe") {
+# Assets\Fonts\*.ttf: 앱 글꼴(2026-11-18 exe 내장 → 파일 배포, src/KFTCTaxCAP/Themes/AppFonts.cs) — 없으면 맑은 고딕으로 떨어진다.
+foreach ($f in "KFTCTaxCAP.exe", "KFTCTaxCAP.exe.config", "ReaderSerial.dll", "KFTC_GIRO.dll", "MASTKEY2.key", "e_sqlite3.dll", "KFTCTaxCAP.Updater.exe",
+               "Assets\Fonts\Pretendard-Regular.ttf", "Assets\Fonts\Pretendard-Medium.ttf", "Assets\Fonts\Pretendard-Bold.ttf") {
     if (-not (Test-Path (Join-Path $binDir $f))) { throw "빌드 출력에 $f 가 없습니다" }
 }
 

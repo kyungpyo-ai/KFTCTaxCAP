@@ -335,18 +335,25 @@ internal sealed class InstallLogTracker
     }
 
     /// <summary>
-    /// 예상 파일 수 = 설치 전 앱 폴더(하위 폴더 제외)의 파일 수(계약 C23). Inno 제거 기록 <c>unins???.dat</c>는 빼고 센다 — 설치 로그에
+    /// 예상 파일 수 = 설치 전 앱 폴더(하위 폴더 제외, 아래 글꼴 폴더만 포함)의 파일 수(계약 C23). Inno 제거 기록 <c>unins???.dat</c>는 빼고 센다 — 설치 로그에
     /// 파일 항목으로 나오지 않는다(실측: 앱 폴더 항목은 <c>unins000.exe</c> + <c>[Files]</c> 파일들). 못 세면 0(진행률 없이 문구만).
+    /// 2026-11-18: 설치 스크립트가 담는 하위 폴더 <c>Assets\Fonts\</c>(앱 글꼴 — exe 내장에서 파일 배포로 바뀜, 앱 Themes/AppFonts.cs)의
+    /// 파일도 더한다. 설치 로그는 그 파일도 "Dest filename:"으로 남기므로 빼면 마지막 몇 개를 복사하는 동안 99%에 머문다.
+    /// 다른 하위 폴더는 설치 파일이 만들지 않으므로 세지 않는다(installer/KFTCTaxCAP_Setup.iss [Files]와 맞춤).
+    /// 이 폴더가 아직 없는 이전 버전에서 올릴 때는 그만큼 덜 세며, 그 경우는 지금처럼 99%로 자른다.
     /// </summary>
     public static int CountExpectedFiles(string appDir)
     {
         try
         {
-            return Directory.GetFiles(appDir).Count(f =>
+            int top = Directory.GetFiles(appDir).Count(f =>
             {
                 string name = Path.GetFileName(f);
                 return !(name.StartsWith("unins", StringComparison.OrdinalIgnoreCase) && name.EndsWith(".dat", StringComparison.OrdinalIgnoreCase));
             });
+            string fonts = Path.Combine(appDir, "Assets", "Fonts");
+            int fontFiles = Directory.Exists(fonts) ? Directory.GetFiles(fonts, "*.ttf").Length : 0;
+            return top + fontFiles;
         }
         catch (Exception)
         {

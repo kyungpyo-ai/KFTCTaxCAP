@@ -1353,6 +1353,10 @@ KFTCTaxCAP.Updater.exe --setup "<설치 파일 전체 경로>" --app "<{app}\KFT
 - 앱 `UpdateProgressWindow` A안과 **같은 크기·위치·요소·글꼴·색·애니메이션**(맥박 1.0초·흐르는 막대 1.2초). 화면 중앙, Topmost, 작업표시줄 없음, 닫기 없음.
 - 외부 참조 금지는 그대로다. 앱 XAML·코드를 **링크 컴파일하지 않고** 로딩창 exe 안에 값을 옮겨 둔다. 그 대신 **일치 검사**를 둔다: 하네스가 앱의 `Colors.xaml`·`Layout(.Compact).xaml`·`Typography(.Compact).xaml`의 로딩창 관련 키 값과
   로딩창 exe 리소스 값을 키별로 비교한다(P49-5). 문구도 같은 방식으로 비교한다.
+  - 예외(2026-11-18, 사용자 확정): `Typography.xaml`의 `PretendardFontFamily`·`PretendardMediumFontFamily` 두 키는 글꼴 이름('#' 뒤, 예:
+    `Pretendard, Malgun Gothic`)만 비교한다. 앱은 내장 글꼴 누수(dotnet/wpf #7289) 때문에 글꼴을 출력 폴더 `Assets\Fonts\` 파일로 열어
+    `x:Static`(`Themes/AppFonts.cs`)으로 정의하고, 로딩창 exe는 `%TEMP%`에서 잠깐 실행돼 내장 글꼴을 그대로 쓰기 때문이다
+    (docs/operations/development_plan.md Phase 51 "장시간 실행"·"관리 힙 증가 원인과 수정").
 - 글꼴: `src/KFTCTaxCAP/Assets/Fonts/Pretendard-*.ttf`를 로딩창 exe 프로젝트에 **링크된 Resource**로 넣는다(파일 복사본을 두지 않음 — 빌드 결과는 exe 내부 리소스라 단일 exe 유지). `--compact`면 맑은 고딕 + 컴팩트 수치.
 - 개발용 표시 인자 `--demo [compact] [3|4]` — 아무것도 설치·실행하지 않고 창만 띄운다(클릭하면 닫힘). 실화면 대조용이며 준비됨 이벤트 없이 뜬다.
 

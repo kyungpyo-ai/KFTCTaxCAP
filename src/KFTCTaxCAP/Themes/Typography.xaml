@@ -1,10 +1,11 @@
 <ResourceDictionary xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
                     xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
-                    xmlns:sys="clr-namespace:System;assembly=mscorlib">
+                    xmlns:sys="clr-namespace:System;assembly=mscorlib"
+                    xmlns:theme="clr-namespace:KFTCTaxCAP.Themes">
 
     <!--
         폰트 우선순위(PRD 2.2): Pretendard → 실패 시 Malgun Gothic.
-        임베딩된 Pretendard-Regular.ttf / Pretendard-Bold.ttf 는 내부 family 이름이 "Pretendard" 로 동일하며
+        배포된(Assets\Fonts\) Pretendard-Regular.ttf / Pretendard-Bold.ttf 는 내부 family 이름이 "Pretendard" 로 동일하며
         FontWeight(Normal/Bold)로 스타일이 구분된다. Pretendard-Medium.ttf 는 내부 family 이름이
         "Pretendard Medium" 으로 별도이므로 전용 FontFamily 리소스를 둔다.
 
@@ -14,8 +15,12 @@
         PRD 2.2 표의 폰트 크기는 pt 단위(원본 MFC LOGFONT 포인트 크기)이다. WPF FontSize는 1/96인치 단위(px)이므로
         96dpi 기준 pt→px 변환(× 96/72 ≈ 1.333)을 적용해 시각적 크기를 맞춘다.
     -->
-    <FontFamily x:Key="PretendardFontFamily">pack://application:,,,/Assets/Fonts/#Pretendard, Malgun Gothic</FontFamily>
-    <FontFamily x:Key="PretendardMediumFontFamily">pack://application:,,,/Assets/Fonts/#Pretendard Medium, Malgun Gothic</FontFamily>
+    <!--
+        2026-11-18: 글꼴은 exe 내장 리소스가 아니라 출력 폴더 Assets\Fonts\의 파일을 절대 경로로 연다(AppFonts.cs 주석 —
+        내장 글꼴은 dotnet/wpf #7289 결함으로 창마다 관리 힙이 늘었다). 값은 AppFonts 한 곳에서 만든다.
+    -->
+    <x:Static x:Key="PretendardFontFamily" Member="theme:AppFonts.Pretendard"/>
+    <x:Static x:Key="PretendardMediumFontFamily" Member="theme:AppFonts.PretendardMedium"/>
 
     <!-- ===================== 홈 화면 ===================== -->
 
