@@ -44,7 +44,7 @@
       이름(scripts/make_installer.ps1이 여기서 읽는다)이 모두 이 값을 쓴다. 주.부.수정 세 자리로 올린다.
       KftcReleaseLabel이 비어 있지 않으면 화면 버전 뒤에 "(값)"으로 붙는다 — 정식 배포 때 비운다.
     -->
-    <Version>1.0.2</Version>
+    <Version>1.0.3</Version>
     <KftcReleaseLabel>테스트</KftcReleaseLabel>
   </PropertyGroup>
 
