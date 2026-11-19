@@ -14,8 +14,8 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// 맡기지 않으려는 장치다. 이 테스트가 항상 통과하도록 짜이지 않았음은 음성 시험(KioskSim 표 한 항목을 바꿔 FAIL 확인)으로
 /// 검증한다.
 ///
-/// 1) 표 대조: (대상 전문, 대상 필드) 키로 맞춰 출처 전문·출처 필드 목록(순서 포함)·변환 종류가 1:1인지, 한쪽에만 있는
-///    항목이 없는지.
+/// 1) 표 대조: (대상 전문, 대상 필드) 키로 맞춰 출처 전문·출처 필드 목록(순서 포함)·변환 종류·출처가 보낸 요청인지
+///    (Phase 52 — 본 앱 <c>SourceIsRequest</c> ↔ KioskSim <c>IsFromSentRequest</c>)가 1:1인지, 한쪽에만 있는 항목이 없는지.
 /// 2) 변환 결과 대조: 같은 입력에 두 변환 함수의 결과가 같은지(절삭·합산 두 규칙·목록 분할/첫 항목·그대로 옮김).
 ///
 /// <c>--field-chain-converter-test</c>(<see cref="TelegramFieldChainConverterSelfTest"/>)가 호출한다.
@@ -41,6 +41,7 @@ internal static class TelegramChainMapParitySelfTest
         FieldChainConversion.SumAllRequired => TelegramChainConversion.SumRequestFields,
         FieldChainConversion.SelectFromList => TelegramChainConversion.SelectFirstFromList,
         FieldChainConversion.SelectByDueFlag => TelegramChainConversion.SelectByDueFlag,
+        FieldChainConversion.SelectByModifyFlag => TelegramChainConversion.SelectByModifyFlag,
         _ => null,
     };
 
@@ -95,6 +96,10 @@ internal static class TelegramChainMapParitySelfTest
             bool appSelf = a.SourceTelegram == a.TargetTelegram;
             if (appSelf != k.IsWithinSameRequest)
                 problems.Add($"{key}: 자기참조 여부가 다름 — 본 앱 {appSelf}, KioskSim {k.IsWithinSameRequest}");
+
+            // Phase 52 — 출처가 다른 전문으로 보낸 요청인지(902614 #27 ← 800000 요청 #15)도 같아야 한다.
+            if (a.SourceIsRequest != k.IsFromSentRequest)
+                problems.Add($"{key}: 출처가 보낸 요청인지가 다름 — 본 앱 {a.SourceIsRequest}, KioskSim {k.IsFromSentRequest}");
         }
 
         foreach (string p in problems)
@@ -102,12 +107,12 @@ internal static class TelegramChainMapParitySelfTest
 
         bool ok = problems.Count == 0 && app.Count == kiosk.Count;
         if (ok)
-            FileLogger.Info($"{Tag} 표 대조 — 본 앱 {app.Count}건 = KioskSim {kiosk.Count}건, 항목 {compared}건 전부 출처 전문·출처 필드(순서)·변환 종류 일치");
+            FileLogger.Info($"{Tag} 표 대조 — 본 앱 {app.Count}건 = KioskSim {kiosk.Count}건, 항목 {compared}건 전부 출처 전문·출처 필드(순서)·변환 종류·요청 출처 여부 일치");
         return ok;
     }
 
     private static string Describe(TelegramFieldChainMap.ChainEntry e) =>
-        $"{e.TargetTelegram} #{e.TargetFieldNumber} ← {e.SourceTelegram} #{string.Join("+#", e.SourceFieldNumbers)} ({e.Conversion})";
+        $"{e.TargetTelegram} #{e.TargetFieldNumber} ← {e.SourceTelegram}{(e.SourceIsRequest ? " 요청" : string.Empty)} #{string.Join("+#", e.SourceFieldNumbers)} ({e.Conversion})";
 
     // ------------------------------------------------------------------
     // 2) 변환 결과 대조
@@ -210,6 +215,36 @@ internal static class TelegramChainMapParitySelfTest
                 NormalizeNumber(KioskConvert(TelegramChainConversion.SelectByDueFlag, values)));
         }
 
+        // 수정 허용 유무 선택(SPEC 20261119 p.14 — 800000 #15) — [#45, #44, #25, #27, #52]. 'P' → #52 / 'Y'·'N' → #44로 #25·#27 / 그 밖 빈 칸.
+        var modifyFlagSamples = new string[][]
+        {
+            new[] { "P", "B", "150000", "160000", "120000" },
+            new[] { "P", "A", "150000", "160000", "120000" },
+            new[] { "Y", "B", "150000", "160000", "120000" },
+            new[] { "Y", "A", "150000", "160000", "120000" },
+            new[] { "N", "B", "150000", "160000", "120000" },
+            new[] { "N", "A", "150000", "160000", "120000" },
+            new[] { "Y", string.Empty, "150000", "160000", "120000" },
+            new[] { "N", "1", "150000", "160000", "120000" },
+            new[] { string.Empty, "B", "150000", "160000", "120000" },
+            new[] { "X", "B", "150000", "160000", "120000" },
+            new[] { "p", "B", "150000", "160000", "120000" },
+            new[] { "P", "B", "150000", "160000", string.Empty },
+            new[] { "P", "B", "150000", "160000", "   " },
+            new[] { "P", "B", "150000", "160000", "000000000000000" },
+            new[] { "P", "B", "150000", "160000", "0" },
+            new[] { "P", "A", "150000", "160000", "000000000120000" },
+            new[] { "Y", "B", "150000", "160000", "000000000000000" },
+            new[] { "P", "B", "000000004500000", "000000004500000", "000000004000000" },
+        };
+        foreach (string[] values in modifyFlagSamples)
+        {
+            string label = "[" + string.Join("|", values.Select(v => $"\"{v}\"")) + "]";
+            Compare($"수정 허용 유무 선택 {label}",
+                NormalizeNumber(TelegramFieldChainConverter.Convert(FieldChainConversion.SelectByModifyFlag, values, 15)),
+                NormalizeNumber(KioskConvert(TelegramChainConversion.SelectByModifyFlag, values)));
+        }
+
         // 그대로 옮김(Direct/RepresentationChange/Widen ↔ Copy) — 값이 그대로여야 한다.
         foreach (string value in new[] { "000000003915", "9001011649195", "김테스트", "2610510", "001" })
         {
@@ -236,7 +271,7 @@ internal static class TelegramChainMapParitySelfTest
 
         bool ok = problems.Count == 0;
         if (ok)
-            FileLogger.Info($"{Tag} 변환 결과 대조 — 샘플 {samples}건(절삭 {truncateSamples.Length}, 합산 두 규칙 {sumSamples.Length * 2 + 2}, 목록 {listSamples.Length * 2}, 납기 내후 선택 {dueFlagSamples.Length}, 그대로 옮김 15) 전부 일치");
+            FileLogger.Info($"{Tag} 변환 결과 대조 — 샘플 {samples}건(절삭 {truncateSamples.Length}, 합산 두 규칙 {sumSamples.Length * 2 + 2}, 목록 {listSamples.Length * 2}, 납기 내후 선택 {dueFlagSamples.Length}, 수정 허용 유무 선택 {modifyFlagSamples.Length}, 그대로 옮김 15) 전부 일치");
         return ok;
     }
 

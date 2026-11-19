@@ -115,6 +115,26 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
     private PosTelegram? _lastResponseTelegram;
 
     /// <summary>
+    /// Phase 52(PRD §18.1-1·§18.2) — 이번 전송에서 <b>실제로 보낸 요청 전문</b>의 사본(송신 스냅샷). 출처가 요청인 연쇄
+    /// 항목(<see cref="TelegramFieldChainMap.ChainEntry.SourceIsRequest"/> — 902614 #27 ← 800000 요청 #15)이 읽는다.
+    /// 화면 칸의 현재 값이 아니라 이 사본을 읽어, 보낸 뒤 사용자가 칸을 고쳐도 다음 전문에는 실제로 조회한 값이 간다.
+    /// <see cref="_lastResponseTelegram"/>과 같은 수명 규칙(전송 시작·<see cref="Regenerate"/>에서 비움, 창 생존 기간 메모리만).
+    /// 결제창 요청에는 kiosk 필드만 있어 카드 정보가 없다.
+    /// </summary>
+    private PosTelegram? _lastSentRequestTelegram;
+
+    /// <summary>연쇄 적용·비움(<see cref="ApplyChainedValue"/>/<see cref="ClearChainedValue"/>)으로 값이 바뀌는 중인지 —
+    /// 사용자가 직접 고친 편집과 구분해 <see cref="RequestSourcedChainEditHint"/> 안내를 띄울지 정한다(Phase 52).</summary>
+    private int _chainApplyDepth;
+
+    /// <summary>
+    /// Phase 52(PRD §18.2) — 출처가 다른 전문의 요청인 연쇄 칸(902614 #27 납부 세액)을 사용자가 직접 고쳤을 때 상태 메시지
+    /// 자리에 보이는 안내. 막지는 않는다(순서·값을 강제하지 않는 원칙, PRD §13.4).
+    /// </summary>
+    internal const string RequestSourcedChainEditHint =
+        "금액을 바꾸려면 800000 #15를 고쳐 800000부터 다시 보내세요(#28 수수료가 이전 금액 기준입니다).";
+
+    /// <summary>
     /// 요청 본문을 보내고 응답 본문을 받는 전송 함수. 운영 경로는 <see langword="null"/>(기본 =
     /// <see cref="PosClient"/>로 localhost:8002 왕복, PRD §12.4). <b>자가진단 전용 주입점</b>이다 — 결과 신호
     /// (<see cref="SendCompleted"/>)의 실패 분기(#7≠000, 파싱 실패, 전송 예외)는 스텁 VAN이 항상 <c>000</c>만
@@ -203,6 +223,14 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
     [ObservableProperty]
     private bool statusBadgeIsError;
 
+    /// <summary>Phase 52(PRD §18.3) — 배지 색조 — true면 주의색("확인 필요 {코드}", 승인됐을 수 있음). 다른 두 색조와 동시에
+    /// true가 될 수 없다. 표시 전용(결과 판정은 거절 그대로).</summary>
+    [ObservableProperty]
+    private bool statusBadgeIsCaution;
+
+    /// <summary>Phase 52(PRD §18.3) — "확인 필요" 해설띠 ③ 출처 줄 뒤에 붙는 문구.</summary>
+    internal const string ResultCheckSourceSuffix = " · 승인됐을 수 있으니 결과를 확인하세요";
+
     /// <summary>
     /// Phase 45(PRD §17.2) — 응답 파싱 성공 시의 응답코드 해설띠. 전송 시작·<see cref="Regenerate"/>·파싱 실패·전송 예외에서
     /// <see langword="null"/>로 비운다. 표시 전용이라 <see cref="SendCompleted"/> 판정(<c>#7 == "000"</c>)에는 영향이 없다.
@@ -251,6 +279,7 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
         // 뜨고 좌측의 빨간 "전송 실패: ..." StatusMessage와 모순됐다. IsStatusError를 먼저 봐서 두
         // 경로 다 "오류" 배지가 뜨게 한다 — "미전송"은 이제 IsStatusError 없이 그냥 한 번도 안 보낸
         // 초기 상태(Regenerate 직후)에만 해당한다.
+        StatusBadgeIsCaution = false;
         if (IsSending)
         {
             StatusBadgeText = "전송 중";
@@ -268,6 +297,14 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
             StatusBadgeText = "미전송";
             StatusBadgeIsPositive = false;
             StatusBadgeIsError = false;
+        }
+        else if (ResponseCodeBand is { RequiresResultCheck: true } checkBand)
+        {
+            // Phase 52(PRD §18.3) — Q24·Q26·Q27·Q28은 승인됐을 수 있어 "거절" 대신 "확인 필요"(주의색). 판정은 거절 그대로.
+            StatusBadgeText = "확인 필요 " + checkBand.Code;
+            StatusBadgeIsPositive = false;
+            StatusBadgeIsError = false;
+            StatusBadgeIsCaution = true;
         }
         else if (ResponseCodeBand is { } band)
         {
@@ -350,8 +387,9 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
             ApplyChainedValue(entry.Key, entry.Value);
 
         // _lastResponseTelegram을 비운다 — HasResponse=false인데 이전 응답이 캐시에 남아 있으면 다른
-        // 탭이 그 값을 계속 읽어가는 모순이 생긴다(PRD §13.6).
+        // 탭이 그 값을 계속 읽어가는 모순이 생긴다(PRD §13.6). 송신 스냅샷도 같은 이유로 비운다(Phase 52).
         _lastResponseTelegram = null;
+        _lastSentRequestTelegram = null;
         ResponseCodeBand = null;
 
         ResponseRows.Clear();
@@ -372,7 +410,15 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
 
         // Phase 40 P40-3 — 값이 비면(예: 입력이 비어 SumAllRequired가 빈 칸을 낸 902614 #29) 연쇄 색도 남기지 않는다.
         row.IsChainedField = value.Length > 0;
-        row.Value = value; // Value setter가 OnRequestRowValueChanged를 통해 _requestTelegram.Write까지 반영.
+        _chainApplyDepth++;
+        try
+        {
+            row.Value = value; // Value setter가 OnRequestRowValueChanged를 통해 _requestTelegram.Write까지 반영.
+        }
+        finally
+        {
+            _chainApplyDepth--;
+        }
     }
 
     /// <summary>
@@ -404,13 +450,25 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
 
         row.Options = Array.Empty<PosFieldOption>();
         row.IsChainedField = false;
-        row.Value = string.Empty;
+        _chainApplyDepth++;
+        try
+        {
+            row.Value = string.Empty;
+        }
+        finally
+        {
+            _chainApplyDepth--;
+        }
     }
 
     /// <summary>Phase 30 P30-4(PRD §13.6) — 다른 탭(<see cref="PaymentScreenViewModel"/>)이 이 응답을
     /// 읽어 연쇄를 적용할 때 쓴다. 선행 응답이 없으면 null을 돌려주고, 호출자는 그 필드를 건드리지 않는다
     /// (PRD §13.4 — 순서를 강제하지 않는다).</summary>
     internal string? TryReadResponseField(int fieldNumber) => _lastResponseTelegram?.Read(fieldNumber);
+
+    /// <summary>Phase 52(PRD §18.2) — 이번 전송에서 실제로 보낸 요청의 필드 값(송신 스냅샷 <see cref="_lastSentRequestTelegram"/>).
+    /// 보낸 적이 없거나 비워졌으면 null. 출처가 요청인 연쇄 항목만 쓴다.</summary>
+    internal string? TryReadSentRequestField(int fieldNumber) => _lastSentRequestTelegram?.Read(fieldNumber);
 
     /// <summary>Phase 30 P30-4 — 같은 전문 내부 자기참조 합산(현재 902614 #29 = #27+#28 1건)에 쓴다.</summary>
     internal string ReadRequestField(int fieldNumber) => _requestTelegram.Read(fieldNumber);
@@ -452,7 +510,8 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
     }
 
     /// <summary>Phase 40 후속(2026-10-06, PRD §14.2) — 이 탭이 대상인 연쇄 항목마다 빈 칸에 보일 출처 안내 문구를
-    /// 만든다. 다른 전문에서 오면 "← 501008 응답", 같은 전문 안에서 계산하면 "← #27 + #28". 필드번호는 연쇄 표에서
+    /// 만든다. 다른 전문 응답에서 오면 "← 501008 응답", 다른 전문의 보낸 요청에서 오면 "← 800000 #15"(Phase 52, PRD §18.2),
+    /// 같은 전문 안에서 계산하면 "← #27 + #28". 필드번호는 연쇄 표에서
     /// 얻는다(하드코딩 없음). 화면 문구라 Protocol 계층(<see cref="TelegramFieldChainMap"/>)이 아니라 여기 둔다.</summary>
     private Dictionary<int, string> BuildChainSourceHints()
     {
@@ -464,7 +523,9 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
 
             hints[entry.TargetFieldNumber] = entry.SourceTelegram == entry.TargetTelegram
                 ? "← " + string.Join(" + ", entry.SourceFieldNumbers.Select(n => $"#{n}"))
-                : $"← {entry.SourceTelegram} 응답";
+                : entry.SourceIsRequest
+                    ? $"← {entry.SourceTelegram} " + string.Join(" + ", entry.SourceFieldNumbers.Select(n => $"#{n}"))
+                    : $"← {entry.SourceTelegram} 응답";
         }
         return hints;
     }
@@ -509,8 +570,22 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
         {
             StatusMessage = $"연쇄 재계산 실패(필드 #{row.Number} 변경으로 유발됨): {ex.Message}";
             IsStatusError = true;
+            return;
+        }
+
+        // Phase 52(PRD §18.2) — 출처가 다른 전문의 요청인 칸(902614 #27)을 사용자가 직접 고치면 안내만 한다(막지 않음).
+        // 연쇄 적용·비움으로 바뀐 경우(_chainApplyDepth > 0)는 사용자 편집이 아니므로 띄우지 않는다.
+        if (_chainApplyDepth == 0 && IsRequestSourcedChainTarget(row.Number))
+        {
+            StatusMessage = RequestSourcedChainEditHint;
+            IsStatusError = false;
         }
     }
+
+    /// <summary>이 탭에서 <paramref name="fieldNumber"/>가 출처가 다른 전문의 <b>요청</b>인 연쇄 대상인지(연쇄 표에서 판단).</summary>
+    private bool IsRequestSourcedChainTarget(int fieldNumber) =>
+        TelegramFieldChainMap.Entries.Any(e =>
+            e.SourceIsRequest && e.TargetTelegram == _schema.TransactionTypeCode && e.TargetFieldNumber == fieldNumber);
 
     /// <summary>같은 전문(현재는 902614뿐) 안에서 방금 바뀐 필드를 출처로 삼는 연쇄를 재계산한다
     /// (PRD §13.7 — 현재 #29 = #27+#28 1건). 다른 전문에서 오는 연쇄는 <see cref="PaymentScreenViewModel"/>
@@ -549,6 +624,7 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
         // — 전송 중에는 "아직 이번 전송의 새 응답이 없다"는 상태가 맞다.
         HasResponse = false;
         _lastResponseTelegram = null;
+        _lastSentRequestTelegram = null;
         ResponseCodeBand = null;
 
         // Phase 40 P40-3 — SendCompleted를 정확히 한 번만 올리기 위한 표지. 응답이 온 경로는 아래 try 안에서
@@ -561,6 +637,8 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
             RefreshPerSendCommonFields();
 
             byte[] requestBody = _requestTelegram.ToBody();
+            // Phase 52 — 이번에 실제로 나가는 요청의 사본(송신 스냅샷). 보낸 뒤 칸을 고쳐도 이 값은 그대로다.
+            _lastSentRequestTelegram = _requestTelegram.Clone();
             TimeSpan timeout = _responseTimeoutProvider();
 
             byte[] responseBody;
@@ -714,8 +792,12 @@ public sealed partial class PaymentTelegramTabViewModel : ObservableObject
                 : $"세부 {detailCode} · {PosResponseCodeCatalog.DescribeCardInfoDetail(detailCode) ?? "정의되지 않은 코드"}";
         }
 
+        // Phase 52(PRD §18.3) — "확인 필요" 코드는 ③ 출처 줄 뒤에 결과 확인 안내를 붙인다.
+        bool requiresResultCheck = info.RequiresResultCheck;
         return new ResponseCodeBand(
-            info.IsSuccess, info.DisplayCode, $"{info.DisplayCode} · {info.DisplayDescription}", detail, info.SourceLabel);
+            info.IsSuccess, info.DisplayCode, $"{info.DisplayCode} · {info.DisplayDescription}", detail,
+            requiresResultCheck ? info.SourceLabel + ResultCheckSourceSuffix : info.SourceLabel,
+            requiresResultCheck);
     }
 
     /// <summary>응답 패널 = kiosk 외 주체가 하나라도 있는 필드 중 원캡 담당은 제외(800000 #14 예외

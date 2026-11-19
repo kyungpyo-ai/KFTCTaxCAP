@@ -122,8 +122,8 @@ public sealed partial class PaymentScreenViewModel : ObservableObject
 
     /// <summary>
     /// Phase 40 P40-3(PRD §14.3) — <paramref name="sourceTab"/>이 실패했을 때, <b>출처가 그 전문인 항목의 대상
-    /// 필드만</b> 빈 칸으로 되돌린다(다른 출처에서 온 값은 건드리지 않는다 — 예: 800000 실패 시 902614 #28/#33/#34만
-    /// 비우고 501008에서 온 #14~#27은 유지). 자기참조 항목(902614 #29)은 출처가 같은 전문의 요청 필드라 여기서
+    /// 필드만</b> 빈 칸으로 되돌린다(다른 출처에서 온 값은 건드리지 않는다 — 예: 800000 실패 시 902614 #27(800000 요청 #15
+    /// 출처, Phase 52)/#28/#33/#34만 비우고 501008에서 온 #14~#26 등은 유지). 자기참조 항목(902614 #29)은 출처가 같은 전문의 요청 필드라 여기서
     /// 직접 비우지 않는다 — 입력(#27/#28)이 비워지면 <see cref="PaymentTelegramTabViewModel"/>의 자기참조 재계산
     /// (SumAllRequired)이 알아서 빈 칸으로 만든다.
     /// </summary>
@@ -262,7 +262,11 @@ public sealed partial class PaymentScreenViewModel : ObservableObject
     /// 가 그 탭 내부에서 자동으로 처리하므로 여기서 건드릴 필요가 없다.
     ///
     /// <b>값을 직접 고친 뒤 앞 전문을 재전송하면 덮어쓴다</b>(2026-09-22 확정, PRD §13.3) — 연쇄가 최신
-    /// 응답을 반영하는 것이 이 기능의 목적이라 의도된 동작이다.</summary>
+    /// 응답을 반영하는 것이 이 기능의 목적이라 의도된 동작이다.
+    ///
+    /// Phase 52(PRD §18.2) — 출처가 요청인 항목(<see cref="TelegramFieldChainMap.ChainEntry.SourceIsRequest"/>, 902614 #27 ←
+    /// 800000 #15)은 출처 탭이 <b>이번에 실제로 보낸 요청</b>(송신 스냅샷)에서 읽는다. 적용 시점은 응답 항목과 같다(출처 전문
+    /// 응답 <c>#7</c> = <c>000</c>). 실패 시 비움(<see cref="ClearChainedFrom"/>)도 출처 전문 기준이라 그대로 맞는다.</summary>
     private void ApplyChainMappingsFrom(PaymentTelegramTabViewModel sourceTab)
     {
         foreach (TelegramFieldChainMap.ChainEntry entry in TelegramFieldChainMap.Entries)
@@ -278,7 +282,9 @@ public sealed partial class PaymentScreenViewModel : ObservableObject
             bool allAvailable = true;
             foreach (int sourceFieldNumber in entry.SourceFieldNumbers)
             {
-                string? value = sourceTab.TryReadResponseField(sourceFieldNumber);
+                string? value = entry.SourceIsRequest
+                    ? sourceTab.TryReadSentRequestField(sourceFieldNumber)
+                    : sourceTab.TryReadResponseField(sourceFieldNumber);
                 if (value is null) { allAvailable = false; break; }
                 sourceValues.Add(value);
             }

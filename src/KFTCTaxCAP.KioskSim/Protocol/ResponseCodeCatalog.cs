@@ -8,7 +8,8 @@ namespace KFTCTaxCAP.KioskSim.Protocol
     ///
     /// 전산설계서(SPEC) 응답코드 장을 옮겨 적은 참고용 사본이다 — SPEC이 바뀌면 이 표도 손으로 맞춰야 한다.
     /// KFTCVAN 승인 응답(<c>V</c> + 2자리)의 내용은 생성된 <see cref="KftcVanApprovalCodeTable"/>을 쓴다.
-    /// 모르는 코드는 추측하지 않고 "정의되지 않은 코드"로 알린다. 문구는 SPEC 20261013판 3장 원문 그대로(‘ ’ 포함).
+    /// 모르는 코드는 추측하지 않고 "정의되지 않은 코드"로 알린다. 문구는 SPEC 20261013판 3장 원문 그대로(‘ ’ 포함),
+    /// <c>Q</c> + 2자리(인터넷지로 처리 중 오류)는 SPEC 20261119판 p.24 원문 그대로.
     /// </summary>
     public static class ResponseCodeCatalog
     {
@@ -59,6 +60,31 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             ["368"] = "입력 내역 불충분으로 조회 불가(연대 납부)",
             ["369"] = "입력 내역 불충분으로 수납 불가(연대 납부)",
         };
+
+        // 인터넷지로 처리 중 오류(SPEC 20261119판 p.24 "인터넷지로 처리 중 오류 사항 SET"). Q25는 없다.
+        private static readonly Dictionary<string, string> InternetGiroProcessingTable = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["Q21"] = "해당 카드사 혹은 관련 시스템 장애",
+            ["Q22"] = "영업시간 종료 후 승인 취소",
+            ["Q23"] = "관련 시스템 장애",
+            ["Q24"] = "납부확인증 확인필요",
+            ["Q26"] = "납부확인증 확인필요",
+            ["Q27"] = "납부처리 중 (납부성공여부 확인필요)",
+            ["Q28"] = "납부처리 중 (납부성공여부 확인필요)",
+            ["Q29"] = "국세 신용카드 납부한도 금액 초과",
+            ["Q30"] = "당월 취소 한도 부족",
+            ["Q99"] = "정의되지 않은 오류",
+        };
+
+        /// <summary>
+        /// 승인됐을 수 있어 결과 확인이 필요한 코드(납부확인증/납부성공여부 확인필요). 승인 성공은 여전히 "000"뿐이지만,
+        /// 이 코드를 받으면 같은 납부를 바로 다시 보내지 말고 처리 결과를 먼저 확인해야 한다(이중 납부 방지).
+        /// </summary>
+        private static readonly HashSet<string> ResultCheckCodes = new HashSet<string>(StringComparer.Ordinal) { "Q24", "Q26", "Q27", "Q28" };
+
+        /// <summary>결과 확인이 필요한 코드인가(<see cref="ResultCheckCodes"/>).</summary>
+        public static bool RequiresResultCheck(string? code)
+            => ResultCheckCodes.Contains(code == null ? string.Empty : code.Trim());
 
         private static readonly Dictionary<string, string> KftcVanRelayTable = new Dictionary<string, string>(StringComparer.Ordinal)
         {
@@ -158,7 +184,8 @@ namespace KFTCTaxCAP.KioskSim.Protocol
 
         /// <summary>
         /// 응답 코드를 <c>{내용} · {출처}</c>로 바꾼다. 표에 없으면 <c>정의되지 않은 코드 · {출처}</c>,
-        /// 빈 값은 <c>정의되지 않은 코드(빈 값)</c>.
+        /// 빈 값은 <c>정의되지 않은 코드(빈 값)</c>. 결과 확인이 필요한 코드(<see cref="RequiresResultCheck"/>)는 끝에
+        /// <c> (결과 확인 필요)</c>를 붙인다.
         /// </summary>
         public static string Describe(string? code)
         {
@@ -189,6 +216,11 @@ namespace KFTCTaxCAP.KioskSim.Protocol
                         source = "서버 응답";
                     }
                 }
+                else if (c0 == 'Q' && IsUpperAlnum(trimmed[1]) && IsUpperAlnum(trimmed[2]))
+                {
+                    InternetGiroProcessingTable.TryGetValue(trimmed, out description);
+                    source = "인터넷지로 처리 중 오류";
+                }
                 else if ((c0 == 'M' || c0 == 'N') && IsUpperAlnum(trimmed[1]) && IsUpperAlnum(trimmed[2]))
                 {
                     KftcVanRelayTable.TryGetValue(trimmed, out description);
@@ -216,7 +248,8 @@ namespace KFTCTaxCAP.KioskSim.Protocol
                 }
             }
 
-            return (description ?? "정의되지 않은 코드") + " · " + source;
+            return (description ?? "정의되지 않은 코드") + " · " + source
+                + (RequiresResultCheck(trimmed) ? " (결과 확인 필요)" : string.Empty);
         }
 
         /// <summary>800000 API 세부 응답코드(<c>#27</c>)의 내용. 없으면 null(공백 처리는 호출자).</summary>

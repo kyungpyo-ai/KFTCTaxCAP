@@ -49,6 +49,7 @@ internal static class PaymentChainBehaviorSelfTest
             ok &= RunTransportExceptionAndParseFailClear();
             ok &= RunInstallmentOptionsAndDirectInput();
             ok &= RunHasResponseOrderAndReceiptPath();
+            ok &= RunPartialPaymentAmountChain();
             FileLogger.Info($"{Tag} 완료 — 종합={(ok ? "통과" : "실패")}");
         }
         catch (Exception ex)
@@ -76,6 +77,12 @@ internal static class PaymentChainBehaviorSelfTest
             [Notice] = Mode.Success, [CardInfo] = Mode.Success, [Approval] = Mode.Success,
         };
 
+        /// <summary>Phase 52 — 정상 응답을 만든 뒤 전문별로 응답 필드를 덮어쓴다(예: 501008 #45='P', #52 잔여 금액).</summary>
+        public Dictionary<string, Action<PosTelegram>> ResponseEdits { get; } = new();
+
+        /// <summary>Phase 52 — 전문별 마지막으로 받은 요청 본문(전송 원문 확인용).</summary>
+        public Dictionary<string, PosTelegram> LastRequests { get; } = new();
+
         public Task<byte[]> Send(byte[] body, TimeSpan timeout)
         {
             PosRequestParseOutcome parsed = PosRequestTelegram.Parse(body);
@@ -83,6 +90,7 @@ internal static class PaymentChainBehaviorSelfTest
                 throw new InvalidOperationException($"대역이 요청을 파싱하지 못함: {parsed.ErrorCode}");
 
             PosTelegram request = parsed.Telegram.Telegram;
+            LastRequests[parsed.Telegram.TransactionTypeCode] = request.Clone();
             Mode mode = Modes[parsed.Telegram.TransactionTypeCode];
             switch (mode)
             {
@@ -99,6 +107,8 @@ internal static class PaymentChainBehaviorSelfTest
             response.Write(6, "C");
             response.Write(7, mode == Mode.BadCode ? "111" : "000");
             response.Write(8, now.ToString("yyMMddHHmmss"));
+            if (ResponseEdits.TryGetValue(parsed.Telegram.TransactionTypeCode, out Action<PosTelegram>? edit))
+                edit(response);
             return Task.FromResult(response.ToBody());
         }
     }
@@ -184,7 +194,7 @@ internal static class PaymentChainBehaviorSelfTest
         bool ok = true;
 
         string bad = string.Join(",", TelegramFieldChainMap.Entries.Where(e => !IsBlankUnchained(h, e)).Select(Tx));
-        ok &= Check("① 창 생성 직후 연쇄 대상 필드(표 전체 25건)는 전부 빈 칸·연쇄 표시 없음·목록 없음", bad.Length == 0, $"빈 칸이 아닌 항목: {bad}");
+        ok &= Check($"① 창 생성 직후 연쇄 대상 필드(표 전체 {TelegramFieldChainMap.Entries.Count}건)는 전부 빈 칸·연쇄 표시 없음·목록 없음", bad.Length == 0, $"빈 칸이 아닌 항목: {bad}");
 
         // 비연쇄 kiosk 필드는 생성기 값이 그대로 있다(생성기는 손대지 않았다).
         PaymentTelegramTabViewModel t902 = h.Tab(Approval);
@@ -206,10 +216,15 @@ internal static class PaymentChainBehaviorSelfTest
             PosFieldRowViewModel row = Row(h.Tab(e.TargetTelegram), e.TargetFieldNumber);
             string expected = e.SourceTelegram == e.TargetTelegram
                 ? "← " + string.Join(" + ", e.SourceFieldNumbers.Select(n => $"#{n}"))
-                : $"← {e.SourceTelegram} 응답";
+                : e.SourceIsRequest
+                    ? $"← {e.SourceTelegram} " + string.Join(" + ", e.SourceFieldNumbers.Select(n => $"#{n}"))
+                    : $"← {e.SourceTelegram} 응답";
             return row.ChainSourceHint != expected || !row.ShowChainHint;
         }).Select(Tx));
-        ok &= Check("① 연쇄 대상 25칸 모두 출처 안내 문구 표시(예: \"← 501008 응답\", 902614 #29 \"← #27 + #28\")", wrongHint.Length == 0, wrongHint);
+        ok &= Check($"① 연쇄 대상 {TelegramFieldChainMap.Entries.Count}칸 모두 출처 안내 문구 표시(예: \"← 501008 응답\", 902614 #29 \"← #27 + #28\")", wrongHint.Length == 0, wrongHint);
+        ok &= Check("① 902614 #27 안내 문구 = \"← 800000 #15\", 800000 #15 = \"← 501008 응답\"(Phase 52)",
+            Row(t902, 27).ChainSourceHint == "← 800000 #15" && Row(h.Tab(CardInfo), 15).ChainSourceHint == "← 501008 응답",
+            $"902614 #27=\"{Row(t902, 27).ChainSourceHint}\", 800000 #15=\"{Row(h.Tab(CardInfo), 15).ChainSourceHint}\"");
         int hintedNonChain = h.ViewModel.Tabs.Sum(t => t.RequestRows.Count(r =>
             !chainRowNumbers.Contains($"{t.TransactionTypeCode}#{r.Number}") && (r.ChainSourceHint is not null || r.ShowChainHint)));
         ok &= Check("① 비연쇄 칸에는 안내 문구 없음", hintedNonChain == 0, $"{hintedNonChain}칸");
@@ -245,7 +260,8 @@ internal static class PaymentChainBehaviorSelfTest
         PaymentTelegramTabViewModel t902 = h.Tab(Approval);
         string untouched = NotBlankUnchained(h, FedBy(CardInfo).Concat(TargetsOf(Approval).Where(e => e.SourceTelegram == Approval)));
         ok &= Check("② 800000 출처 항목(902614 #28/#33/#34)과 #29는 아직 빈 칸(#28이 비어 #29도 비어 있음)", untouched.Length == 0, untouched);
-        ok &= Check("② 902614 #27은 채워졌고 #29는 #28 없이 계산되지 않음", Row(t902, 27).Value.Length > 0 && Row(t902, 29).Value.Length == 0 && !Row(t902, 29).IsChainedField);
+        ok &= Check("② 800000 #15는 채워졌고 902614 #27(← 800000 요청 #15)·#29는 800000 전이라 빈 칸(Phase 52)",
+            Row(h.Tab(CardInfo), 15).Value.Length > 0 && Row(t902, 27).Value.Length == 0 && Row(t902, 29).Value.Length == 0 && !Row(t902, 29).IsChainedField);
         return ok;
     }
 
@@ -273,10 +289,11 @@ internal static class PaymentChainBehaviorSelfTest
         ok &= Check("③ 501008 #7=111 → SendCompleted=Failed 1회, 응답은 받았으므로 HasResponse=true(의미 불변)",
             h.Events.SequenceEqual(new[] { "501008:Failed" }) && h.Tab(Notice).HasResponse, string.Join(",", h.Events));
         string stillFilled = NotBlankUnchained(h, FedBy(Notice));
-        ok &= Check("③ 501008 출처 항목(902614 #14~#27·#30·#31·#37·공통부 #11/#12, 800000 #15/#16)은 빈 칸·연쇄 표시 해제", stillFilled.Length == 0, stillFilled);
-        ok &= Check("③ #27이 비어 902614 #29도 빈 칸·연쇄 표시 해제", Row(t902, 29).Value.Length == 0 && !Row(t902, 29).IsChainedField);
+        ok &= Check("③ 501008 출처 항목(902614 #14~#26·#30·#31·#37·공통부 #11/#12, 800000 #15/#16)은 빈 칸·연쇄 표시 해제", stillFilled.Length == 0, stillFilled);
+        ok &= Check("③ 902614 #27(출처 800000 요청)과 #29는 남음 — 501008이 실패해도 #27은 남는다(PRD §18.2)",
+            Row(t902, 27).Value.Length > 0 && Row(t902, 27).IsChainedField && Row(t902, 29).Value.Length > 0 && Row(t902, 29).IsChainedField);
         string noHint = string.Join(",", FedBy(Notice).Where(e => !Row(h.Tab(e.TargetTelegram), e.TargetFieldNumber).ShowChainHint).Select(Tx));
-        ok &= Check("③ 비워진 501008 출처 칸과 #29에 출처 안내 문구가 다시 보임", noHint.Length == 0 && Row(t902, 29).ShowChainHint, noHint);
+        ok &= Check("③ 비워진 501008 출처 칸에 출처 안내 문구가 다시 보임", noHint.Length == 0, noHint);
         string hintOnFilled = string.Join(",", FedBy(CardInfo).Where(e => Row(h.Tab(e.TargetTelegram), e.TargetFieldNumber).ShowChainHint).Select(Tx));
         ok &= Check("③ 값이 남아 있는 800000 출처 칸에는 안내 문구 없음", hintOnFilled.Length == 0, hintOnFilled);
         string after800 = string.Join("|", FedBy(CardInfo).Select(e => Row(h.Tab(e.TargetTelegram), e.TargetFieldNumber).Value));
@@ -309,11 +326,11 @@ internal static class PaymentChainBehaviorSelfTest
         h.Send(CardInfo);
 
         ok &= Check("④ 800000 #7=111 → Failed", h.Events.SequenceEqual(new[] { "800000:Failed" }), string.Join(",", h.Events));
-        ok &= Check("④ 902614 #28/#33/#34 빈 칸·연쇄 표시 해제·#34 목록 비움",
+        ok &= Check("④ 902614 #27/#28/#33/#34 빈 칸·연쇄 표시 해제·#34 목록 비움(#27은 Phase 52부터 800000 출처)",
             NotBlankUnchained(h, FedBy(CardInfo)).Length == 0, NotBlankUnchained(h, FedBy(CardInfo)));
         ok &= Check("④ #28이 비어 #29도 빈 칸·연쇄 표시 해제", Row(t902, 29).Value.Length == 0 && !Row(t902, 29).IsChainedField);
         string noticeAfter = string.Join("|", FedBy(Notice).Select(e => Row(h.Tab(e.TargetTelegram), e.TargetFieldNumber).Value));
-        ok &= Check("④ 501008에서 온 값(#14~#27 등)은 그대로 유지", noticeAfter == noticeValues && Row(t902, 27).Value.Length > 0 && Row(t902, 27).IsChainedField);
+        ok &= Check("④ 501008에서 온 값(902614 #14~#26 등, 800000 #15/#16)은 그대로 유지", noticeAfter == noticeValues && Row(t902, 14).IsChainedField);
         return ok;
     }
 
@@ -343,7 +360,8 @@ internal static class PaymentChainBehaviorSelfTest
                 : h.Tab(Notice).HasResponse && h.Tab(Notice).IsStatusError;
             ok &= Check($"⑤ {label} — HasResponse 기존 의미 유지(예외=false, 파싱 실패=true) + 오류 표시", hasResponseOk,
                 $"HasResponse={h.Tab(Notice).HasResponse}, IsStatusError={h.Tab(Notice).IsStatusError}");
-            ok &= Check($"⑤ {label} — 501008 출처 항목만 비움(#29 포함)", NotBlankUnchained(h, FedBy(Notice)).Length == 0 && Row(t902, 29).Value.Length == 0,
+            ok &= Check($"⑤ {label} — 501008 출처 항목만 비움(#27·#29는 800000 출처라 남음, Phase 52)",
+                NotBlankUnchained(h, FedBy(Notice)).Length == 0 && Row(t902, 27).Value.Length > 0 && Row(t902, 29).Value.Length > 0,
                 NotBlankUnchained(h, FedBy(Notice)));
             string cardAfter = string.Join("|", FedBy(CardInfo).Select(e => Row(h.Tab(e.TargetTelegram), e.TargetFieldNumber).Value));
             ok &= Check($"⑤ {label} — 800000 출처 항목은 유지", cardAfter == card && Row(t902, 34).HasOptions);
@@ -462,6 +480,92 @@ internal static class PaymentChainBehaviorSelfTest
         h.Transport.Modes[Approval] = Mode.Throw;
         h.Send(Approval);
         ok &= Check("⑦ 902614 전송 예외 → Failed·HasResponse=false·출력 없음", h.Events.Last() == "902614:Failed" && !t902.HasResponse && h.Printer.CallCount == 1);
+        return ok;
+    }
+
+    // ------------------------------------------------------------------
+    // 시나리오 8 — Phase 52 분할 납부 금액 규칙(PRD §18.2): 800000 #15 ← 501008 #45 규칙, 902614 #27 ← 800000 보낸 요청 #15
+    // ------------------------------------------------------------------
+    private static bool RunPartialPaymentAmountChain()
+    {
+        bool ok = true;
+        const string full = "4500000";      // 501008 #25 납기내 금액(고지 전체)
+        const string after = "4600000";     // 501008 #27 납기후 금액
+        const string remaining = "4000000"; // 501008 #52 잔여 납부할 금액(2026-11-18 실서버 'P' 건과 같은 금액)
+
+        using (var h = new Harness(81))
+        {
+            h.Transport.ResponseEdits[Notice] = r =>
+            {
+                r.Write(45, "P"); r.Write(44, "B"); r.Write(25, full); r.Write(27, after); r.Write(51, "500000"); r.Write(52, remaining);
+            };
+            PaymentTelegramTabViewModel card = h.Tab(CardInfo);
+            PaymentTelegramTabViewModel t902 = h.Tab(Approval);
+
+            h.Send(Notice);
+            ok &= Check("⑧ 501008 #45='P' → 800000 #15 = #52 잔여 납부할 금액",
+                Row(card, 15).Value == h.Tab(Notice).TryReadResponseField(52) && long.Parse(Row(card, 15).Value) == long.Parse(remaining)
+                && Row(card, 15).IsChainedField, $"800000 #15=\"{Row(card, 15).Value}\"");
+
+            string sent15 = Row(card, 15).Value;
+            h.Send(CardInfo);
+            string wire15 = h.Transport.LastRequests[CardInfo].Read(15);
+            ok &= Check("⑧ 800000 #7=000 → 902614 #27 = 800000으로 보낸 #15(전송 원문과 같음)",
+                Row(t902, 27).Value == sent15 && wire15 == sent15 && Row(t902, 27).IsChainedField,
+                $"보낸 #15=\"{wire15}\", 902614 #27=\"{Row(t902, 27).Value}\"");
+            ok &= Check("⑧ 902614 #29 = #27 + #28",
+                Row(t902, 29).Value.Length > 0
+                && long.Parse(Row(t902, 29).Value) == long.Parse(Row(t902, 27).Value) + long.Parse(Row(t902, 28).Value));
+            ok &= Check("⑧ 연쇄 적용으로 채워진 902614 #27에는 수동 수정 안내가 뜨지 않음",
+                t902.StatusMessage != PaymentTelegramTabViewModel.RequestSourcedChainEditHint, $"상태=\"{t902.StatusMessage}\"");
+
+            // 보낸 뒤 800000 칸을 고쳐도 902614 #27은 보낸 값(송신 스냅샷)이다.
+            Row(card, 15).Value = "3000000";
+            ok &= Check("⑧ 800000 전송 뒤 800000 #15 칸을 고쳐도 902614 #27은 보낸 값 그대로",
+                Row(t902, 27).Value == sent15, $"902614 #27=\"{Row(t902, 27).Value}\"");
+
+            // 고친 값으로 800000을 다시 보내면 그 값이 902614 #27로 간다(납부자 금액 수정 흐름).
+            h.Send(CardInfo);
+            ok &= Check("⑧ 고친 800000 #15(3000000)로 다시 보내면 902614 #27 = 3000000",
+                long.Parse(Row(t902, 27).Value) == 3000000 && h.Transport.LastRequests[CardInfo].Read(15) == Row(t902, 27).Value,
+                $"902614 #27=\"{Row(t902, 27).Value}\"");
+
+            // 902614 #27을 직접 고치면 상태 메시지에 안내(막지 않음, 오류 아님).
+            Row(t902, 27).Value = "2000000";
+            ok &= Check("⑧ 902614 #27 직접 수정 → 상태 메시지 안내(오류 아님), 값은 그대로 반영",
+                t902.StatusMessage == PaymentTelegramTabViewModel.RequestSourcedChainEditHint && !t902.IsStatusError
+                && long.Parse(t902.ReadRequestField(27)) == 2000000, $"상태=\"{t902.StatusMessage}\"");
+            t902.StatusMessage = string.Empty;
+            Row(t902, 28).Value = "1";
+            ok &= Check("⑧ 902614 #28 직접 수정에는 안내가 뜨지 않음(대상은 출처가 요청인 칸만)",
+                t902.StatusMessage.Length == 0, $"상태=\"{t902.StatusMessage}\"");
+
+            // 800000 실패 → 902614 #27·#28·#29 빈 칸.
+            h.Transport.Modes[CardInfo] = Mode.BadCode;
+            h.Send(CardInfo);
+            ok &= Check("⑧ 800000 실패 → 902614 #27·#28·#29 빈 칸·연쇄 표시 해제",
+                IsBlankUnchained(h, TelegramFieldChainMap.Entries.First(e => e.TargetTelegram == Approval && e.TargetFieldNumber == 27))
+                && Row(t902, 28).Value.Length == 0 && Row(t902, 29).Value.Length == 0 && !Row(t902, 29).IsChainedField
+                && Row(t902, 27).ShowChainHint && Row(t902, 27).ChainSourceHint == "← 800000 #15");
+        }
+
+        // 'Y' + 'A' → 납기후 금액, #45 공백 → 800000 #15 빈 칸 → 800000 정상이어도 902614 #27 빈 칸.
+        using (var h = new Harness(82))
+        {
+            h.Transport.ResponseEdits[Notice] = r => { r.Write(45, "Y"); r.Write(44, "A"); r.Write(25, full); r.Write(27, after); r.Write(52, remaining); };
+            h.Send(Notice);
+            ok &= Check("⑧ 501008 #45='Y'·#44='A' → 800000 #15 = #27 납기후 금액",
+                Row(h.Tab(CardInfo), 15).Value == h.Tab(Notice).TryReadResponseField(27), $"800000 #15=\"{Row(h.Tab(CardInfo), 15).Value}\"");
+
+            h.Transport.ResponseEdits[Notice] = r => { r.Write(45, " "); r.Write(44, "B"); r.Write(25, full); r.Write(52, remaining); };
+            h.Send(Notice);
+            ok &= Check("⑧ 501008 #45 공백 → 800000 #15 빈 칸(금액을 추측하지 않음)",
+                Row(h.Tab(CardInfo), 15).Value.Length == 0 && !Row(h.Tab(CardInfo), 15).IsChainedField);
+            h.Send(CardInfo);
+            ok &= Check("⑧ 빈 #15로 800000 정상 → 902614 #27 빈 칸(보낸 값 그대로), #29도 빈 칸",
+                Row(h.Tab(Approval), 27).Value.Length == 0 && Row(h.Tab(Approval), 29).Value.Length == 0);
+        }
+
         return ok;
     }
 

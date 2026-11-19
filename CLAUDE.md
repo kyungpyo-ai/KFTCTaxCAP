@@ -74,7 +74,7 @@ Phase 48(수동 업데이트 — 업데이트 창·앱 로딩창·전체 내역 
 업데이트 뒤 홈 맨 앞) 완료(2026-11-04, 실제 설치 E2E). E2E에서 찾은 **업데이트 뒤 결제 포트 8002 미개방 결함**(핸들 상속)은 로딩창 exe ShellExecute 실행 + 결제 소켓
 상속 불가로 고쳤다. **열린 위험: Microsoft Defender가 로딩창 exe를 동작 기반으로 탐지할 수 있음**(PRD §9 #12). 실서버(tbiz) ③④ 요청 방식 차이(PRD §10 S12)는 2026-11-05 앱에 반영했다 — ③④ 쿼리 문자열, ④ `term_unique_no`, `reg_no`·`term_no` 테스트 고정값(서버 10자리 제한), 스크립트 실측 ①~④ `000`(S13). 앱으로 하는 실서버 확인은 Phase 50 — 개발 PC 쪽(가짜 서버 실측 맞춤, 깨진 거절 응답에도 ④ 재전송 멈춤(PRD §3.1.1 2-1), 개발용 빌드 원본 덤프 `UPDATE\RTMS_DUMP`, 통신 PC용 `scripts/tbiz_check/`(준비·수집 bat + 절차서 → 결과 zip 하나)) 완료(2026-11-05). **Phase 50 완료(2026-11-10)** — 통신 PC에서 tbiz로 수동·하향·자동 업데이트 끝까지 성공(④ `000`). 실측 반영: ③만 `Accept: multipart/form-data, application/json`(S11), ④ `reg_no`·`term_no` 실제 값 `2208201439`/`010000160000GIRO`(서버 `term_no` 16자리, S6), ④ 미등록 쌍 `323`(S14). 실기 개선: 아래 버튼 여백 `16,2`, 로딩창 exe 설치 진행률(Inno 로그 실시간 읽기) + 경과 시간, 수동 업데이트 완료는 알림창(`UPDATE\PENDING_TRIGGER`)·자동은 카드. 7차 범위 종료(Win7·운영 서버는 확인 불가로 기록).
 
-**Phase 번호는 일곱 ROADMAP에 걸쳐 이어진다** — 1차 0~6(`docs/home_reader_setup/ROADMAP.md`), 2차 7~21·26·29~30·32·40·44·45(`docs/payment_relay/ROADMAP.md` — Phase 44는 902614 `#51` 비밀번호 SEED 암호화, 마스터키 `vendor/KftcMasterKey/MASTKEY2.key`. Phase 45는 응답코드 해설 — 결제창 배지·해설띠, 로그 코드 설명 줄, KioskSim 라벨, PRD §17), 3차 22~25·27~28·31·51(`docs/operations/ROADMAP.md` — Phase 51은 거래 후 프로세스 메모리 잔존 검사 `--memscan-test`·장시간 실행 `--leak-test`, 그 결과로 앱 글꼴을 내장 리소스 대신 `Assets\Fonts\` 파일로 배포 — dotnet/wpf #7289), 4차 33~37(`docs/receipt_print/ROADMAP.md`), 5차 38~39(`docs/alert_dialog/ROADMAP.md`), 6차 41~43(`docs/payment_alert_ui/ROADMAP.md`), 7차 46~50(`docs/app_update/ROADMAP.md`). 같은 앱을 계속 확장하는 것이므로 번호를 새로 시작하지 않는다. Phase 31(가맹점 설정 화면의 전표 설정 섹션 추가, 홈 화면 카드 4개→3개 축소)은 2026-09-29 완료됐다.
+**Phase 번호는 일곱 ROADMAP에 걸쳐 이어진다** — 1차 0~6(`docs/home_reader_setup/ROADMAP.md`), 2차 7~21·26·29~30·32·40·44·45·52(`docs/payment_relay/ROADMAP.md` — Phase 44는 902614 `#51` 비밀번호 SEED 암호화, 마스터키 `vendor/KftcMasterKey/MASTKEY2.key`. Phase 45는 응답코드 해설 — 결제창 배지·해설띠, 로그 코드 설명 줄, KioskSim 라벨, PRD §17. Phase 52는 20261119판 SPEC 반영 — 분할 납부 금액 규칙(501008 `#45`)·`Q` 코드 해설, PRD §18), 3차 22~25·27~28·31·51(`docs/operations/ROADMAP.md` — Phase 51은 거래 후 프로세스 메모리 잔존 검사 `--memscan-test`·장시간 실행 `--leak-test`, 그 결과로 앱 글꼴을 내장 리소스 대신 `Assets\Fonts\` 파일로 배포 — dotnet/wpf #7289), 4차 33~37(`docs/receipt_print/ROADMAP.md`), 5차 38~39(`docs/alert_dialog/ROADMAP.md`), 6차 41~43(`docs/payment_alert_ui/ROADMAP.md`), 7차 46~50(`docs/app_update/ROADMAP.md`). 같은 앱을 계속 확장하는 것이므로 번호를 새로 시작하지 않는다. Phase 31(가맹점 설정 화면의 전표 설정 섹션 추가, 홈 화면 카드 4개→3개 축소)은 2026-09-29 완료됐다.
 
 ## 원본 MFC 소스 (참고용, 이 저장소 밖)
 
@@ -90,8 +90,11 @@ Phase 48(수동 업데이트 — 업데이트 창·앱 로딩창·전체 내역 
 - `.claude/agents/reader-pinpad-spec-expert.md` — 리더기/핀패드 SPEC 원문 및 `ReaderSerial.dll` API 계약 확인 전담(아래 "리더기 연동 DLL" 절 참고).
 - `.claude/agents/reader-dll-integration-developer.md` — `ReaderSerial.dll` P/Invoke 연동 개발 전담(아래 "리더기 연동 DLL" 절 참고).
 - `.claude/agents/pos-onecap-spec-expert.md` — POS ↔ KFTCTaxCAP 간 전문(telegram) SPEC 확인 전담. 근거 문서는
-  `docs/payment_relay/spec/국세 베리어프리 키오스크용 전산설계서(POS-원캡)_20261028.pdf`(hwp 원본은 DRM
-  배포용 문서 래퍼라 열 수 없음, PDF가 유일하게 파싱 가능 — **2026-10-28판이 최신 정본**이다. 이 판은 길이·POSITION
+  `docs/payment_relay/spec/국세 베리어프리 키오스크용 전산설계서(POS-원캡)_20261119.pdf`(hwp 원본은 DRM
+  배포용 문서 래퍼라 열 수 없음, PDF가 유일하게 파싱 가능 — **2026-11-19판이 최신 정본**이다. 이 판은 필드 표 무변경이고
+  분할 납부 대응으로 800000 `#15`·902614 `#27` 납부세액 = 501008 `#45`에 따라(`'P'` → `#52` 잔여 납부할 금액, `'Y'`/`'N'` →
+  `#44`에 따라 `#25`/`#27`), 902614 `#28` ← 800000 `#24` 명문화, 인터넷지로 처리 중 오류 `Q21`~`Q30`·`Q99` 신설 — PRD §3.3.1-g,
+  Phase 52(구현은 902614 `#27` ← 800000 요청 `#15`). 직전 2026-10-28판은 길이·POSITION
   무변경이고 501008 `#16` kiosk SET 제외, 902614 `#36` → 수취 세무서 사업자등록번호(`#42` 앞 10자리, 연쇄 아님),
   `#42` = 세무서 사업자번호 10 + 일련번호 2(숫자 12자리 — 가맹점 설정 검증), p.17 902614↔501008 대응표 신설로
   `#27` = 501008 `#44`(`'B'` → `#25` 납기내 / `'A'` → `#27` 납기후)로 바뀌었다 — PRD §3.3.1-f. 직전 2026-10-13판은 필드 표

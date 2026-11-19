@@ -362,7 +362,7 @@ namespace KFTCTaxCAP.KioskSim.Protocol
                 new TelegramField(25, "납부세액(교육세)", TelegramRepresentation.N, 15, 186, TelegramSetLocation.Kiosk),
                 new TelegramField(26, "납부세액(농어촌특별세)", TelegramRepresentation.N, 15, 201, TelegramSetLocation.Kiosk),
                 new TelegramField(27, "납부 세액", TelegramRepresentation.N, 15, 216, TelegramSetLocation.Kiosk,
-                    "본세+교육세+농특세 등을 합산한 총 납부세액(#24~26과는 별개 필드)."),
+                    "이번에 납부할 금액 — 800000 요청으로 보낸 #15 그대로(분할 납부면 잔여 금액, #24~26 전체 금액과는 별개 필드)."),
                 new TelegramField(28, "수수료", TelegramRepresentation.N, 15, 231, TelegramSetLocation.Kiosk),
                 new TelegramField(29, "총 납부 금액", TelegramRepresentation.N, 15, 246, TelegramSetLocation.Kiosk),
                 new TelegramField(30, "납기 내후 구분", TelegramRepresentation.AN, 1, 261, TelegramSetLocation.Kiosk),

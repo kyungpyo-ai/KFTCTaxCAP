@@ -10015,3 +10015,136 @@ internal static class PosResponseCodeCatalog
 ## 열린 항목
 
 - 리더기 설정 화면 키다운로드(Bitmap `P-39` 2자리)의 별첨1 해설 — 범위 밖(PRD §17.5).
+
+---
+
+# Phase 52 — 분할 납부 금액 규칙 + 인터넷지로 처리 중 오류 코드 (PRD §18, §3.3.1-g)
+
+> 작성 2026-11-19. 근거: PRD §3.3.1-g·§18, SPEC `spec/국세 베리어프리 키오스크용 전산설계서(POS-원캡)_20261119.pdf` p.11·p.14·p.17·p.24,
+> `spec_open_questions.md` Q3·Q5. 메인 세션 = Opus, 구현 위임도 Opus(2026-11-02 규칙).
+
+## 공통 규칙
+
+- **원캡 중계 경로 무변경** — `Services/Payment/`·`Services/Pos/PosSocketServer.cs`·`Protocol/Pos/PosTelegram*`·`PosField` 수정 금지.
+- KioskSim은 본 앱을 참조하지 않는다(P19-2). 두 연쇄 표는 `TelegramChainMapParitySelfTest`로 대조한다.
+- 검증 구간: V1(Task 그룹마다 메인이 diff 읽기 + 자가진단 재실행) → V2 체크포인트 1(새 `checkpoint-reviewer`, 중립 프롬프트) → V3 P52-5.
+- 세션 구간: S1 구현 에이전트 1개(P52-1~P52-4를 한 에이전트가 순서대로 — 같은 연쇄 표·카탈로그를 이어서 고치므로 문맥을 나누면
+  손해), 수정은 같은 에이전트에 SendMessage. S3 체크포인트는 새 에이전트.
+
+| Task | 담당 | 모델 | 이유 |
+|---|---|---|---|
+| P52-1 연쇄 표·변환기 | csharp-wpf-developer | Opus | 명세 완결 로직 + 자가진단 |
+| P52-2 결제창 연쇄 동작 | 〃 | Opus | 기존 연쇄 적용 흐름(요청 필드 출처는 새 경로)과 안내 UI |
+| P52-3 KioskSim | 〃 | Opus | 독립 작성 + 대조 자가진단 |
+| P52-4 `Q` 코드 해설 | 〃 | Opus | 카탈로그 분류 + 배지/해설띠 세 번째 상태 |
+| 체크포인트 1 | checkpoint-reviewer | Opus | 새 문맥 독립 검증 |
+| P52-5 통합 검증 | 직접 | Opus | 실서버·화면 확인, 사용자 확인 |
+
+## P52-1. 본 앱 연쇄 표·변환기 (`Protocol/Pos/`)
+
+- `FieldChainConversion`에 새 값 **`SelectByModifyFlag`**: 출처 5개 `[501008 #45, #44, #25, #27, #52]`.
+  `#45`(Trim) `"P"` → `#52` / `"Y"`·`"N"` → 기존 `SelectByDueFlag` 규칙(`#44` `B`→`#25`, `A`→`#27`, 그 밖 `""`) / 그 밖 → `""`.
+  코드값 상수는 `DueFlag*`처럼 이름 있는 상수로.
+- `TelegramFieldChainMap`:
+  - `800000 #15` 항목: `Sum(#30,#31,#32)` → `SelectByModifyFlag(#45,#44,#25,#27,#52)`, Evidence = SPEC 20261119 p.14.
+  - `902614 #27` 항목: 출처를 **800000 요청 `#15`**로 — `ChainEntry`에 "출처가 응답이 아니라 그 전문의 **보낸 요청** 필드"를 나타내는
+    속성(예: `SourceIsRequest`, 기본 false)을 추가하고 변환은 `Direct`. Evidence = PRD §18.1-1 + SPEC p.17.
+  - `#28` Evidence를 SPEC 20261119 p.17 명문으로 갱신. 클래스·열거형 주석의 항목 수·설명 갱신(`SelectByDueFlag`는 변환기 내부에서
+    재사용되므로 열거값은 남기되 "현재 표 항목 없음"이면 그렇게 적는다).
+- `TelegramFieldChainConverterSelfTest`: `P`(→`#52`), `Y`+`B`/`A`, `N`+`B`/`A`, `Y`+공백 `#44`(→`""`), `#45` 공백/`X`(→`""`), 실데이터
+  (`#45`=`P`, `#25`=`000000004500000`, `#52`=`000000004000000` → `000000004000000`). 기존 `Sum` 기대값(800000 #15) 테스트는 새 규칙으로 교체.
+- **Task 테스트**: `--field-chain-converter-test` 전부 PASS. **메인 확인**: diff에서 표 항목 수·Evidence, 변환 분기 순서.
+
+## P52-2. 결제창 연쇄 동작 (`ViewModels/Payment/`, `Views/PaymentScreenWindow*`)
+
+- `PaymentScreenViewModel.ApplyChainMappingsFrom`: `SourceIsRequest` 항목은 출처 탭의 **이번에 실제로 보낸 요청 전문**의 필드 값을 읽는다
+  (화면 그리드의 현재 값이 아니라 송신 스냅샷 — 보낸 뒤 사용자가 칸을 고쳐도 영향 없게. 없으면 탭에 읽기 메서드 추가). 실패 시
+  비움(`ClearChainedFrom`)은 출처 전문 기준 그대로 동작해야 한다 — 800000 실패 → 902614 `#27`도 빈 칸(→ `#29`도 빈 칸).
+- 채워지기 전 안내 문구(PRD §14.2): 902614 `#27`은 `← 800000 #15`. 800000 `#15`는 기존처럼 `← 501008 응답`.
+- **902614 `#27` 수동 수정 안내**(PRD §18.2): 사용자가 902614 `#27` 칸을 직접 고치면(연쇄 적용이 아닌 편집) 그 탭의 기존 상태 메시지
+  자리에 "금액을 바꾸려면 800000 #15를 고쳐 800000부터 다시 보내세요(#28 수수료가 이전 금액 기준입니다)." 를 보인다. 막지 않는다.
+  새 알림창·새 컨트롤을 만들지 않고 기존 상태 메시지 경로를 쓴다.
+- **Task 테스트**: `--payment-flow-test` 회귀 PASS + 새 검사(`transportOverride`로 501008 `P` 응답 → 800000 탭 `#15` = `#52`, 800000 `000`
+  → 902614 `#27` = 보낸 `#15`, 보낸 뒤 800000 칸을 고쳐도 `#27`은 보낸 값, 800000 실패 → 902614 `#27`·`#28`·`#29` 빈 칸). 기존 VM
+  자가진단 하네스 중 맞는 곳에 넣는다.
+
+## P52-3. KioskSim (`src/KFTCTaxCAP.KioskSim/`)
+
+- `Protocol/TelegramChainMap.cs`: P52-1과 같은 규칙을 독립 작성(BCL만). 800000 `#15` → 새 변환, 902614 `#27` → 800000 요청 `#15`.
+  한글 주석에 SPEC 20261119 p.14·p.17 근거와 `P`/`Y`/`N` 규칙을 적는다(업체가 이 파일만 읽어도 알 수 있게).
+- `Forms/MainForm.cs`: 요청 출처 연쇄 처리(보낸 요청 값), SET 장소 열 표시(예: `kiosk ← 800000 요청 #15`, 800000 #15는
+  `kiosk ← 501008 응답 #45(P:#52 / Y·N:#44→#25·#27)` 정도로 짧게), 902614 `#27`을 직접 고치면 상태 표시줄 안내 한 줄.
+- README 연쇄 절과 KioskSim 폴더의 `연쇄 필드 정리.txt`를 새 규칙으로 갱신(SPEC 우선 주의 유지).
+- `TelegramChainMapParitySelfTest`(본 앱)가 새 속성(요청 출처)까지 1:1 대조하도록 갱신.
+- **Task 테스트**: KioskSim `.sln` 빌드 경고 0, `--chain-map-parity-test`(실제 인자명은 App.xaml.cs 확인) PASS.
+
+## P52-4. `Q` 코드 해설
+
+- `PosResponseCodeCatalog`: `PosResponseCodeSource.InternetGiroProcessing`(출처 표시 "인터넷지로 처리 중 오류"), 표 10개(PRD §3.3.1-g
+  문구 원문 그대로 — `Q27`/`Q28` 같은 문구 중복도 그대로), 분류 `^Q[0-9A-Z]{2}$`. **"확인 필요" 판정** `RequiresResultCheck` =
+  `Q24`·`Q26`·`Q27`·`Q28`(`PosResponseCodeInfo`의 bool 속성 또는 카탈로그 정적 메서드).
+- 결제창(`ResponseCodeBand`·배지·패널 테두리, PRD §17.2·§18.3): 세 번째 상태 "확인 필요" — 배지 `확인 필요 {코드}`, 해설띠·테두리·세로줄
+  색은 앱 테마에 **이미 있는 경고(주의) 색 토큰**을 쓴다(새 색 정의 금지 — 어떤 토큰을 썼는지 보고). 해설띠 ③ 뒤에
+  ` · 승인됐을 수 있으니 결과를 확인하세요`. `TelegramOutcome`·영수증·POS 응답·`FaultAlertJudge`는 그대로.
+- 로그: `LogCodeCatalog`가 카탈로그에 위임하므로 자동 반영되는지 확인(`Q21 = 해당 카드사 혹은 관련 시스템 장애 · 인터넷지로 처리 중 오류`).
+- KioskSim `ResponseCodeCatalog`: 같은 표·분류, "확인 필요" 4개는 해설 끝에 ` (결과 확인 필요)`.
+- `--response-band-demo` 902614 시나리오에 `Q21`, `Q27`, `Q25`(미정의) 추가.
+- `ResponseCodeSelfTest`: 개수(처리 중 오류 10), 문구 전수, 분류(`Q21` Known, `Q25`·`Q00` 미정의지만 출처 InternetGiroProcessing, `q21`
+  Unknown), `RequiresResultCheck` 4개만 참, VM 배지 `확인 필요 Q27`·`거절 Q21`, `TelegramOutcome`은 `Q27`에서도 Failed.
+- **Task 테스트**: `--response-code-test` PASS, KioskSim 빌드 경고 0.
+
+## 체크포인트 1 — `checkpoint-reviewer` (P52-1~P52-4 직후)
+
+중립 프롬프트(diff 범위 + 이 절 + PRD §3.3.1-g·§18·§17 + SPEC PDF 경로). 특히: 금액 규칙이 SPEC p.14·p.17과 같은지(`P`/`Y`/`N`/그 밖),
+902614 `#27`이 송신 스냅샷에서 오는지, 출처 전문 단위 비움, 두 연쇄 표 대조, `Q` 문구 원문 일치, 판정·POS 응답·장애 알림 무영향, 중계 경로 무변경.
+
+## P52-5. 통합 검증 (메인 + 사용자)
+
+- 실서버(OT): 결제창에서 `P` 고지(2026-11-18 16:29 건의 전자납부번호) 501008 → 800000 `#15` = `#52`(4,000,000) 확인 → 800000 응답 `#24`
+  수수료가 잔여 금액 기준인지 확인. 902614는 사용자 판단(실제 승인 발생).
+- `Y` 고지 회귀(`#15` = `#25`).
+- `--response-band-demo`로 `Q21`(빨강)·`Q27`(주의색)·`Q25`(미정의) 해설띠 캡처 → 사용자 확인.
+- 회귀: `--payment-flow-test`, `--log-file-reader-test`, `--field-chain-converter-test`, `--response-code-test`.
+
+## Phase 52 결과 (2026-11-19)
+
+**구현·검증**(구현 에이전트 1개 — Opus, P52-1~P52-4 순서대로)
+- 본 앱: `FieldChainConversion.SelectByModifyFlag`(`P` → `#52`, 비었거나 0이면 빈 칸 / `Y`·`N` → `SelectByDueFlag` 재사용 / 그 밖 빈 칸),
+  `ChainEntry.SourceIsRequest`(902614 `#27` ← 800000 보낸 요청 `#15`). 송신 스냅샷은 `PaymentTelegramTabViewModel.SendAsync`에서
+  `ToBody()` 직후 `_lastSentRequestTelegram = _requestTelegram.Clone()`, 전송 시작·재생성 때 비움, `TryReadSentRequestField`로 읽는다.
+  902614 `#27` 수동 편집 안내는 기존 `StatusMessage`(일반 상태색), 연쇄 적용과는 `_chainApplyDepth`로 구분.
+- `Q` 코드: `PosResponseCodeSource.InternetGiroProcessing`, `RequiresResultCheck`(Q24·Q26·Q27·Q28). 결제창 "확인 필요" 색은 기존 토큰
+  `UpdateWarningTextBrush`(#C77700, 글자·테두리·세로줄) + `AlertWarningBgBrush`(#FFF8E6, 배지·해설띠 바탕). 대비 약 3.3:1(작은 글씨 AA 4.5:1
+  미달 — 기존 토큰 사용 지시의 결과, 체크포인트 참고 사항).
+- KioskSim: `TelegramChainMap.cs`(`SelectByModifyFlag`·`IsFromSentRequest`), `MainForm.cs`(보낸 요청 `_lastRequestBody`로 연쇄, SET 장소 열 폭
+  210 → 310, `#27` 수정 안내), `ResponseCodeCatalog.cs`, README·`연쇄 필드 정리.txt`, `TelegramSchemas.cs` 902614 `#27` 설명, `tools/spec_client.ps1` 주석.
+- 자가진단을 둔 곳: 결제창 연쇄 검사는 `--payment-flow-test`(원캡 Orchestrator 하네스)가 아니라 `PaymentChainBehaviorSelfTest` 시나리오 ⑧
+  (`--receipt-print-test self`로 실행)에 넣었다. 기존 ②~⑤ 기대값은 "#27이 800000 출처"로 갱신.
+
+**체크포인트 1**(`checkpoint-reviewer`, 새 문맥) — 통과, High·Medium 0건. SPEC p.11·p.14·p.17·p.24 원문 대조, 송신 스냅샷 수명, 출처 전문 단위 비움,
+두 연쇄 표 대조, 판정·POS 응답·`FaultAlertJudge`·중계 경로 무영향 확인. Low 4건 전부 수정:
+- L-1 `ClearChainedFrom` 주석(800000 실패 시 `#27`도 비움) / L-2 KioskSim 낡은 주석(`MainForm.cs`, `spec_client.ps1`, 추가로 `TelegramSchemas.cs`) /
+  L-3 `연쇄 필드 정리.txt` "`#45`가 P/Y/N이 아니면 공백" / L-4 Q 응답 영수증 미출력 검사를 비동기 대기 + `000` 대조군(출력 1회)으로.
+
+**사용자 확정 추가(2026-11-19)** — `P`인데 `#52`가 비었거나 0이면 800000 `#15` 빈 칸. `Y`도 `#52`로 하는 안은 검토 후 SPEC대로 유지. 분할 납부
+영수증("납기내 금액" = 고지 전체, "납부 세액" = 이번 납부)은 서로 다른 필드라 그대로. SPEC 같은 날 재배포본(`#45` 설명에 "분할 납부 사례
+없음/있음"만 추가)으로 정본 교체.
+
+**P52-5 통합 검증**
+- 실서버(OT, Debug 앱 결제창, 실 리더기·실 PIN): 고지 `0126261123166200187`(고지 4,600,000).
+  | 회차 | 501008 | 800000 `#15` 자동 | 보낸 `#15` | `#24` | 902614 `#27`/`#29` | 승인 |
+  |---|---|---|---|---|---|---|
+  | 1 | `Y` · `#51` 0 · `#52` 4,600,000 | 4,600,000(`#25`) | 10,000 | 80 | 10,000 / 10,080 | `000` |
+  | 2 | `P` · `#51` 10,000 · `#52` 4,590,000 | 4,590,000(`#52`) | 1,000 | 8 | 1,000 / 1,008 | `000` |
+  | 3 | `P` · `#51` 11,000 · `#52` 4,589,000 | 4,589,000(`#52`) | — | — | — | — |
+  902614 `#24`는 고지 전체 금액(4,600,000), 납부 순번은 `001` → `002` → `003`. 기존 `P` 고지(`…200186`)는 전액 납부돼 `331`.
+  검증 중 화면 자동화 입력(UIA 값 설정)이 바인딩에 반영되지 않아 800000이 한 번 4,600,000으로 나갔다(902614 전송 전이라 승인 없음) — 이후
+  클릭·키 입력·Tab으로 확정해 진행.
+- 시연 모드(`--response-band-demo`): `Q21`(빨강 "거절 Q21"), `Q27`(주의색 "확인 필요 Q27" + 결과 확인 안내), `Q25`(정의되지 않은 코드),
+  902614 `#27` 수동 수정 안내.
+- 회귀: `--field-chain-converter-test` 종합 통과(메인 재실행 16:28·17:14), `--response-code-test` 127/127 → 128/128, `--receipt-print-test self`
+  종합 통과, `--payment-flow-test` 209/0(체크포인트 재실행), `--log-file-reader-test` 17/17(메인 17:24).
+
+**열린 항목**
+- `Q24`·`Q26`·`Q27`·`Q28`일 때 키오스크가 납부 결과를 확인하는 절차 — SPEC에 없음(서버팀과 정할 사항).
+- 장애 알림 카탈로그에 `Q21` 등 추가 여부 — `docs/operations/fault_alert_catalog.md`에서 따로.

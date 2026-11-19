@@ -24,8 +24,8 @@ public enum FieldChainConversion
 
     /// <summary><see cref="TelegramFieldChainMap.ChainEntry.SourceFieldNumbers"/> 여러 <b>응답</b> 필드의 정수합.
     /// <b>공백 입력 = 0</b>(전부 공백이면 <c>"0"</c>) — 실 VAN이 일부 업무부(501008 #31/#32 등)를 공백으로 돌려줄 수
-    /// 있어서다(Phase 30 P30 체크포인트 L-5). 800000 #15가 쓴다(902614 #27은 20261028판부터
-    /// <see cref="SelectByDueFlag"/>).</summary>
+    /// 있어서다(Phase 30 P30 체크포인트 L-5). <b>현재 표 항목 없음</b> — 800000 #15가 쓰다가 20261119판(Phase 52)부터
+    /// <see cref="SelectByModifyFlag"/>로 바뀌었다. 합산 규칙이 다시 필요할 수 있어 열거값·변환 분기는 남겨 둔다.</summary>
     Sum,
 
     /// <summary>같은 전문 <b>요청</b> 필드끼리의 정수합(자기참조 — 902614 #29 = #27+#28). <b>입력 하나라도 공백이면
@@ -43,9 +43,20 @@ public enum FieldChainConversion
     /// <summary>
     /// 출처 3개 [납기 내후 구분, 납기내 값, 납기후 값] 중 구분값으로 하나를 고른다 — <c>'B'</c>(납기 내)면 두 번째,
     /// <c>'A'</c>(납기 후)면 세 번째, 그 밖의 값(공백 포함)이면 빈 문자열(SPEC 20261028판 p.11 납기 내후 구분 코드,
-    /// p.17 902614 #27 대응표). 902614 #27(납부 세액) ← 501008 #44/#25/#27이 쓴다.
+    /// p.17 902614 #27 대응표). <b>현재 표 항목 없음</b> — 902614 #27이 20261028판~Phase 51까지 썼고, Phase 52(20261119판)부터
+    /// 902614 #27은 800000 요청 #15를 그대로 받는다. 이 규칙 자체는 <see cref="SelectByModifyFlag"/>의 <c>'Y'</c>/<c>'N'</c>
+    /// 분기가 내부에서 재사용한다.
     /// </summary>
     SelectByDueFlag,
+
+    /// <summary>
+    /// 출처 5개 [납부 금액 수정 허용 유무, 납기 내후 구분, 납기내 금액, 납기후 금액, 잔여 납부할 금액](501008 응답
+    /// #45/#44/#25/#27/#52) — SPEC 20261119판 p.14 800000 #15 "501008 응답의 (#45)납부 금액 수정 허용 유무에 따라 SET":
+    /// <c>'P'</c>(부분 납부 허용) → 다섯 번째(#52 잔여 납부할 금액), <c>'Y'</c>(수정 허용)·<c>'N'</c>(수정 금지) → 두 번째 값으로
+    /// <see cref="SelectByDueFlag"/>(<c>'B'</c> → 납기내, <c>'A'</c> → 납기후, 그 밖 빈 칸), 그 밖의 <c>#45</c>(공백 포함) → 빈 칸
+    /// (PRD §18.1-2 — 금액을 추측하지 않는다). 800000 #15(납부세액)가 쓴다(Phase 52).
+    /// </summary>
+    SelectByModifyFlag,
 
     /// <summary>출처 전문과 무관한 고정값(<see cref="TelegramFieldChainMap.ChainEntry.FixedValue"/>).
     /// <b>현재 사용처 없음</b>(902614 <c>#34</c>가 Phase 40에서 <see cref="SelectFromList"/>로 바뀜) — SPEC이 다시
@@ -63,8 +74,8 @@ public enum FieldChainConversion
 ///
 /// <b>근거 수준이 항목마다 다르다.</b> 501008 → 902614 항목은 20261028판 p.17 대응표("902614 전문 항목 ↔
 /// 501008 고지내역 조회 응답값 항목")로 전부 SPEC 명문 근거가 생겼다. 그 밖에 명문 근거가 있는 항목은 <c>#29</c>(2026-09-22
-/// 재배포본에서 p.16 자기참조 오탈자가 정정돼 근거가 생겼다)와 공통부 <c>#11</c>/<c>#12</c>(p.7, 2026-10-01 추가)이고, 나머지(800000 관련)는
-/// 필드명 일치 또는 사용자 확정만 근거다 — SPEC은 이 저장소 개발팀이 직접 작성·관리하는 문서이며(발주처 질의
+/// 재배포본에서 p.16 자기참조 오탈자가 정정돼 근거가 생겼다), 공통부 <c>#11</c>/<c>#12</c>(p.7, 2026-10-01 추가), 800000 <c>#15</c>(20261119판
+/// p.14)·902614 <c>#28</c>(20261119판 p.17)이고, 나머지(800000 관련)는 필드명 일치 또는 사용자 확정만 근거다 — SPEC은 이 저장소 개발팀이 직접 작성·관리하는 문서이며(발주처 질의
 /// 대상이 아니다), 미기재 항목의 조사 기록과 확정 상태는 <c>docs/payment_relay/spec_open_questions.md</c>
 /// §4(Q1~Q10)가 정본이다. 각 항목의 <see cref="ChainEntry.Evidence"/>가 그 Q번호를 가리킨다.
 ///
@@ -97,7 +108,8 @@ public static class TelegramFieldChainMap
             IReadOnlyList<int> sourceFieldNumbers,
             FieldChainConversion conversion,
             string evidence,
-            string? fixedValue = null)
+            string? fixedValue = null,
+            bool sourceIsRequest = false)
         {
             TargetTelegram = targetTelegram;
             TargetFieldNumber = targetFieldNumber;
@@ -106,6 +118,7 @@ public static class TelegramFieldChainMap
             Conversion = conversion;
             Evidence = evidence;
             FixedValue = fixedValue;
+            SourceIsRequest = sourceIsRequest;
         }
 
         /// <summary>연쇄로 채워지는 요청 전문(<see cref="CardInfo800000"/> 또는 <see cref="CardApproval902614"/>).</summary>
@@ -113,11 +126,21 @@ public static class TelegramFieldChainMap
 
         public int TargetFieldNumber { get; }
 
-        /// <summary>값이 오는 응답 전문. <see cref="FieldChainConversion.Fixed"/>면 <see langword="null"/>.</summary>
+        /// <summary>값이 오는 전문. 보통은 그 전문의 <b>응답</b>이고, <see cref="SourceIsRequest"/>면 그 전문의 <b>보낸 요청</b>이다.
+        /// <see cref="FieldChainConversion.Fixed"/>면 <see langword="null"/>.</summary>
         public string? SourceTelegram { get; }
 
+        /// <summary>
+        /// <see langword="true"/>면 출처 필드가 <see cref="SourceTelegram"/>의 응답이 아니라 <b>그 전문으로 실제로 보낸 요청</b>의
+        /// 필드다(Phase 52 — 902614 #27 ← 800000 요청 #15, PRD §18.1-1). 적용 시점은 응답 항목과 같다(그 전문의 응답 <c>#7</c> =
+        /// <c>000</c>일 때 적용, 실패하면 비움 — PRD §14.3). 화면 칸의 현재 값이 아니라 송신 스냅샷을 읽는다(보낸 뒤 칸을 고쳐도
+        /// 영향 없음). 기본값 <see langword="false"/>.
+        /// </summary>
+        public bool SourceIsRequest { get; }
+
         /// <summary>출처 필드 번호(들). <see cref="FieldChainConversion.Sum"/>/<see cref="FieldChainConversion.SumAllRequired"/>이면
-        /// 2개 이상, 그 외에는 정확히 1개, <see cref="FieldChainConversion.Fixed"/>면 빈 목록.</summary>
+        /// 2개 이상, <see cref="FieldChainConversion.SelectByDueFlag"/>는 3개, <see cref="FieldChainConversion.SelectByModifyFlag"/>는
+        /// 5개, 그 외에는 정확히 1개, <see cref="FieldChainConversion.Fixed"/>면 빈 목록.</summary>
         public IReadOnlyList<int> SourceFieldNumbers { get; }
 
         public FieldChainConversion Conversion { get; }
@@ -132,9 +155,9 @@ public static class TelegramFieldChainMap
 
     /// <summary>
     /// 연쇄 매핑 전체 목록(24건 — 501008→902614 공통부 #11/#12 2건(2026-10-01 추가, SPEC p.7 명문) + 501008→902614 15건 +
-    /// 800000→902614 3건(#28/#33 + LIST 선택 #34, Phase 40) + 902614 내부 합산 1건(#29, <c>SumAllRequired</c> — 공백 있으면 빈 칸) +
-    /// 501008→902614 납기 내후 선택 1건(#27, <c>SelectByDueFlag</c>, 20261028판) + 501008→800000 2건 = PRD.md §3.3.2 표의
-    /// 모든 필드를 빠짐없이 옮긴 것, #36/#38/#42/800000 #11·#12는 의도적 제외(클래스 주석 참고)).
+    /// 800000 응답→902614 3건(#28/#33 + LIST 선택 #34, Phase 40) + 800000 <b>요청</b>→902614 1건(#27, <c>SourceIsRequest</c>, Phase 52) +
+    /// 902614 내부 합산 1건(#29, <c>SumAllRequired</c> — 공백 있으면 빈 칸) + 501008→800000 2건(#15 <c>SelectByModifyFlag</c>(Phase 52), #16)
+    /// = PRD.md §3.3.2 표의 모든 필드를 빠짐없이 옮긴 것, #36/#38/#42/800000 #11·#12는 의도적 제외(클래스 주석 참고)).
     /// </summary>
     public static readonly IReadOnlyList<ChainEntry> Entries = new[]
     {
@@ -178,14 +201,18 @@ public static class TelegramFieldChainMap
         new ChainEntry(CardApproval902614, 37, Notice501008, new[] { 18 }, FieldChainConversion.Truncate,
             "이름 일치(납세 의무자 명 → 납부자 성명), 501008 AHN40 → 902614 AHNS10 — 절삭 + 표현 변환(P30-3), SPEC 20261028 p.17 대응표 명문"),
 
-        // ── 501008 응답 → 902614 요청, 납기 내후 구분으로 금액 선택 ──
-        new ChainEntry(CardApproval902614, 27, Notice501008, new[] { 44, 25, 27 }, FieldChainConversion.SelectByDueFlag,
-            "SPEC 20261028 p.17 대응표 — 501008 #44(납기 내후 구분)가 'B'(납기 내)면 #25(납기내 금액), 'A'(납기 후)면 " +
-            "#27(납기후 금액), 코드값은 p.11. 그 전(Phase 30~)에는 spec_open_questions.md Q5의 #30+#31+#32 단순합이었다"),
+        // ── 800000 보낸 요청 → 902614 요청 (Phase 52 — 출처가 응답이 아니라 요청이다) ──
+        new ChainEntry(CardApproval902614, 27, CardInfo800000, new[] { 15 }, FieldChainConversion.Direct,
+            "PRD §18.1-1(2026-11-19 사용자 확정) — 800000 응답 #7=000일 때 그 800000 요청에 실어 보낸 #15(납부세액, N15=N15) 그대로. " +
+            "SPEC 20261119 p.17 902614 #27 설명은 800000 #15와 같은 501008 #45 규칙('P' → #52 / 'Y'·'N' → #44에 따라 #25·#27)이고 " +
+            "\"금액을 수정한 경우 (#28)수수료, (#29)총 납부 금액도 수정 금액 기준으로 SET\"이라 결과가 같다 — 규칙은 800000 #15 한 곳에서만 " +
+            "계산한다. 그 전에는 501008 #44로 #25/#27 선택(20261028판), 더 전에는 spec_open_questions.md Q5의 #30+#31+#32 합산",
+            sourceIsRequest: true),
 
         // ── 800000 응답 → 902614 요청 ──
         new ChainEntry(CardApproval902614, 28, CardInfo800000, new[] { 24 }, FieldChainConversion.Widen,
-            "spec_open_questions.md Q3 — 800000 #24(납부대행 수수료 금액) N12 → 902614 #28(수수료) N15, 0패딩은 PosField.Pad가 처리"),
+            "SPEC 20261119 p.17 명문 \"카드정보조회 필드의 #24 사용\"(그 전에는 spec_open_questions.md Q3 사용자 확정) — " +
+            "800000 #24(납부대행 수수료 금액) N12 → 902614 #28(수수료) N15, 0패딩은 PosField.Pad가 처리"),
         new ChainEntry(CardApproval902614, 33, CardInfo800000, new[] { 17 }, FieldChainConversion.RepresentationChange,
             "spec_open_questions.md Q1 — 800000 #17(카드사 코드) AN2 → 902614 #33 N2"),
 
@@ -202,9 +229,10 @@ public static class TelegramFieldChainMap
             "이전(Phase 30~39)에는 spec_open_questions.md Q2의 일시불 \"00\" 고정이었다"),
 
         // ── 501008 응답 → 800000 요청 ──
-        new ChainEntry(CardInfo800000, 15, Notice501008, new[] { 30, 31, 32 }, FieldChainConversion.Sum,
-            "501008 #30+#31+#32 합산(spec_open_questions.md Q5, 사용자 연쇄 정리 2026-10-28 재확인 — 902614 #27이 " +
-            "납기 내후 선택으로 바뀐 뒤에도 800000 #15는 합산 유지), SPEC 명문 없음"),
+        new ChainEntry(CardInfo800000, 15, Notice501008, new[] { 45, 44, 25, 27, 52 }, FieldChainConversion.SelectByModifyFlag,
+            "SPEC 20261119 p.14 명문 \"501008 응답의 (#45)납부 금액 수정 허용 유무에 따라 SET\" — 'P' → #52(잔여 납부할 금액, 비었거나 0이면 빈 칸 — 2026-11-19 사용자 확정), " +
+            "'Y'·'N' → #44(납기 내후 구분)가 'B'면 #25(납기내 금액), 'A'면 #27(납기후 금액), 그 밖 빈 칸, #45가 P/Y/N 밖이면 빈 칸" +
+            "(PRD §18.1-2, 코드값은 p.11). 그 전에는 501008 #30+#31+#32 합산(spec_open_questions.md Q5, 명문 없음)"),
         new ChainEntry(CardInfo800000, 16, Notice501008, new[] { 55 }, FieldChainConversion.Direct,
             "이름 일치(납세자 유형, AN2=AN2), SPEC 명문 없음"),
     };

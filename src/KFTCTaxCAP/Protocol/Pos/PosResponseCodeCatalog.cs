@@ -8,6 +8,8 @@ internal enum PosResponseCodeSource
 {
     Common,
     InternetGiro,
+    /// <summary>Phase 52(SPEC 20261119 3장 1), PRD §18.3) — <c>Q</c> + 2자리 "인터넷지로 처리 중 오류".</summary>
+    InternetGiroProcessing,
     ServerUnknown,
     KftcVanRelay,
     KftcVanApproval,
@@ -40,6 +42,13 @@ internal sealed class PosResponseCodeInfo
 
     public bool IsKnown => Description != null;
 
+    /// <summary>
+    /// Phase 52(PRD §18.1-3·§18.3) — 승인됐을 수 있어 결과 확인이 필요한 코드(<c>Q24</c>·<c>Q26</c>·<c>Q27</c>·<c>Q28</c>
+    /// 납부확인증/납부성공여부 확인필요)인지. <b>표시 전용</b>이다 — 결과 판정(<c>#7 == "000"</c>만 정상), POS 응답, 장애 알림
+    /// 판정에는 쓰지 않는다.
+    /// </summary>
+    public bool RequiresResultCheck => PosResponseCodeCatalog.RequiresResultCheck(Code);
+
     /// <summary>정상은 <c>000</c> 하나다(<c>V00</c>은 성공이 아니다).</summary>
     public bool IsSuccess => Code == PosResponseCodeCatalog.SuccessCode;
 
@@ -51,7 +60,7 @@ internal sealed class PosResponseCodeInfo
 /// <summary>
 /// Phase 45(PRD §17.1) — <c>#7</c> 응답코드의 해설 표. 표시·기록용이며 relay 값, 결과 판정(<c>TelegramOutcome</c>),
 /// <c>FaultAlertJudge</c>에는 영향을 주지 않는다. 코드 생성은 <c>PosResultCodeMapper</c>가 계속 맡는다.
-/// 문구는 SPEC 20261013판 3장 원문 그대로(‘ ’ 따옴표 포함)다.
+/// 문구는 SPEC 20261013판 3장 원문 그대로(‘ ’ 따옴표 포함)다. <c>Q</c>계열(인터넷지로 처리 중 오류)은 SPEC 20261119판 p.24(Phase 52).
 /// </summary>
 internal static class PosResponseCodeCatalog
 {
@@ -107,6 +116,25 @@ internal static class PosResponseCodeCatalog
         ["368"] = "입력 내역 불충분으로 조회 불가(연대 납부)",
         ["369"] = "입력 내역 불충분으로 수납 불가(연대 납부)",
     };
+
+    // Phase 52 — SPEC 20261119판 3장 1) 응답코드표(p.24) "인터넷지로 처리 중 오류 사항 SET" 원문 그대로(Q25 없음,
+    // Q24/Q26·Q27/Q28 문구 중복도 원문 그대로).
+    private static readonly Dictionary<string, string> InternetGiroProcessingTable = new(StringComparer.Ordinal)
+    {
+        ["Q21"] = "해당 카드사 혹은 관련 시스템 장애",
+        ["Q22"] = "영업시간 종료 후 승인 취소",
+        ["Q23"] = "관련 시스템 장애",
+        ["Q24"] = "납부확인증 확인필요",
+        ["Q26"] = "납부확인증 확인필요",
+        ["Q27"] = "납부처리 중 (납부성공여부 확인필요)",
+        ["Q28"] = "납부처리 중 (납부성공여부 확인필요)",
+        ["Q29"] = "국세 신용카드 납부한도 금액 초과",
+        ["Q30"] = "당월 취소 한도 부족",
+        ["Q99"] = "정의되지 않은 오류",
+    };
+
+    /// <summary>Phase 52(PRD §18.3) — "확인 필요"로 구분 표시하는 코드(납부확인증/납부성공여부 확인필요).</summary>
+    private static readonly HashSet<string> ResultCheckCodes = new(StringComparer.Ordinal) { "Q24", "Q26", "Q27", "Q28" };
 
     private static readonly Dictionary<string, string> KftcVanRelayTable = new(StringComparer.Ordinal)
     {
@@ -207,6 +235,14 @@ internal static class PosResponseCodeCatalog
     // 표 개수 검사용(자가진단).
     internal static int CommonCount => CommonTable.Count;
     internal static int InternetGiroCount => InternetGiroTable.Count;
+    internal static int InternetGiroProcessingCount => InternetGiroProcessingTable.Count;
+    internal static int ResultCheckCount => ResultCheckCodes.Count;
+
+    /// <summary>
+    /// Phase 52(PRD §18.3) — 승인됐을 수 있어 결과 확인이 필요한 코드인지(<c>Q24</c>·<c>Q26</c>·<c>Q27</c>·<c>Q28</c>, Trim·대소문자 구분).
+    /// 표시 전용(결과 판정·POS 응답·장애 알림 판정과 무관).
+    /// </summary>
+    internal static bool RequiresResultCheck(string? code) => ResultCheckCodes.Contains(code?.Trim() ?? string.Empty);
     internal static int KftcVanRelayCount => KftcVanRelayTable.Count;
     internal static int OneCapCount => OneCapTable.Count;
     internal static int OneCapReaderCount => OneCapReaderTable.Count;
@@ -233,6 +269,12 @@ internal static class PosResponseCodeCatalog
                 }
 
                 return new PosResponseCodeInfo(trimmed, null, PosResponseCodeSource.ServerUnknown, "서버 응답");
+            }
+
+            if (c0 == 'Q' && IsUpperAlnum(trimmed[1]) && IsUpperAlnum(trimmed[2]))
+            {
+                InternetGiroProcessingTable.TryGetValue(trimmed, out string? processing);
+                return new PosResponseCodeInfo(trimmed, processing, PosResponseCodeSource.InternetGiroProcessing, "인터넷지로 처리 중 오류");
             }
 
             if ((c0 == 'M' || c0 == 'N') && IsUpperAlnum(trimmed[1]) && IsUpperAlnum(trimmed[2]))

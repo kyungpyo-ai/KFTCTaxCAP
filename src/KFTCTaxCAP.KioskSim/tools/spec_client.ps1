@@ -79,7 +79,7 @@ switch ($TxType) {
     }
     "800000" {
         # #14 마스킹 카드번호(pos 70, 19)는 원캡이 카드 리딩으로 채운다 — 공백으로 둔다
-        Set-Field -Buffer $body -Pos 89  -Len 15 -Value "1000" -Numeric           # #15 납부세액 (501008 응답 #30+#31+#32)
+        Set-Field -Buffer $body -Pos 89  -Len 15 -Value "1000" -Numeric           # #15 납부세액 (501008 응답 #45: 'P'→#52 / 'Y'·'N'→#44로 #25·#27)
         Set-Field -Buffer $body -Pos 104 -Len 2  -Value "10"                      # #16 납세자 유형 (501008 응답 #55)
     }
     "902614" {
@@ -95,7 +95,7 @@ switch ($TxType) {
         Set-Field -Buffer $body -Pos 171 -Len 15 -Value "1000" -Numeric           # #24 납부세액(본세)
         Set-Field -Buffer $body -Pos 186 -Len 15 -Value "0" -Numeric              # #25 납부세액(교육세)
         Set-Field -Buffer $body -Pos 201 -Len 15 -Value "0" -Numeric              # #26 납부세액(농어촌특별세)
-        Set-Field -Buffer $body -Pos 216 -Len 15 -Value "1000" -Numeric           # #27 납부 세액 (501008 #44='B'면 #25, 'A'면 #27)
+        Set-Field -Buffer $body -Pos 216 -Len 15 -Value "1000" -Numeric           # #27 납부 세액 (800000 요청으로 보낸 #15 그대로)
         Set-Field -Buffer $body -Pos 231 -Len 15 -Value "0" -Numeric              # #28 수수료
         Set-Field -Buffer $body -Pos 246 -Len 15 -Value "1000" -Numeric           # #29 총 납부 금액(#27+#28)
         Set-Field -Buffer $body -Pos 261 -Len 1  -Value "B"                       # #30 납기 내후 구분('B' 납기 내 / 'A' 납기 후)

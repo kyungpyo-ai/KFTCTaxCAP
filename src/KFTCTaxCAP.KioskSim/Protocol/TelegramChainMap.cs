@@ -9,7 +9,8 @@ namespace KFTCTaxCAP.KioskSim.Protocol
     // 전문 간 필드 연쇄 표 — "앞 전문의 응답값으로 뒤 전문의 요청 필드를 채우는" 규칙 전체
     //
     // 국세 납부는 501008(국고 상세 고지내역 조회) → 800000(카드 정보 조회) → 902614(국고 신용카드
-    // 승인요청) 순서로 진행되고, 앞 전문의 응답 필드가 뒤 전문의 요청 필드로 들어갑니다. 키오스크가
+    // 승인요청) 순서로 진행되고, 앞 전문의 응답 필드가 뒤 전문의 요청 필드로 들어갑니다(902614 납부 세액
+    // 한 곳은 응답이 아니라 앞 전문으로 실제로 보낸 요청 값을 씁니다 — 아래 "금액 규칙"). 키오스크가
     // 구현해야 하는 이 규칙을 이 파일 하나에 모았습니다 — 이 파일만 읽어도 어느 응답 필드가 어느
     // 요청 필드로, 어떤 변환을 거쳐 들어가는지 알 수 있습니다. 화면(Forms/MainForm.cs)은 이 표를
     // 순서대로 적용하기만 합니다(ApplyChainFromResponse).
@@ -18,7 +19,7 @@ namespace KFTCTaxCAP.KioskSim.Protocol
     //    실제 연동 개발 시에는 반드시 발주처가 제공하는 최신 SPEC 문서와 대조해 확인하시기 바랍니다.
     //    이 소스와 SPEC이 어긋나는 부분을 발견하시면 SPEC을 우선하십시오. (README.md와 같은 문구)
     //
-    // ※ SPEC 원문에 명문 근거가 있는 항목은 [SPEC 명문]으로 표시했습니다(902614 #11/#12/#29).
+    // ※ SPEC 원문에 명문 근거가 있는 항목은 [SPEC 명문]으로 표시했습니다(800000 #15, 902614 #11/#12/#27/#28/#29 등).
     //    나머지 항목은 SPEC에 연쇄 규칙이 적혀 있지 않아, 업무 담당자가 확정한 값 출처를 옮긴 것입니다.
     //
     // 동작 규칙:
@@ -27,6 +28,20 @@ namespace KFTCTaxCAP.KioskSim.Protocol
     //   3. 앞 전문이 실패하면(#7 ≠ "000", 응답을 못 받음, 응답 길이가 맞지 않음) 그 전문에서 온
     //      값만 비웁니다. 다른 전문에서 온 값은 그대로 둡니다.
     //   4. 연쇄로 채운 값도 전송 전에 고칠 수 있습니다. 앞 전문을 다시 보내면 성공·실패 모두 덮어씁니다.
+    //
+    // 금액 규칙(SPEC 20261119판 p.11·p.14·p.17 — 분할 납부):
+    //   - 800000 #15 납부세액은 501008 응답 #45 납부 금액 수정 허용 유무에 따라 정합니다.
+    //       'P'(부분 납부 허용)           → #52 잔여 납부할 금액(#52가 없거나 0이면 빈 칸)
+    //       'Y'(수정 허용)·'N'(수정 금지) → #44 납기 내후 구분이 'B'면 #25 납기내 금액, 'A'면 #27 납기후 금액
+    //       그 밖의 #45(공백 포함)        → 빈 칸(SPEC은 세 값만 정의합니다 — 금액을 추측하지 않습니다)
+    //     납부자가 금액을 수정하면('P'는 #52 이내, 'Y'는 제한 없음, 'N'은 수정 불가) 수정한 금액을 #15에 넣어 보냅니다.
+    //   - 902614 #27 납부 세액은 800000 응답이 정상(#7 = "000")일 때 그 800000 요청에 실어 보낸 #15 값을 그대로 씁니다.
+    //     SPEC p.17은 902614 #27에도 위와 같은 #45 규칙을 적고 "금액을 수정한 경우 (#28)수수료, (#29)총 납부 금액도
+    //     수정 금액 기준으로 SET"이라 합니다 — 수수료(#28)는 800000이 조회한 금액 기준이므로, 규칙을 800000 #15 한 곳에서만
+    //     계산하고 902614는 그 값을 받아 쓰면 조회 금액·수수료·승인 금액이 어긋나지 않습니다.
+    //   - 902614 #27을 직접 고치면 #28 수수료가 고치기 전 금액 기준으로 남습니다. 금액을 바꾸려면 800000 #15를 고쳐
+    //     800000부터 다시 보내십시오.
+    //   - 902614 #24~#26(본세·교육세·농어촌특별세)은 분할 납부여도 501008 응답의 전체 금액 기준 값을 그대로 씁니다.
     //
     // 이 파일은 BCL(System.*) 타입만 씁니다 — 다른 KioskSim 소스에 의존하지 않으므로 그대로 떼어
     // 다른 프로젝트에 넣어도 컴파일됩니다.
@@ -52,7 +67,8 @@ namespace KFTCTaxCAP.KioskSim.Protocol
 
         /// <summary>
         /// 앞 전문 <b>응답</b> 필드들을 더한다. 응답의 숫자 필드는 값이 없을 때 서버가 공백을
-        /// 보낼 수 있으므로 <b>공백은 0으로 본다</b>.
+        /// 보낼 수 있으므로 <b>공백은 0으로 본다</b>. (지금 표에는 이 방식을 쓰는 항목이 없다 — 800000 #15가
+        /// SPEC 20261119판부터 <see cref="SelectByModifyFlag"/>로 바뀌었다.)
         /// </summary>
         SumResponseFields,
 
@@ -74,9 +90,18 @@ namespace KFTCTaxCAP.KioskSim.Protocol
         /// <summary>
         /// 납기 내후 구분으로 금액을 고른다. 출처는 [납기 내후 구분, 납기내 금액, 납기후 금액] 순서 3개다.
         /// 구분이 'B'(납기 내)면 납기내 금액, 'A'(납기 후)면 납기후 금액, 그 밖(공백 등)이면 빈 칸이다
-        /// (SPEC 20261028판 p.11 코드값, p.17 902614 #27 설명).
+        /// (SPEC p.11 코드값). 지금 표에는 이 방식을 직접 쓰는 항목이 없다 — <see cref="SelectByModifyFlag"/>의
+        /// 'Y'/'N' 경우가 이 규칙을 그대로 쓴다.
         /// </summary>
         SelectByDueFlag,
+
+        /// <summary>
+        /// 납부 금액 수정 허용 유무로 금액을 고른다(SPEC 20261119판 p.14 800000 #15). 출처는 [수정 허용 유무, 납기 내후 구분,
+        /// 납기내 금액, 납기후 금액, 잔여 납부할 금액] 순서 5개다(501008 응답 #45, #44, #25, #27, #52).
+        /// 'P'면 잔여 납부할 금액(비었거나 0이면 빈 칸), 'Y'/'N'이면 <see cref="SelectByDueFlag"/>와 같이 납기 내후 구분으로 고르고,
+        /// 그 밖(공백 등)이면 빈 칸이다.
+        /// </summary>
+        SelectByModifyFlag,
     }
 
     /// <summary>연쇄 표의 한 줄 — "대상 전문의 대상 필드 = 출처 전문의 출처 필드들을 변환한 값".</summary>
@@ -89,10 +114,17 @@ namespace KFTCTaxCAP.KioskSim.Protocol
         public int TargetField { get; }
 
         /// <summary>
-        /// 값의 출처 전문. 대상 전문과 다르면 출처는 그 전문의 <b>응답</b>이고, 같으면 같은 전문의
-        /// <b>요청</b> 필드다(<see cref="IsWithinSameRequest"/>).
+        /// 값의 출처 전문. 대상 전문과 다르면 출처는 보통 그 전문의 <b>응답</b>이고(<see cref="IsFromSentRequest"/>면 그 전문으로
+        /// <b>보낸 요청</b>), 같으면 같은 전문의 <b>요청</b> 필드다(<see cref="IsWithinSameRequest"/>).
         /// </summary>
         public string SourceTx { get; }
+
+        /// <summary>
+        /// 출처가 다른 전문의 응답이 아니라 <b>그 전문으로 실제로 보낸 요청</b>의 필드인가(예: 902614 #27 ← 800000 요청 #15).
+        /// 적용 시점은 응답 항목과 같다 — 그 전문의 응답이 정상(#7 = "000")이면 보낸 요청 값으로 채우고, 실패하면 비운다.
+        /// 화면의 현재 값이 아니라 보낸 순간의 값을 쓴다(보낸 뒤 칸을 고쳐도 영향 없음).
+        /// </summary>
+        public bool IsFromSentRequest { get; }
 
         /// <summary>출처 필드 번호들(합산은 여러 개, 나머지는 1개). 순서가 의미를 가진다(표기 순서 그대로).</summary>
         public IReadOnlyList<int> SourceFields { get; }
@@ -105,6 +137,13 @@ namespace KFTCTaxCAP.KioskSim.Protocol
 
         public TelegramChainEntry(string targetTx, int targetField, string sourceTx,
             TelegramChainConversion conversion, params int[] sourceFields)
+            : this(targetTx, targetField, sourceTx, false, conversion, sourceFields)
+        {
+        }
+
+        /// <param name="isFromSentRequest">true면 출처가 <paramref name="sourceTx"/>로 보낸 요청이다(<see cref="IsFromSentRequest"/>).</param>
+        public TelegramChainEntry(string targetTx, int targetField, string sourceTx, bool isFromSentRequest,
+            TelegramChainConversion conversion, params int[] sourceFields)
         {
             if (sourceFields == null || sourceFields.Length == 0)
                 throw new ArgumentException("출처 필드가 하나 이상 있어야 한다.", nameof(sourceFields));
@@ -112,12 +151,13 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             TargetTx = targetTx;
             TargetField = targetField;
             SourceTx = sourceTx;
+            IsFromSentRequest = isFromSentRequest;
             Conversion = conversion;
             SourceFields = Array.AsReadOnly((int[])sourceFields.Clone());
         }
 
         public override string ToString()
-            => $"{TargetTx} #{TargetField} ← {SourceTx} #{string.Join("+#", SourceFields)} ({Conversion})";
+            => $"{TargetTx} #{TargetField} ← {SourceTx}{(IsFromSentRequest ? " 요청" : string.Empty)} #{string.Join("+#", SourceFields)} ({Conversion})";
     }
 
     /// <summary>연쇄 표와 변환 함수.</summary>
@@ -140,8 +180,12 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             // 800000 카드 정보 조회 ← 501008 응답
             // ---------------------------------------------------------------------------------
 
-            // #15 납부세액(N15) ← 501008 #30 본세 + #31 농어촌 특별세 + #32 교육세(각 N15). 공백은 0.
-            new TelegramChainEntry(CardInfo800000, 15, Notice501008, TelegramChainConversion.SumResponseFields, 30, 31, 32),
+            // #15 납부세액(N15) ← 501008 #45 납부 금액 수정 허용 유무에 따라(위 "금액 규칙"):
+            //   'P' → #52 잔여 납부할 금액(#52가 없거나 0이면 빈 칸) / 'Y'·'N' → #44가 'B'면 #25 납기내 금액, 'A'면 #27 납기후 금액 /
+            //   #45가 P/Y/N이 아니면 → 빈 칸.
+            // [SPEC 명문] p.14 "501008 응답의 (#45)납부 금액 수정 허용 유무에 따라 SET"(코드값은 p.11).
+            // 납부자가 금액을 수정하면 수정 금액을 넣어 보낸다(이 값이 902614 #27로 그대로 간다).
+            new TelegramChainEntry(CardInfo800000, 15, Notice501008, TelegramChainConversion.SelectByModifyFlag, 45, 44, 25, 27, 52),
 
             // #16 납세자 유형(AN2) ← 501008 #55 납세자 유형(AN2). 그대로.
             new TelegramChainEntry(CardInfo800000, 16, Notice501008, TelegramChainConversion.Copy, 55),
@@ -196,9 +240,7 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             // #26 납부세액(농어촌특별세)(N15) ← 501008 #31 농어촌 특별세(N15). 그대로.
             new TelegramChainEntry(Approval902614, 26, Notice501008, TelegramChainConversion.Copy, 31),
 
-            // #27 납부 세액(N15) ← 501008 #44 납기 내후 구분이 'B'(납기 내)면 #25 납기내 금액, 'A'(납기 후)면 #27 납기후 금액.
-            // [SPEC 명문] p.17 표 — "고지내역 조회 응답의 (#44)납기 내후 구분에 따라 (#25)납기내 금액 혹은 (#27)납기후 금액 SET".
-            new TelegramChainEntry(Approval902614, 27, Notice501008, TelegramChainConversion.SelectByDueFlag, 44, 25, 27),
+            // (#27 납부 세액은 아래 "← 800000 보낸 요청" 묶음에 있다)
 
             // #30 납기 내후 구분(AN1) ← 501008 #44 납기 내후 구분(AN1). 그대로.
             new TelegramChainEntry(Approval902614, 30, Notice501008, TelegramChainConversion.Copy, 44),
@@ -216,6 +258,7 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             // ---------------------------------------------------------------------------------
 
             // #28 수수료(N15) ← 800000 #24 납부대행 수수료 금액(N12). 그대로(길이 확장은 앞 '0' 채움).
+            // [SPEC 명문] p.17 "카드정보조회 필드의 #24 사용".
             new TelegramChainEntry(Approval902614, 28, CardInfo800000, TelegramChainConversion.Copy, 24),
 
             // #33 카드사 코드(N2) ← 800000 #17 카드사 코드(AN2). 자릿수가 같아 그대로(표현만 AN → N).
@@ -224,6 +267,16 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             // #34 할부 개월 수(N2) ← 800000 #22 카드 할부개월 LIST(AN60) 중 하나. 기본값 = 첫 항목.
             // 포인트 납부는 목록에 없다 — 할부 개월 수 + 60을 직접 입력한다(예: 포인트 3개월 = "63").
             new TelegramChainEntry(Approval902614, 34, CardInfo800000, TelegramChainConversion.SelectFirstFromList, 22),
+
+            // ---------------------------------------------------------------------------------
+            // 902614 국고 신용카드 승인요청 ← 800000 보낸 요청(응답이 정상일 때)
+            // ---------------------------------------------------------------------------------
+
+            // #27 납부 세액(N15) ← 800000 요청으로 보낸 #15 납부세액(N15). 그대로. 800000 응답 #7 = "000"일 때 적용하고,
+            // 800000이 실패하면 비운다(→ #29도 빈 칸). 501008이 실패해도 이 값은 남는다(출처가 800000이므로).
+            // [SPEC 명문] p.17 "(#27)납부 세액 — 501008 응답의 (#45)납부 금액 수정 허용 유무에 따라 SET"(800000 #15와 같은 규칙),
+            // "금액을 수정한 경우 (#28)수수료, (#29)총 납부 금액도 수정 금액 기준으로 SET" — 800000 #15 값을 받아 쓰면 같은 결과다.
+            new TelegramChainEntry(Approval902614, 27, CardInfo800000, true, TelegramChainConversion.Copy, 15),
 
             // ---------------------------------------------------------------------------------
             // 902614 국고 신용카드 승인요청 ← 같은 902614 요청(위 항목들이 채운 값)
@@ -286,16 +339,35 @@ namespace KFTCTaxCAP.KioskSim.Protocol
                     return list.Count > 0 ? list[0] : string.Empty;
 
                 case TelegramChainConversion.SelectByDueFlag:
-                    string flag = (sourceValues[0] ?? string.Empty).Trim();
-                    if (flag == "B")
-                        return (sourceValues[1] ?? string.Empty).TrimEnd(' ');
-                    if (flag == "A")
-                        return (sourceValues[2] ?? string.Empty).TrimEnd(' ');
+                    return SelectByDueFlag(sourceValues[0], sourceValues[1], sourceValues[2]);
+
+                case TelegramChainConversion.SelectByModifyFlag:
+                    // [#45 수정 허용 유무, #44 납기 내후 구분, #25 납기내 금액, #27 납기후 금액, #52 잔여 납부할 금액]
+                    string modifyFlag = (sourceValues[0] ?? string.Empty).Trim();
+                    if (modifyFlag == "P")
+                    {
+                        // 잔여 납부할 금액이 없거나 0이면 납부할 금액이 없으므로 빈 칸(0을 보내지 않는다).
+                        string remaining = (sourceValues[4] ?? string.Empty).Trim();
+                        return remaining.Length == 0 || remaining.TrimStart('0').Length == 0 ? string.Empty : (sourceValues[4] ?? string.Empty).TrimEnd(' ');
+                    }
+                    if (modifyFlag == "Y" || modifyFlag == "N")
+                        return SelectByDueFlag(sourceValues[1], sourceValues[2], sourceValues[3]);
                     return string.Empty;
 
                 default:
                     throw new NotSupportedException($"{entry}: 알 수 없는 변환 방식.");
             }
+        }
+
+        /// <summary>납기 내후 구분 'B'(납기 내) → 납기내 금액, 'A'(납기 후) → 납기후 금액, 그 밖 → 빈 칸(SPEC p.11).</summary>
+        private static string SelectByDueFlag(string dueFlag, string withinPeriodAmount, string afterPeriodAmount)
+        {
+            string flag = (dueFlag ?? string.Empty).Trim();
+            if (flag == "B")
+                return (withinPeriodAmount ?? string.Empty).TrimEnd(' ');
+            if (flag == "A")
+                return (afterPeriodAmount ?? string.Empty).TrimEnd(' ');
+            return string.Empty;
         }
 
         /// <summary>

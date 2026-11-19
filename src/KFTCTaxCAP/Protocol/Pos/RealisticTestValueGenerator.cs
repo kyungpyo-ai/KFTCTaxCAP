@@ -195,7 +195,7 @@ public static class RealisticTestValueGenerator
                 values[24] = baseTax.ToString(CultureInfo.InvariantCulture); // 연쇄(501008 #30)
                 values[25] = "0";                                // 연쇄(501008 #32 교육세)
                 values[26] = "0";                                // 연쇄(501008 #31 농특세)
-                values[27] = baseTax.ToString(CultureInfo.InvariantCulture);          // 연쇄(501008 #44='B' → #25 납기내 금액)
+                values[27] = baseTax.ToString(CultureInfo.InvariantCulture);          // 연쇄(800000 요청 #15, Phase 52)
                 values[28] = fee.ToString(CultureInfo.InvariantCulture);              // = #27 × 0.8% 내림
                 values[29] = (baseTax + fee).ToString(CultureInfo.InvariantCulture);  // = #27+#28
                 values[30] = TelegramFieldChainConverter.DueFlagWithinPeriod; // 'B' 납기 내(SPEC 20261028 p.11)

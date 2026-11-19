@@ -325,7 +325,7 @@ namespace KFTCTaxCAP.KioskSim.Forms
             _grid.Columns[ColRepresentation].Width = 60;
             _grid.Columns[ColLength].Width = 55;
             _grid.Columns[ColPosition].Width = 70;
-            _grid.Columns[ColSetLocation].Width = 210; // 연쇄 필드는 "kiosk ← 501008 응답 #30+#31+#32"처럼 출처를 보여준다.
+            _grid.Columns[ColSetLocation].Width = 310; // 연쇄 필드는 "kiosk ← 501008 응답 #45(P:#52 / Y·N:#44→#25·#27)"처럼 출처를 보여준다.
             _grid.Columns[ColValue].Width = 280;
             _grid.Columns[ColValue].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
 
@@ -476,20 +476,29 @@ namespace KFTCTaxCAP.KioskSim.Forms
 
         /// <summary>
         /// 연쇄 필드의 SET 장소 열 문구 — 값이 어디서 오는지를 그대로 보여준다
-        /// (예: "kiosk ← 501008 응답 #30+#31+#32", "kiosk ← 이 전문 #27+#28").
+        /// (예: "kiosk ← 501008 응답 #17", "kiosk ← 800000 요청 #15", "kiosk ← 이 전문 #27+#28").
         /// </summary>
         private static string DescribeChainSource(TelegramChainEntry entry)
         {
-            // 납기 내후 선택은 더하는 게 아니라 고르는 것이라 "+"로 잇지 않는다(예: 902614 #27).
+            // 납기 내후 선택은 더하는 게 아니라 고르는 것이라 "+"로 잇지 않는다.
             if (entry.Conversion == TelegramChainConversion.SelectByDueFlag)
             {
                 return $"kiosk ← {entry.SourceTx} 응답 #{entry.SourceFields[0]} " +
                        $"'B'→#{entry.SourceFields[1]} / 'A'→#{entry.SourceFields[2]}";
             }
 
+            // 수정 허용 유무 선택(800000 #15) — [#45, #44, #25, #27, #52].
+            if (entry.Conversion == TelegramChainConversion.SelectByModifyFlag)
+            {
+                return $"kiosk ← {entry.SourceTx} 응답 #{entry.SourceFields[0]}" +
+                       $"(P:#{entry.SourceFields[4]} / Y·N:#{entry.SourceFields[1]}→#{entry.SourceFields[2]}·#{entry.SourceFields[3]})";
+            }
+
             string fields = "#" + string.Join("+#", entry.SourceFields);
-            return entry.IsWithinSameRequest
-                ? $"kiosk ← 이 전문 {fields}"
+            if (entry.IsWithinSameRequest)
+                return $"kiosk ← 이 전문 {fields}";
+            return entry.IsFromSentRequest
+                ? $"kiosk ← {entry.SourceTx} 요청 {fields}"
                 : $"kiosk ← {entry.SourceTx} 응답 {fields}";
         }
 
@@ -547,6 +556,16 @@ namespace KFTCTaxCAP.KioskSim.Forms
             // 같은 전문 안에서 계산하는 연쇄 필드(예: 902614 총 납부 금액 = 납부 세액 + 수수료)는
             // 입력 필드를 사용자가 고쳐도 다시 계산한다.
             RecomputeWithinRequestEntries(_currentSchema.TxType);
+
+            // 출처가 앞 전문으로 보낸 요청인 칸(902614 #27 납부 세액)을 직접 고치면 안내만 한다(막지 않는다) —
+            // #28 수수료는 800000이 조회한 금액 기준이라, 금액을 바꾸려면 800000 #15를 고쳐 800000부터 다시 보내야 맞는다.
+            var chainEntry = TelegramChainMap.FindEntry(_currentSchema.TxType, field.Number);
+            if (chainEntry != null && chainEntry.IsFromSentRequest)
+            {
+                _lblStatus.Text = $"금액을 바꾸려면 {chainEntry.SourceTx} #{chainEntry.SourceFields[0]}를 고쳐 {chainEntry.SourceTx}부터 다시 보내세요" +
+                                  "(#28 수수료가 이전 금액 기준입니다).";
+                _lblStatus.ForeColor = Color.DarkOrange;
+            }
 
             UpdatePreview();
         }
@@ -817,7 +836,7 @@ namespace KFTCTaxCAP.KioskSim.Forms
                 // 응답을 받지 못한 것도 연쇄에서는 "실패"다 — 그 전문에서 온 연쇄 값을 비운다.
                 // (999999 직전 거래 조회는 연쇄와 무관하다.)
                 if (_lastRequestSchema != null && _lastRequestSchema.TxType != TelegramSchemas.StatusInquiryTransactionType)
-                    ApplyChainFromResponse(_lastRequestSchema.TxType, null);
+                    ApplyChainFromResponse(_lastRequestSchema.TxType, _lastRequestBody, null);
                 return;
             }
 
@@ -842,8 +861,9 @@ namespace KFTCTaxCAP.KioskSim.Forms
 
             ShowFieldDecomposition(_lastRequestSchema, _lastRequestBody, result.ResponseBody);
 
-            // 응답을 뒤 전문 요청 필드로 연쇄한다(#7 = "000"이면 채우고, 아니면 비운다).
-            ApplyChainFromResponse(_lastRequestSchema.TxType, result.ResponseBody);
+            // 응답을 뒤 전문 요청 필드로 연쇄한다(#7 = "000"이면 채우고, 아니면 비운다). 출처가 보낸 요청인 항목
+            // (902614 #27 ← 800000 #15)은 전송 시점 스냅샷(_lastRequestBody)에서 읽는다.
+            ApplyChainFromResponse(_lastRequestSchema.TxType, _lastRequestBody, result.ResponseBody);
         }
 
         // ====================================================================================
@@ -860,7 +880,9 @@ namespace KFTCTaxCAP.KioskSim.Forms
         /// <list type="number">
         /// <item>성공 판정: 응답 본문이 있고, 길이가 전문 길이와 같고, 응답 <c>#7</c> 응답 코드가 <c>"000"</c>.</item>
         /// <item>성공이면 표에서 출처가 <paramref name="sourceTx"/>인 항목을 계산해 대상 전문 값에 쓰고 "연쇄로 채워짐"
-        ///       표시(색)를 단다. 사용자가 그 사이 고친 값도 덮어쓴다.</item>
+        ///       표시(색)를 단다. 사용자가 그 사이 고친 값도 덮어쓴다. 출처가 보낸 요청인 항목
+        ///       (<see cref="TelegramChainEntry.IsFromSentRequest"/>, 902614 #27 ← 800000 #15)은 응답이 아니라
+        ///       <paramref name="sentRequestBody"/>(전송 시점 스냅샷)에서 읽는다 — 보낸 뒤 그리드를 고쳐도 실제로 보낸 값이 간다.</item>
         /// <item>실패(<c>#7</c> ≠ <c>"000"</c>, 응답 없음, 길이 불일치)면 같은 항목의 값을 빈 칸으로 되돌리고 표시를 지운다.
         ///       다른 전문에서 온 값은 건드리지 않는다.</item>
         /// <item>이어서 같은 전문 안에서 계산하는 항목(예: 902614 총 납부 금액)을 다시 계산한다.</item>
@@ -868,8 +890,9 @@ namespace KFTCTaxCAP.KioskSim.Forms
         /// 지금 화면에 보이지 않는 전문의 값도 갱신된다(전문 버튼을 누르면 갱신된 값으로 다시 그려진다).
         /// </summary>
         /// <param name="sourceTx">방금 보낸 전문(501008/800000/902614).</param>
+        /// <param name="sentRequestBody">방금 보낸 요청 본문(전송 시점 스냅샷). 출처가 보낸 요청인 항목만 쓴다.</param>
         /// <param name="responseBody">응답 본문. 전송/수신 자체가 실패했으면 null.</param>
-        private void ApplyChainFromResponse(string sourceTx, byte[]? responseBody)
+        private void ApplyChainFromResponse(string sourceTx, byte[]? sentRequestBody, byte[]? responseBody)
         {
             // 1) 성공 판정
             TelegramSchema sourceSchema = TelegramSchemas.ByTxType(sourceTx);
@@ -880,6 +903,10 @@ namespace KFTCTaxCAP.KioskSim.Forms
                 if (parsed.Read(7).Trim() == "000")
                     response = parsed;
             }
+
+            TelegramBuffer? sentRequest = sentRequestBody != null && sentRequestBody.Length == sourceSchema.TotalLength
+                ? new TelegramBuffer(sourceSchema, sentRequestBody)
+                : null;
 
             // 2)·3) 출처가 이 전문 응답인 항목을 채우거나 비운다.
             var targetTxs = new HashSet<string>();
@@ -893,9 +920,11 @@ namespace KFTCTaxCAP.KioskSim.Forms
                 var key = (entry.TargetTx, entry.TargetField);
                 targetTxs.Add(entry.TargetTx);
 
-                if (response != null)
+                // 출처가 보낸 요청인 항목인데 요청 스냅샷이 없으면(방어적 — 실제로는 항상 있다) 채울 수 없으므로 비운다.
+                TelegramBuffer? source = entry.IsFromSentRequest ? (response != null ? sentRequest : null) : response;
+                if (source != null)
                 {
-                    var sourceValues = entry.SourceFields.Select(n => response.Read(n)).ToList();
+                    var sourceValues = entry.SourceFields.Select(n => source.Read(n)).ToList();
                     int targetLength = TelegramSchemas.ByTxType(entry.TargetTx).ByNumber(entry.TargetField).Length;
                     string value = TelegramChainMap.Convert(entry, sourceValues, targetLength);
 

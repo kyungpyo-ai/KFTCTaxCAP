@@ -63,6 +63,9 @@ public static class TelegramFieldChainConverter
             case FieldChainConversion.SelectByDueFlag:
                 return SelectByDueFlag(sourceValues);
 
+            case FieldChainConversion.SelectByModifyFlag:
+                return SelectByModifyFlag(sourceValues);
+
             case FieldChainConversion.Fixed:
                 // 현재 TelegramFieldChainMap에 이 변환을 쓰는 항목은 없다(SPEC이 고정값을 다시 요구할 때를 위해 남김).
                 return fixedValue ?? string.Empty;
@@ -91,6 +94,39 @@ public static class TelegramFieldChainConverter
         if (flag == DueFlagAfterPeriod)
             return sourceValues[2];
         return string.Empty;
+    }
+
+    /// <summary>SPEC 20261119판 p.11 501008 #45 납부 금액 수정 허용 유무 — <c>'Y'</c> 수정 허용(금액 제한 없음).</summary>
+    public const string ModifyFlagAllowed = "Y";
+
+    /// <summary>SPEC 20261119판 p.11 501008 #45 — <c>'P'</c> 부분 납부 허용(고지 금액 이내, 잔여 납부할 금액을 납부 금액으로 본다).</summary>
+    public const string ModifyFlagPartial = "P";
+
+    /// <summary>SPEC 20261119판 p.11 501008 #45 — <c>'N'</c> 수정 금지.</summary>
+    public const string ModifyFlagForbidden = "N";
+
+    /// <summary>
+    /// <see cref="FieldChainConversion.SelectByModifyFlag"/> — <paramref name="sourceValues"/> = [#45 수정 허용 유무, #44 납기 내후 구분,
+    /// #25 납기내 금액, #27 납기후 금액, #52 잔여 납부할 금액](SPEC 20261119판 p.14). <c>'P'</c>면 #52, <c>'Y'</c>/<c>'N'</c>이면
+    /// <see cref="SelectByDueFlag"/>(#44 → #25/#27), 그 밖의 #45(공백·미정의 코드·소문자)는 빈 문자열 — SPEC은 세 값만 정의하고,
+    /// 금액을 추측해 채우지 않는다(PRD §18.1-2). <c>'P'</c>인데 #52가 비었거나 0(예: <c>"000000000000000"</c>)이면 납부할 금액이
+    /// 없으므로 빈 문자열이다(2026-11-19 사용자 확정, 체크포인트 1 후속). <c>'Y'</c>/<c>'N'</c>은 #44 기준 그대로다.
+    /// </summary>
+    private static string SelectByModifyFlag(IReadOnlyList<string> sourceValues)
+    {
+        string modifyFlag = (sourceValues[0] ?? string.Empty).Trim();
+        if (modifyFlag == ModifyFlagPartial)
+            return IsBlankOrZero(sourceValues[4]) ? string.Empty : sourceValues[4];
+        if (modifyFlag == ModifyFlagAllowed || modifyFlag == ModifyFlagForbidden)
+            return SelectByDueFlag(new[] { sourceValues[1], sourceValues[2], sourceValues[3] });
+        return string.Empty;
+    }
+
+    /// <summary>공백(Trim 후 빈 값)이거나 전부 '0'인 값인지 — <c>'P'</c>의 #52 잔여 납부할 금액이 0이면 빈 칸으로 둔다.</summary>
+    private static bool IsBlankOrZero(string? value)
+    {
+        string trimmed = (value ?? string.Empty).Trim();
+        return trimmed.Length == 0 || trimmed.All(c => c == '0');
     }
 
     /// <summary>

@@ -40,6 +40,7 @@ internal static class ResponseCodeSelfTest
             RunSuccessAndDetail();
             RunLog();
             RunViewModel();
+            RunInternetGiroProcessing();
         }
         catch (Exception ex)
         {
@@ -387,6 +388,143 @@ internal static class ResponseCodeSelfTest
         // 형식 밖 값은 건드리지 않는다
         Check("#9 끝 8자리가 숫자가 아니면 그대로",
             PaymentTelegramTabViewModel.IncrementManagementNumber("0EC0ABCDEFGH") == "0EC0ABCDEFGH");
+    }
+
+    // ------------------------------------------------------------------
+    // 7. Phase 52 — Q 코드(인터넷지로 처리 중 오류, SPEC 20261119 p.24) + "확인 필요" 상태(PRD §18.3)
+    // ------------------------------------------------------------------
+    private static readonly (string Code, string Text)[] QTable =
+    {
+        ("Q21", "해당 카드사 혹은 관련 시스템 장애"),
+        ("Q22", "영업시간 종료 후 승인 취소"),
+        ("Q23", "관련 시스템 장애"),
+        ("Q24", "납부확인증 확인필요"),
+        ("Q26", "납부확인증 확인필요"),
+        ("Q27", "납부처리 중 (납부성공여부 확인필요)"),
+        ("Q28", "납부처리 중 (납부성공여부 확인필요)"),
+        ("Q29", "국세 신용카드 납부한도 금액 초과"),
+        ("Q30", "당월 취소 한도 부족"),
+        ("Q99", "정의되지 않은 오류"),
+    };
+
+    private static void RunInternetGiroProcessing()
+    {
+        Check("Q 개수 처리 중 오류 10", PosResponseCodeCatalog.InternetGiroProcessingCount == 10,
+            PosResponseCodeCatalog.InternetGiroProcessingCount.ToString());
+        foreach ((string code, string text) in QTable)
+            CheckEq($"Q 문구 {code}", text, PosResponseCodeCatalog.Describe(code).Description);
+
+        CheckClass("Q21 처리 중 오류", "Q21", PosResponseCodeSource.InternetGiroProcessing, true, "인터넷지로 처리 중 오류");
+        CheckClass("Q25 처리 중 오류(미정의)", "Q25", PosResponseCodeSource.InternetGiroProcessing, false, "인터넷지로 처리 중 오류");
+        CheckClass("Q00 처리 중 오류(미정의)", "Q00", PosResponseCodeSource.InternetGiroProcessing, false, "인터넷지로 처리 중 오류");
+        CheckClass("QZZ 처리 중 오류(미정의)", "QZZ", PosResponseCodeSource.InternetGiroProcessing, false, "인터넷지로 처리 중 오류");
+        CheckClass("\" Q27 \" Trim", " Q27 ", PosResponseCodeSource.InternetGiroProcessing, true, "인터넷지로 처리 중 오류");
+        CheckClass("q21 소문자(Ordinal)", "q21", PosResponseCodeSource.Unknown, false, "출처를 알 수 없음");
+        CheckClass("Qa1 소문자 섞임", "Qa1", PosResponseCodeSource.Unknown, false, "출처를 알 수 없음");
+        Check("Q21 IsSuccess 아님", !PosResponseCodeCatalog.Describe("Q21").IsSuccess);
+
+        // "확인 필요" — Q24·Q26·Q27·Q28만 참.
+        string[] expectedCheck = { "Q24", "Q26", "Q27", "Q28" };
+        string wrong = string.Join(",", QTable.Select(q => q.Code)
+            .Concat(new[] { "Q25", "Q00", "000", "V51", "311", "M01", "E01", string.Empty })
+            .Where(c => PosResponseCodeCatalog.RequiresResultCheck(c) != expectedCheck.Contains(c)));
+        Check("RequiresResultCheck = Q24·Q26·Q27·Q28만 참(Q 10개 + 비Q 표본)", wrong.Length == 0 && PosResponseCodeCatalog.ResultCheckCount == 4, wrong);
+        Check("RequiresResultCheck(null)·(\" Q27 \") — null 거짓, Trim 후 참",
+            !PosResponseCodeCatalog.RequiresResultCheck(null) && PosResponseCodeCatalog.RequiresResultCheck(" Q27 "));
+        Check("PosResponseCodeInfo.RequiresResultCheck — Q28 참·Q21 거짓",
+            PosResponseCodeCatalog.Describe("Q28").RequiresResultCheck && !PosResponseCodeCatalog.Describe("Q21").RequiresResultCheck);
+
+        // 로그 — LogCodeCatalog가 카탈로그에 위임하므로 자동 반영.
+        CheckEq("LogCodeCatalog.Describe(Q21)", "해당 카드사 혹은 관련 시스템 장애 · 인터넷지로 처리 중 오류", LogCodeCatalog.Describe("Q21"));
+        CheckEq("LogCodeCatalog.Describe(Q27)", "납부처리 중 (납부성공여부 확인필요) · 인터넷지로 처리 중 오류", LogCodeCatalog.Describe("Q27"));
+        Check("LogCodeCatalog.Describe(Q25) == null(미정의는 설명 줄 생략)", LogCodeCatalog.Describe("Q25") is null);
+        string nl = Environment.NewLine;
+        CheckEq("노트 Q21 한 줄", $"    └ 코드 설명: Q21 = 해당 카드사 혹은 관련 시스템 장애 · 인터넷지로 처리 중 오류{nl}", Note("Q21", null));
+
+        // 결제창 VM — 배지·해설띠·판정.
+        string dbPath = Path.Combine(Path.GetTempPath(), $"p52-test-{Guid.NewGuid():N}.db");
+        try
+        {
+            var transport = new FakeTransport();
+            var printer = new FakeReceiptPrinter(PrintResult.Success());
+            var service = new ReceiptPrintService(
+                () => new ShopSettings { SlipPrintEnabled = true, PrinterPort = "5", PrinterSpeed = 115200 }, printer);
+            var vm = new ViewModels.Payment.PaymentScreenViewModel(service, new LastReceiptStore(dbPath), transport.Send);
+            PaymentTelegramTabViewModel approval = vm.Tabs.First(t => t.TransactionTypeCode == "902614");
+            var outcomes = new List<TelegramOutcome>();
+            approval.SendCompleted += (_, o) => outcomes.Add(o);
+
+            transport.Code = "Q27";
+            Send(approval);
+            Check("VM 902614 Q27 → 배지 \"확인 필요 Q27\"·주의색(빨강·초록 아님)",
+                approval.StatusBadgeText == "확인 필요 Q27" && approval.StatusBadgeIsCaution && !approval.StatusBadgeIsError && !approval.StatusBadgeIsPositive,
+                $"{approval.StatusBadgeText} 주의={approval.StatusBadgeIsCaution} 오류={approval.StatusBadgeIsError}");
+            Check("VM 902614 Q27 → 해설띠 확인 필요·Headline·③ 출처 + 안내",
+                approval.ResponseCodeBand is { IsSuccess: false, RequiresResultCheck: true } b27
+                && b27.Headline == "Q27 · 납부처리 중 (납부성공여부 확인필요)"
+                && b27.SourceLabel == "인터넷지로 처리 중 오류 · 승인됐을 수 있으니 결과를 확인하세요",
+                $"{approval.ResponseCodeBand?.Headline} / {approval.ResponseCodeBand?.SourceLabel}");
+            Check("VM 902614 Q27 → TelegramOutcome Failed(판정 그대로)", outcomes.Count == 1 && outcomes[0] == TelegramOutcome.Failed);
+
+            transport.Code = "Q21";
+            Send(approval);
+            Check("VM 902614 Q21 → 배지 \"거절 Q21\"(빨강)",
+                approval.StatusBadgeText == "거절 Q21" && approval.StatusBadgeIsError && !approval.StatusBadgeIsCaution, approval.StatusBadgeText);
+            Check("VM 902614 Q21 → 해설띠 일반 거절(확인 필요 아님, 안내 없음)",
+                approval.ResponseCodeBand is { RequiresResultCheck: false } b21 && b21.SourceLabel == "인터넷지로 처리 중 오류",
+                approval.ResponseCodeBand?.SourceLabel);
+            Check("VM 902614 Q21 → Outcome Failed", outcomes.Count == 2 && outcomes[1] == TelegramOutcome.Failed);
+
+            transport.Code = "Q25";
+            Send(approval);
+            Check("VM 902614 Q25(미정의) → 거절 Q25·정의되지 않은 코드",
+                approval.StatusBadgeText == "거절 Q25" && approval.ResponseCodeBand?.Headline == "Q25 · 정의되지 않은 코드"
+                && approval.ResponseCodeBand?.SourceLabel == "인터넷지로 처리 중 오류", approval.ResponseCodeBand?.Headline);
+
+            // 확인 필요 → 다음 정상 응답이면 주의색이 풀린다. 확인 필요 응답으로는 영수증이 나가지 않는다(승인 000일 때만).
+            transport.Code = "Q24";
+            Send(approval);
+            // 자동 출력은 비동기(PaymentScreenViewModel.PrintReceiptIfApprovedAsync — Task.Yield 뒤 Task.Run)라 바로 읽지 않고,
+            // Q 응답 네 번이 출력을 시작했다면 끝날 만큼 기다린 뒤 센다(체크포인트 1 L-4).
+            bool qPrinted = WaitUntil(() => printer.CallCount > 0, 1500);
+            int printedAfterQ = printer.CallCount;
+            transport.Code = "000";
+            Send(approval);
+            Check("VM Q24 다음 000 → 배지 정상·주의색 해제",
+                approval.StatusBadgeText == "정상" && !approval.StatusBadgeIsCaution && approval.StatusBadgeIsPositive, approval.StatusBadgeText);
+            Check("VM Q27·Q21·Q25·Q24 응답에는 영수증 출력 없음(1.5초 대기 후 0회)", !qPrinted && printedAfterQ == 0, $"출력 {printedAfterQ}회");
+            // 대조군 — 같은 화면·같은 가짜 프린터로 000(승인)이면 출력이 실제로 잡힌다(이 검사가 출력을 감지할 수 있음을 보인다).
+            // 끝까지 기다린 뒤 정확히 1회여야 Q 응답 쪽에서 늦게 시작된 출력도 없었다는 뜻이다.
+            bool controlPrinted = WaitUntil(() => printer.CallCount >= 1, 5000);
+            WaitUntil(() => printer.CallCount > 1, 500);
+            Check("대조군 VM 902614 000 → 영수증 자동 출력 정확히 1회(검사가 비동기 출력을 잡음)",
+                controlPrinted && printer.CallCount == 1, $"출력 {printer.CallCount}회");
+
+            // 전송 중·미전송에서는 주의색이 아니다.
+            approval.RegenerateCommand.Execute(null);
+            Check("VM 재생성 → 미전송·주의색 아님", approval.StatusBadgeText == "미전송" && !approval.StatusBadgeIsCaution, approval.StatusBadgeText);
+        }
+        finally
+        {
+            SqliteConnection.ClearAllPools();
+            foreach (string p in new[] { dbPath, dbPath + "-journal", dbPath + "-wal", dbPath + "-shm" })
+            {
+                try { if (File.Exists(p)) File.Delete(p); } catch (Exception) { /* 임시 파일 */ }
+            }
+        }
+    }
+
+    private static bool WaitUntil(Func<bool> condition, int timeoutMilliseconds)
+    {
+        DateTime deadline = DateTime.UtcNow.AddMilliseconds(timeoutMilliseconds);
+        while (DateTime.UtcNow < deadline)
+        {
+            if (condition())
+                return true;
+            System.Threading.Thread.Sleep(20);
+        }
+
+        return condition();
     }
 
     private static void Send(PaymentTelegramTabViewModel tab) =>

@@ -6,9 +6,10 @@ namespace KFTCTaxCAP.ViewModels.Payment;
 /// </summary>
 public sealed class ResponseCodeBand
 {
-    public ResponseCodeBand(bool isSuccess, string code, string headline, string? detail, string sourceLabel)
+    public ResponseCodeBand(bool isSuccess, string code, string headline, string? detail, string sourceLabel, bool requiresResultCheck = false)
     {
         IsSuccess = isSuccess;
+        RequiresResultCheck = requiresResultCheck;
         Code = code;
         Headline = headline;
         Detail = detail;
@@ -17,6 +18,10 @@ public sealed class ResponseCodeBand
 
     /// <summary><c>#7 == "000"</c>일 때만 true(<c>V00</c>은 아니다).</summary>
     public bool IsSuccess { get; }
+
+    /// <summary>Phase 52(PRD §18.3) — "확인 필요" 상태(<c>Q24</c>·<c>Q26</c>·<c>Q27</c>·<c>Q28</c>). 해설띠를 주의색으로 칠한다.
+    /// 표시 전용 — 결과 판정은 여전히 <see cref="IsSuccess"/>(거절)다.</summary>
+    public bool RequiresResultCheck { get; }
 
     /// <summary>표시용 코드(빈 값이면 "(빈 값)").</summary>
     public string Code { get; }
