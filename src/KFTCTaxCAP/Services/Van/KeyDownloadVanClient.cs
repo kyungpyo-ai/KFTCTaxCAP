@@ -236,7 +236,7 @@ internal sealed class KeyDownloadVanClient : IKeyDownloadVanClient
 
         if (invokeResult.ReturnCode != 0)
         {
-            // R-3(Phase 24 전체 Opus 리뷰) — 통신 실패 조기 반환 경로도 정상 경로와 동일하게 4096바이트
+            // R-3(Phase 24 전체 Opus 리뷰) — 통신 실패 조기 반환 경로도 정상 경로와 동일하게 전체
             // OutData를 클리어한다. Threw 경로는 OutData가 항상 빈 배열이라(FnaisCrdVanInvoker) 별도
             // 처리가 필요 없다 — SecureClear.Clear에 빈 배열을 넘겨도 무해하므로 조건 분기 없이 공통화한다.
             SecureClear.Clear(invokeResult.OutData);
@@ -259,13 +259,13 @@ internal sealed class KeyDownloadVanClient : IKeyDownloadVanClient
                 $"응답 전문 길이 불일치(응답앞4바이트='{responseLengthField}', 기대={expectedResponseLength:D4})");
         }
 
-        // invoker의 OutData는 4096바이트 원본 버퍼 — 길이 4바이트 뒤에서 전문별 고정 길이(660/196)만큼
+        // invoker의 OutData는 OutDataBufferSize 원본 버퍼 — 길이 4바이트 뒤에서 전문별 고정 길이(660/196)만큼
         // 잘라 파서에 넘긴다. 결제(VanService)와 달리 요청 스키마 길이가 아니라 ISO 전문의 고정 응답
         // 길이를 쓴다(요청과 응답의 길이가 다르므로 — development_plan.md P24-2 "착수 전 전제").
         byte[] response = new byte[expectedResponseLength];
         int copyLength = Math.Min(expectedResponseLength, invokeResult.OutData.Length - LengthFieldSize);
         Buffer.BlockCopy(invokeResult.OutData, LengthFieldSize, response, 0, copyLength);
-        // invoker가 돌려준 원본 4096바이트 버퍼도 같은 응답 데이터를 담고 있다 — 위 response로
+        // invoker가 돌려준 원본 버퍼 전체도 같은 응답 데이터를 담고 있다 — 위 response로
         // 필요한 부분을 옮겼으니 더 갖고 있을 필요가 없다.
         SecureClear.Clear(invokeResult.OutData);
 

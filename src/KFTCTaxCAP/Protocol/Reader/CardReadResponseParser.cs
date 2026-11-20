@@ -58,14 +58,20 @@ namespace KFTCTaxCAP.Protocol.Reader
 
         private bool _disposed;
 
+        /// <summary>2026-11-19 P51 후속 B-1 — 파서가 만든 필드 배열의 고정(pinned) 묶음. 파서 경로에서는 19개 필드가
+        /// 전부 이 묶음에서 만들어져 GC가 옮기지 못한다(옮기면 옛 자리에 사본이 남는다 — <see cref="PinnedChars"/> 참고).
+        /// 하네스가 직접 만드는 경우는 null이다.</summary>
+        private readonly PinnedChars? _pins;
+
         internal CardReadData(
             char[] transactionType, char[] keyVersion, char[] tc, char[] moduleId, char[] fallbackCode,
             char[] amount, char[] cardNumber, char[] encryptionMarker, char[] wcc, char[] encryptedData,
             char[] encryptedDataLengthText,
             char[] emvEncodingMethod, char[] emvEncodedData, char[] readerAuthId,
             char[] readerSerialEncryptionMarker, char[] readerSerial, char[] readerEncryptionInfo,
-            char[] tc3, char[] payOnCertifyCode)
+            char[] tc3, char[] payOnCertifyCode, PinnedChars? pins = null)
         {
+            _pins = pins;
             TransactionType = transactionType;
             KeyVersion = keyVersion;
             Tc = tc;
@@ -116,6 +122,19 @@ namespace KFTCTaxCAP.Protocol.Reader
             SecureClear.Clear(ReaderEncryptionInfo);
             SecureClear.Clear(Tc3);
             SecureClear.Clear(PayOnCertifyCode);
+
+            // B-1 — 지운 뒤에 고정을 푼다(풀고 나서 지우면 그 사이 GC가 옮겨 사본을 남길 수 있다).
+            // 파서가 만든 길이 필드 등 CardReadData 필드가 아닌 고정 배열도 여기서 함께 지우고 풀린다.
+            _pins?.Dispose();
+            GC.SuppressFinalize(this);
+        }
+
+        /// <summary>B-1 안전망 — <see cref="Dispose"/>가 빠진 경로가 있어도 고정 핸들이 영원히 남지 않게 한다
+        /// (고정 객체가 쌓이면 GC 압축을 막는다). 고정된 배열은 핸들이 붙잡고 있어 이 시점에도 살아 있으므로
+        /// 지운 뒤 푼다. 정상 경로는 거래 종료 <see cref="Dispose"/>가 먼저 불러 여기에 오지 않는다.</summary>
+        ~CardReadData()
+        {
+            _pins?.Dispose();
         }
     }
 
@@ -178,7 +197,10 @@ namespace KFTCTaxCAP.Protocol.Reader
                 return CardReadResponseResult.Of(code, null);
             }
 
-            var cursor = new SequentialAsciiFieldReader(data, 2);
+            // B-1(2026-11-19) — 필드 배열을 전부 고정 묶음에서 만든다. 성공하면 묶음째 CardReadData로 넘어가
+            // 거래 종료 Dispose에서 지운 뒤 풀리고, 실패하면 FailAndClear가 바로 지우고 푼다.
+            var pins = new PinnedChars();
+            var cursor = new SequentialAsciiFieldReader(data, 2, pins);
 
             if (!cursor.TryReadFixed(1, out char[] transactionType)) return FailAndClear(cursor);
             if (!cursor.TryReadFixed(2, out char[] keyVersion)) return FailAndClear(cursor);
@@ -195,7 +217,7 @@ namespace KFTCTaxCAP.Protocol.Reader
             if (!cursor.TryReadLengthThenPayload(3, out char[] encryptedData)) return FailAndClear(cursor);
             // 2026-09-01 사용자 확정(PaymentOrchestrator.FillCardApprovalFields #46 주석 참고) — 방금
             // 정확히 이 길이만큼 읽었으므로 재구성해도 안전하다(원래 3자리 길이 필드 원문과 항상 같다).
-            char[] encryptedDataLengthText = FormatLength3(encryptedData.Length);
+            char[] encryptedDataLengthText = FormatLength3(encryptedData.Length, cursor.NewArray(3));
             cursor.Track(encryptedDataLengthText); // 아래에서 실패하면 함께 지운다(FailAndClear).
 
             if (!cursor.TryReadFixed(1, out char[] emvEncodingMethod)) return FailAndClear(cursor);
@@ -214,7 +236,7 @@ namespace KFTCTaxCAP.Protocol.Reader
             var cardData = new CardReadData(
                 transactionType, keyVersion, tc, moduleId, fallbackCode, amount, cardNumber,
                 encryptionMarker, wcc, encryptedData, encryptedDataLengthText, emvEncodingMethod, emvEncodedData,
-                readerAuthId, readerSerialEncryptionMarker, readerSerial, readerEncryptionInfo, tc3, payOnCertifyCode);
+                readerAuthId, readerSerialEncryptionMarker, readerSerial, readerEncryptionInfo, tc3, payOnCertifyCode, pins);
 
             return CardReadResponseResult.Of(code, cardData);
         }
@@ -234,12 +256,15 @@ namespace KFTCTaxCAP.Protocol.Reader
         /// <summary>길이(0~999)를 3자리 zero-padded <c>char[]</c>로 만든다. <c>int.ToString("D3")</c>를
         /// 쓰지 않는다 — 이 값 자체는 민감하지 않지만, 그 자리에서 만든 임시 <c>string</c>을 남기지
         /// 않는다는 원칙을 이 파서 전체에 일관되게 적용한다(Phase 25 P25-3).</summary>
-        private static char[] FormatLength3(int length)
+        private static char[] FormatLength3(int length, char[] target)
         {
             if (length < 0 || length > 999)
                 throw new ArgumentOutOfRangeException(nameof(length), length, "3자리로 표현할 수 없는 길이");
 
-            return new[] { (char)('0' + length / 100), (char)('0' + length / 10 % 10), (char)('0' + length % 10) };
+            target[0] = (char)('0' + length / 100);
+            target[1] = (char)('0' + length / 10 % 10);
+            target[2] = (char)('0' + length % 10);
+            return target;
         }
     }
 
@@ -257,24 +282,33 @@ namespace KFTCTaxCAP.Protocol.Reader
     {
         private readonly byte[] _data;
         private readonly List<char[]> _readArrays = new List<char[]>(24);
+        private readonly PinnedChars? _pins;
         private int _offset;
 
-        internal SequentialAsciiFieldReader(byte[] data, int startOffset)
+        /// <param name="pins">B-1(2026-11-19) — 주면 모든 배열을 이 고정 묶음에서 만든다(GC 이동으로 옛 자리에
+        /// 사본이 남지 않게). 실패 경로 <see cref="ClearAllRead"/>가 묶음까지 지우고 푼다.</param>
+        internal SequentialAsciiFieldReader(byte[] data, int startOffset, PinnedChars? pins = null)
         {
             _data = data;
             _offset = startOffset;
+            _pins = pins;
         }
 
         /// <summary>커서 밖에서 만든 배열도 실패 시 함께 지우도록 등록한다.</summary>
         internal void Track(char[] chars) => _readArrays.Add(chars);
 
+        /// <summary>커서와 같은 방식(고정 묶음이 있으면 고정)으로 새 배열을 만든다. 등록은 <see cref="Track"/>으로 따로 한다.</summary>
+        internal char[] NewArray(int length) => _pins?.Allocate(length) ?? new char[length];
+
         /// <summary>이 커서가 만들었거나 등록된 배열을 전부 덮어쓴다 — 파싱 실패 경로 전용
-        /// (성공하면 배열이 <see cref="CardReadData"/>로 넘어가 거래 종료 시 지워진다).</summary>
+        /// (성공하면 배열이 <see cref="CardReadData"/>로 넘어가 거래 종료 시 지워진다). 고정 묶음이 있으면
+        /// 지운 뒤 고정까지 푼다.</summary>
         internal void ClearAllRead()
         {
             foreach (char[] chars in _readArrays)
                 SecureClear.Clear(chars);
             _readArrays.Clear();
+            _pins?.Dispose();
         }
 
         internal bool TryReadFixed(int length, out char[] chars)
@@ -285,7 +319,7 @@ namespace KFTCTaxCAP.Protocol.Reader
                 return false;
             }
 
-            chars = new char[length];
+            chars = NewArray(length);
             for (int i = 0; i < length; i++)
                 chars[i] = (char)_data[_offset + i];
             _readArrays.Add(chars);

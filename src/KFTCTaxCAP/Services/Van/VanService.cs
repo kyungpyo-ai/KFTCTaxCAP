@@ -159,7 +159,7 @@ internal sealed class VanService : IVanRelayService
                     {
                         if (LengthFieldSize + bodyLength > outData.Length)
                         {
-                            // L-1: bodyLength(스키마 총 길이, 최대 1500)는 항상 OutDataBufferSize(4096)보다
+                            // L-1: bodyLength(스키마 총 길이, 최대 1500)는 항상 OutDataBufferSize(16384)보다
                             // 작아야 하지만, 어긋나면 Buffer.BlockCopy가 던지는 예외가 아래 generic catch에
                             // 삼켜져 원인 불명의 D02로만 남는다. 여기서 먼저 걸러 진단 가능한 사유를 남긴다.
                             FileLogger.Error(
@@ -209,7 +209,7 @@ internal sealed class VanService : IVanRelayService
                         {
                             // H-1: 유효한 전문 본문은 space(0x20) 또는 '0'(0x30)로만 패딩되므로(PosTelegram.
                             // CreateEmpty, PosField.Pad) 0x00은 절대 나올 수 없다 — 응답 구간에 0x00이 하나라도
-                            // 있으면 DLL이 그 자리를 채우지 않은 것이다. 이전 버전은 outData 전체(4096바이트)가
+                            // 있으면 DLL이 그 자리를 채우지 않은 것이다. 이전 버전은 outData 전체가
                             // 전부 0일 때만 걸렀는데, DLL이 nRet=0을 주면서 응답을 "부분만" 쓴 경우(예: 앞부분
                             // 몇 바이트만 채우고 나머지는 0x00)는 걸러지지 않아 NUL이 섞인 응답이 그대로 POS에
                             // relay됐다. relay 원칙(필드 내용 미해석)은 지키면서 구조적 무결성만 검사한다.
@@ -253,7 +253,7 @@ internal sealed class VanService : IVanRelayService
                 }
                 finally
                 {
-                    // Phase 25 P25-5(PRD.md §4.2 #11) — outData(4096B 원본)·outRetCode는 이 메서드
+                    // Phase 25 P25-5(PRD.md §4.2 #11) — outData(OutDataBufferSize 원본)·outRetCode는 이 메서드
                     // 밖으로 절대 나가지 않는다(성공 시 그 슬라이스인 responseBody만 나간다). 모든
                     // 분기 공통으로 여기서 지운다.
                     SecureClear.Clear(outData);

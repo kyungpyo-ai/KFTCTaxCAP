@@ -42,9 +42,12 @@ namespace KFTCTaxCAP.Interop;
 /// </summary>
 internal static class KftcGiroNative
 {
-    /// <summary><c>outData</c> 버퍼 크기(바이트). ROADMAP 확정값 — SPEC 최대 전문 길이(902614, 1500바이트)의
-    /// 2.7배 여유.</summary>
-    internal const int OutDataBufferSize = 4096;
+    /// <summary><c>outData</c> 버퍼 크기(바이트). SPEC 최대 전문 길이는 902614의 1500바이트지만, 이 API에는
+    /// 버퍼 크기 인자가 없어 DLL이 응답을 자기 내부 상한(8,192바이트 — KFTC_GIRO.dll 2026-11-19 14:56판
+    /// 디스어셈블로 확인한 길이 검사 값)까지 그대로 복사한다. 그래서 이 값은 SPEC 길이가 아니라 DLL 상한보다
+    /// 커야 한다(2026-11-19 P51 후속, 이전 4096 — 서버가 4KB 넘는 응답을 주면 이 배열 밖으로 쓰였다).
+    /// 상한의 두 배를 잡아 DLL이 상한을 조금 바꿔도 넘치지 않게 했다.</summary>
+    internal const int OutDataBufferSize = 16384;
 
     /// <summary><c>out_szRetCode</c> 버퍼 크기(바이트). <b>검증되지 않은 가정</b> — PRD §2.3에 "DLL 처리
     /// 결과코드가 반환된다"고만 적혀 있고 길이 언급이 없다. 결과코드가 256바이트를 넘을 개연성은 사실상

@@ -340,7 +340,9 @@ internal sealed class PaymentOrchestrator
                 // 왼쪽 정렬 + 공백 채움(Phase 36 확정 사항 2, MaskedCardNumberExtractor). 이 델리게이트
                 // 안에서 만들고 바로 쓰고 바로 지운다(Phase 25 P25-3/P25-5 — 수명이 이 메서드 안에서
                 // 끝나는 임시 버퍼는 즉시 클리어). 방어 실패 경로도 같은 finally를 지난다.
-                char[] maskedCardNumber = new char[MaskedCardNumberExtractor.FieldLength];
+                // B-1(2026-11-19) — 고정해서 만든다(GC 이동 사본 방지, Security/PinnedChars). 묶음이 델리게이트를 나갈 때 한 번 더 지우고 푼다.
+                using var pins = new PinnedChars();
+                char[] maskedCardNumber = pins.Allocate(MaskedCardNumberExtractor.FieldLength);
                 try
                 {
                     int extractedLength = MaskedCardNumberExtractor.ExtractInto(cardData.CardNumber, maskedCardNumber);
@@ -484,8 +486,12 @@ internal sealed class PaymentOrchestrator
         // 이어붙여야 한다. 예전에는 string + 연산자로 새 string을 만들었지만(지울 수 없음), 이제
         // 조립용 char[] 버퍼를 직접 만들어 쓰고 즉시 지운다(try/finally) — 이 버퍼들은 이 메서드
         // 안에서 만들어져 이 메서드 안에서 소비되고 끝나므로 수명이 명확하다(P25-5 원칙과 동일).
+        // 2026-11-19 P51 후속 B-1 — 조립 버퍼도 고정(pinned)해서 만든다. 아래 Telegram.Write 등의 할당이 GC를 부르면
+        // 고정되지 않은 버퍼는 옮겨지고 옛 자리에 카드정보 사본이 남는다(Security/PinnedChars 참고). 각 finally의
+        // 클리어는 그대로 두고, 메서드를 나갈 때 묶음이 한 번 더 지운 뒤 고정을 푼다.
+        using var pins = new PinnedChars();
 
-        char[] authNumber = new char[32]; // #43 보안단말기 인증번호 = 리더기(16)+프로그램(16)
+        char[] authNumber = pins.Allocate(32); // #43 보안단말기 인증번호 = 리더기(16)+프로그램(16)
         try
         {
             Array.Copy(readerAuthId, authNumber, 16);
@@ -499,7 +505,7 @@ internal sealed class PaymentOrchestrator
 
         request.Telegram.Write(44, cardData.FallbackCode);
 
-        char[] decryptionInfo = new char[18]; // #45 복호화 정보 = 키버전(2)+TC(6)+모듈ID(10)
+        char[] decryptionInfo = pins.Allocate(18); // #45 복호화 정보 = 키버전(2)+TC(6)+모듈ID(10)
         try
         {
             Array.Copy(cardData.KeyVersion, 0, decryptionInfo, 0, 2);
@@ -514,7 +520,7 @@ internal sealed class PaymentOrchestrator
 
         // #46 암호화된 카드정보 = "0"+3자리 길이값(리더기 원문)+페이로드 = 4자리 길이 헤더+최대192바이트
         // = 196바이트(2026-09-01 사용자 확정, 위 클래스 주석 참고). 마커/WCC는 포함하지 않는다.
-        char[] encryptedCardInfo = new char[1 + cardData.EncryptedDataLengthText.Length + cardData.EncryptedData.Length];
+        char[] encryptedCardInfo = pins.Allocate(1 + cardData.EncryptedDataLengthText.Length + cardData.EncryptedData.Length);
         try
         {
             encryptedCardInfo[0] = '0';
@@ -542,7 +548,7 @@ internal sealed class PaymentOrchestrator
         }
 
         // #53 EMV DATA = "0600"(4자리 고정 길이 서브필드) + EMV 인코딩 데이터.
-        char[] emvData = new char[EmvDataSubfieldLengthPrefix.Length + cardData.EmvEncodedData.Length];
+        char[] emvData = pins.Allocate(EmvDataSubfieldLengthPrefix.Length + cardData.EmvEncodedData.Length);
         try
         {
             EmvDataSubfieldLengthPrefix.CopyTo(0, emvData, 0, EmvDataSubfieldLengthPrefix.Length);

@@ -2,6 +2,7 @@ using System;
 using System.Collections.Generic;
 using System.Diagnostics;
 using System.Globalization;
+using System.Linq;
 using System.Net;
 using System.Net.Sockets;
 using System.Runtime.InteropServices;
@@ -69,7 +70,9 @@ internal static class LeakTestHarness
             string kioskId = new ShopSettingsService().Load().KioskId;
             DateTime startedAt = DateTime.Now;
             DateTime endAt = startedAt + duration;
-            FileLogger.Info($"{Tag}[soak] 시작 — 세트({string.Join("→", cycle)}, 전문 사이 {SoakGapInSet.TotalSeconds:F0}초), 세트 간격 {interval.TotalSeconds:F0}초, {duration.TotalHours:F1}시간(종료 예정 {endAt:yyyy-MM-dd HH:mm}), 30분·20세트마다 측정");
+            RealPaymentSoak? real = RealPaymentSoak.FromEnvironment();
+            FileLogger.Info($"{Tag}[soak] 시작 — 세트({string.Join("→", cycle)}, 전문 사이 {SoakGapInSet.TotalSeconds:F0}초), 세트 간격 {interval.TotalSeconds:F0}초, {duration.TotalHours:F1}시간(종료 예정 {endAt:yyyy-MM-dd HH:mm}), 30분·20세트마다 측정" +
+                (real is null ? " · 요청=테스트값 생성기(무작위 — 서버 거절)" : $" · 요청=실납부(고정 전자납부번호 · 800000 #15 {real.Amount}원 · 501008→800000→902614 연쇄 · PIN=환경 변수)"));
 
             var random = new Random();
             long serialBase = (DateTime.Now.Ticks / TimeSpan.TicksPerSecond) % 90_000_000;
@@ -83,9 +86,22 @@ internal static class LeakTestHarness
             {
                 DateTime setStart = DateTime.Now;
                 sets++;
+                real?.BeginSet();
                 foreach (string type in cycle)
                 {
-                    string code = SendOne(schemas[type], type, kioskId, random, serialBase + sent, out long elapsedMs);
+                    if (real is not null && !real.CanSend(type))
+                    {
+                        // 실납부 모드 — 앞 전문이 정상(000)이 아니면 연쇄 값이 없어 이 세트의 나머지는 보내지 않는다.
+                        string skipKey = type + ":(앞 전문 실패로 생략)";
+                        codes[skipKey] = (codes.TryGetValue(skipKey, out int sc) ? sc : 0) + 1;
+                        FileLogger.Info($"{Tag}[soak] 세트 {sets} {type} 생략 — 앞 전문이 정상 응답이 아님");
+                        continue;
+                    }
+
+                    long elapsedMs;
+                    string code = real is null
+                        ? SendOne(schemas[type], type, kioskId, random, serialBase + sent, out elapsedMs)
+                        : real.Send(schemas[type], type, kioskId, random, serialBase + sent, out elapsedMs);
                     sent++;
                     if (code.Length == 0)
                         failures++;
@@ -193,20 +209,33 @@ internal static class LeakTestHarness
 
     private static string SendOne(PosTelegramSchema schema, string transactionType, string kioskId, Random random, long serial, out long elapsedMs)
     {
+        PosTelegram telegram = BuildBaseRequest(schema, transactionType, kioskId, random, serial);
+        PosTelegram? response = Exchange(schema, telegram, out elapsedMs);
+        return response?.Read(7) ?? string.Empty;
+    }
+
+    /// <summary>결제창과 같은 테스트값 생성기로 채운 요청 + 공통부(#4/#8/#9)와 902614 가맹점 설정값(#42/#36).</summary>
+    private static PosTelegram BuildBaseRequest(PosTelegramSchema schema, string transactionType, string kioskId, Random random, long serial)
+    {
+        DateTime now = DateTime.Now;
+        PosTelegram telegram = RealisticTestValueGenerator.GenerateRequest(schema, random, now);
+        telegram.Write(4, transactionType);
+        telegram.Write(8, now.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture));
+        telegram.Write(9, "0EC0" + (serial % 100_000_000).ToString("D8", CultureInfo.InvariantCulture));
+        if (transactionType == "902614" && !string.IsNullOrEmpty(kioskId))
+        {
+            telegram.Write(42, kioskId);
+            telegram.Write(36, ShopSettings.KioskTaxOfficeBusinessNumber(kioskId));
+        }
+        return telegram;
+    }
+
+    /// <summary>자기 8002로 보내고 응답 전문을 받는다. 실패·무응답이면 null.</summary>
+    private static PosTelegram? Exchange(PosTelegramSchema schema, PosTelegram telegram, out long elapsedMs)
+    {
         var stopwatch = Stopwatch.StartNew();
         try
         {
-            DateTime now = DateTime.Now;
-            PosTelegram telegram = RealisticTestValueGenerator.GenerateRequest(schema, random, now);
-            telegram.Write(4, transactionType);
-            telegram.Write(8, now.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture));
-            telegram.Write(9, "0EC0" + (serial % 100_000_000).ToString("D8", CultureInfo.InvariantCulture));
-            if (transactionType == "902614" && !string.IsNullOrEmpty(kioskId))
-            {
-                telegram.Write(42, kioskId);
-                telegram.Write(36, ShopSettings.KioskTaxOfficeBusinessNumber(kioskId));
-            }
-
             byte[] frame = PosMessageFramer.BuildFrame(telegram.ToBody());
             using var client = new TcpClient();
             client.Connect(IPAddress.Loopback, Port);
@@ -220,7 +249,7 @@ internal static class LeakTestHarness
             {
                 int read = stream.Read(buffer, 0, buffer.Length);
                 if (read == 0)
-                    return string.Empty;
+                    return null;
                 var chunk = new byte[read];
                 Buffer.BlockCopy(buffer, 0, chunk, 0, read);
                 IReadOnlyList<byte[]> frames = framer.Append(chunk);
@@ -228,20 +257,137 @@ internal static class LeakTestHarness
                 {
                     byte[] body = frames[0];
                     // 공통부 #7 응답코드(AN3) — 3전문 공통 POSITION. 전문 길이가 스키마와 달라도(E4x 등) 앞부분은 공통부라 읽을 수 있다.
-                    return PosTelegram.FromBytes(schema, body.Length == schema.TotalLength ? body : Pad(body, schema.TotalLength)).Read(7);
+                    return PosTelegram.FromBytes(schema, body.Length == schema.TotalLength ? body : Pad(body, schema.TotalLength));
                 }
             }
         }
         catch (Exception ex)
         {
             FileLogger.Warn($"{Tag} 요청 실패: {ex.GetType().Name}: {ex.Message}");
-            return string.Empty;
+            return null;
         }
         finally
         {
             elapsedMs = stopwatch.ElapsedMilliseconds;
         }
     }
+
+    /// <summary>
+    /// 2026-11-19 사용자 요청 — 장시간 실행을 <b>실제 승인</b>으로 돌린다(테스트 카드·OT 서버). 환경 변수가 있을 때만 켜진다:
+    /// <c>KFTCTAXCAP_SOAK_PAYNO</c>(고정 전자납부번호, 필수), <c>KFTCTAXCAP_SOAK_AMOUNT</c>(800000 #15 납부세액, 기본 500),
+    /// <c>KFTCTAXCAP_SOAK_PIN</c>(카드 PIN 4자리 — 키패드 자동 입력용). 값은 어떤 로그에도 남기지 않는다(로그는 "환경 변수"라고만 적는다).
+    /// 세트마다 결제창과 같은 순서·연쇄(<see cref="TelegramFieldChainMap"/> + <see cref="TelegramFieldChainConverter"/>)로
+    /// 501008 응답 → 800000 요청, 501008·800000 응답과 800000 보낸 요청 → 902614 요청을 채운다(분할 납부 — 800000 #15를
+    /// 금액으로 덮어쓰면 902614 #27이 그 값을 따른다, PRD §18.2). 앞 전문이 <c>000</c>이 아니면 그 세트의 나머지는 보내지 않는다.
+    /// </summary>
+    private sealed class RealPaymentSoak
+    {
+        private const string PayNoVariable = "KFTCTAXCAP_SOAK_PAYNO";
+        private const string AmountVariable = "KFTCTAXCAP_SOAK_AMOUNT";
+        private const string PinVariable = "KFTCTAXCAP_SOAK_PIN";
+
+        private readonly string _paymentNumber;
+        private readonly Dictionary<string, PosTelegram> _responses = new Dictionary<string, PosTelegram>();
+        private readonly Dictionary<string, PosTelegram> _sentRequests = new Dictionary<string, PosTelegram>();
+
+        internal long Amount { get; }
+
+        private RealPaymentSoak(string paymentNumber, long amount)
+        {
+            _paymentNumber = paymentNumber;
+            Amount = amount;
+        }
+
+        internal static RealPaymentSoak? FromEnvironment()
+        {
+            string? payNo = Environment.GetEnvironmentVariable(PayNoVariable);
+            if (string.IsNullOrWhiteSpace(payNo))
+                return null;
+
+            long amount = long.TryParse(Environment.GetEnvironmentVariable(AmountVariable), NumberStyles.None, CultureInfo.InvariantCulture, out long a) && a > 0 ? a : 500;
+            string? pin = Environment.GetEnvironmentVariable(PinVariable);
+            if (pin is { Length: 4 } && pin.All(char.IsDigit))
+                AutoPinDigits = pin.Select(c => c.ToString()).ToArray();
+            else
+                FileLogger.Warn($"{Tag}[soak] PIN 환경 변수가 없거나 숫자 4자리가 아님 — 테스트 PIN으로 누른다(실카드면 PIN 오류가 난다)");
+            return new RealPaymentSoak(payNo!.Trim(), amount);
+        }
+
+        /// <summary>세트 시작 — 이전 세트의 응답·요청을 버린다(세트마다 501008부터 새로 연쇄).</summary>
+        internal void BeginSet()
+        {
+            _responses.Clear();
+            _sentRequests.Clear();
+        }
+
+        /// <summary>800000은 501008이, 902614는 800000이 정상(000)이어야 보낸다.</summary>
+        internal bool CanSend(string type) => type switch
+        {
+            TelegramFieldChainMap.CardInfo800000 => IsOk(TelegramFieldChainMap.Notice501008),
+            TelegramFieldChainMap.CardApproval902614 => IsOk(TelegramFieldChainMap.Notice501008) && IsOk(TelegramFieldChainMap.CardInfo800000),
+            _ => true,
+        };
+
+        private bool IsOk(string type) => _responses.TryGetValue(type, out PosTelegram? r) && r.Read(7) == "000";
+
+        internal string Send(PosTelegramSchema schema, string type, string kioskId, Random random, long serial, out long elapsedMs)
+        {
+            PosTelegram request = BuildBaseRequest(schema, type, kioskId, random, serial);
+            if (type == TelegramFieldChainMap.Notice501008)
+                request.Write(14, _paymentNumber);
+            ApplyChain(request, type);
+            if (type == TelegramFieldChainMap.CardInfo800000)
+                request.Write(15, Amount.ToString(CultureInfo.InvariantCulture)); // 분할 납부 금액(연쇄 값 위에 덮어쓴다 — 결제창에서 사람이 고치는 것과 같다)
+            if (type == TelegramFieldChainMap.CardApproval902614)
+                ApplySelfReferencing(request); // #29 = #27 + #28 (다른 전문 연쇄가 끝난 뒤)
+
+            _sentRequests[type] = request.Clone();
+            PosTelegram? response = Exchange(schema, request, out elapsedMs);
+            if (response is null)
+                return string.Empty;
+            _responses[type] = response;
+            return response.Read(7);
+        }
+
+        private void ApplyChain(PosTelegram target, string targetType)
+        {
+            foreach (TelegramFieldChainMap.ChainEntry entry in TelegramFieldChainMap.Entries)
+            {
+                if (entry.TargetTelegram != targetType || entry.SourceTelegram is null || entry.SourceTelegram == targetType)
+                    continue;
+                Dictionary<string, PosTelegram> source = entry.SourceIsRequest ? _sentRequests : _responses;
+                if (!source.TryGetValue(entry.SourceTelegram, out PosTelegram? from))
+                    continue;
+                Convert(target, entry, entry.SourceFieldNumbers.Select(from.Read).ToList());
+            }
+        }
+
+        private static void ApplySelfReferencing(PosTelegram target)
+        {
+            foreach (TelegramFieldChainMap.ChainEntry entry in TelegramFieldChainMap.Entries)
+            {
+                if (entry.TargetTelegram == TelegramFieldChainMap.CardApproval902614 && entry.SourceTelegram == TelegramFieldChainMap.CardApproval902614)
+                    Convert(target, entry, entry.SourceFieldNumbers.Select(target.Read).ToList());
+            }
+        }
+
+        private static void Convert(PosTelegram target, TelegramFieldChainMap.ChainEntry entry, List<string> values)
+        {
+            try
+            {
+                string computed = TelegramFieldChainConverter.Convert(
+                    entry.Conversion, values, target.Schema[entry.TargetFieldNumber].Length, entry.FixedValue);
+                target.Write(entry.TargetFieldNumber, computed);
+            }
+            catch (PosProtocolException)
+            {
+                target.Write(entry.TargetFieldNumber, string.Empty); // 결제창과 같이 변환 실패는 빈 칸
+            }
+        }
+    }
+
+    /// <summary>키패드 자동 입력 숫자 — 기본은 테스트 PIN, 실납부 모드는 환경 변수 값으로 바뀐다(로그에 남기지 않는다).</summary>
+    private static string[] AutoPinDigits = { "1", "2", "3", "4" };
 
     private static byte[] Pad(byte[] body, int length)
     {
@@ -327,7 +473,7 @@ internal static class LeakTestHarness
                 try
                 {
                     await Task.Delay(1000).ConfigureAwait(false);
-                    string[] digits = { "1", "2", "3", "4" };
+                    string[] digits = AutoPinDigits;
                     for (int i = 0; i < digits.Length; i++)
                     {
                         bool pressed = false;

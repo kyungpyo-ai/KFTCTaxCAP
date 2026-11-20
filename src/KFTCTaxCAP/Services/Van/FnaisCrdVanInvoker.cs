@@ -1,5 +1,7 @@
 using System;
 using System.Diagnostics;
+using System.Runtime.CompilerServices;
+using System.Threading;
 using System.Threading.Tasks;
 using KFTCTaxCAP.Interop;
 using KFTCTaxCAP.Security;
@@ -85,8 +87,8 @@ internal readonly struct FnaisCrdVanInvokeResult
 /// <summary>
 /// <c>KFTC_GIRO.dll</c>의 <c>FNAISCRDVAN</c>을 호출하는 유일한 지점(development_plan.md P24-3 —
 /// "저수준 invoker 공통 추출"). 원래 <see cref="VanService"/> 안에 있던 P/Invoke 호출 부분만 그대로
-/// 옮긴 것이다 — 담당 범위는 Mode/본문의 NUL 종단 변환, 응답 버퍼 매 호출 새 할당, <see cref="Task.Run"/>
-/// 으로 블로킹 호출 격리, 예외 전면 차단(밖으로 던지지 않고 <see cref="FnaisCrdVanInvokeResult"/>로
+/// 옮긴 것이다 — 담당 범위는 Mode/본문의 NUL 종단 변환, 응답 버퍼 매 호출 새 할당, 전용 스레드로
+/// 블로킹 호출 격리 + 호출 뒤 스택 소거(2026-11-19, 이전에는 <see cref="Task.Run"/>), 예외 전면 차단(밖으로 던지지 않고 <see cref="FnaisCrdVanInvokeResult"/>로
 /// 돌려준다)뿐이다.
 ///
 /// <b>응답 절단·전문 해석·마스킹 로깅·H-1(0x00 방어)/L-1(버퍼 부족 방어)는 여기 없다</b> — 호출자마다
@@ -95,6 +97,82 @@ internal readonly struct FnaisCrdVanInvokeResult
 /// </summary>
 internal static class FnaisCrdVanInvoker
 {
+    /// <summary>DLL 호출 전용 스레드의 스택 크기. .NET 기본(1MB)과 같게 둔다 — DLL이 스레드 풀 스레드(1MB)에서
+    /// 문제없이 돌던 조건을 그대로 유지하려는 것이다.</summary>
+    private const int DllCallThreadStackSize = 1024 * 1024;
+
+    /// <summary>호출 뒤 0으로 덮는 스택 깊이. 2026-11-19 실측으로 DLL은 902614 송·수신 전문을 스택 맨 위에서 약 11KB
+    /// 아래에 둔다 — 넉넉히 256KB를 덮는다(1MB 스택 안이고, 0으로 덮는 비용은 수십 μs).</summary>
+    internal const int StackBurnBytes = 256 * 1024;
+
+    /// <summary>
+    /// 2026-11-19 P51 후속(A-1) — <c>KFTC_GIRO.dll</c>의 <c>FNAISCRDVAN</c>은 요청 전문을 자기 스택 버퍼에 복사해
+    /// 보내고 응답도 그 자리에 받는다. 함수가 끝나도 그 스택 메모리는 지워지지 않아, 902614 <c>#45</c>·<c>#46</c>·
+    /// <c>#51</c>·<c>#53</c>이 든 전문 전체가 호출 스레드 스택에 남았다(스레드 풀 스레드가 정리되는 약 20초 동안 —
+    /// docs/operations/PRD.md §4.8). DLL은 이 저장소에서 고칠 수 없으므로 앱 쪽에서 막는다.
+    ///
+    /// 호출마다 전용 스레드를 만들어 <paramref name="call"/>을 실행하고, 같은 스레드에서 스택
+    /// <see cref="StackBurnBytes"/>바이트를 0으로 덮은 뒤 스레드를 끝낸다. 스레드가 끝나면 스택 메모리는 운영체제에
+    /// 반환돼 프로세스에서 읽을 수 없다. 결과는 스택을 덮은 <b>뒤에</b> 넘긴다 — 덮기 전에 넘기면 호출자가 이어서
+    /// 진행하는 동안 잠깐이라도 사본이 남는다. 근거: 암호 라이브러리의 스택 소거(libgcrypt <c>_gcry_burn_stack</c>).
+    ///
+    /// 예외는 스레드 안에서 모두 받아 Task로 넘긴다(처리되지 않은 예외로 프로세스가 죽지 않게) — 호출자의 기존
+    /// catch(DLL 로드 실패 / 그 밖의 예외)가 그대로 동작한다. 백그라운드 스레드라 앱 종료를 막지 않는다. MTA는
+    /// 스레드 풀 스레드와 같은 조건이다.
+    /// </summary>
+    private static Task<int> RunOnDedicatedThread(Func<int> call)
+    {
+        var completion = new TaskCompletionSource<int>(TaskCreationOptions.RunContinuationsAsynchronously);
+        var thread = new Thread(() =>
+        {
+            int result = 0;
+            Exception? error = null;
+            try
+            {
+                result = call();
+            }
+            catch (Exception ex)
+            {
+                error = ex;
+            }
+
+            try
+            {
+                BurnStack();
+            }
+            catch
+            {
+                // 스택 덮기 실패가 결제 결과를 바꾸면 안 된다. 스레드는 곧 끝나 스택이 반환된다.
+            }
+
+            if (error is null)
+            {
+                completion.TrySetResult(result);
+            }
+            else
+            {
+                completion.TrySetException(error);
+            }
+        }, DllCallThreadStackSize)
+        {
+            IsBackground = true,
+            Name = "KFTC_GIRO FNAISCRDVAN",
+        };
+        thread.SetApartmentState(ApartmentState.MTA);
+        thread.Start();
+        return completion.Task;
+    }
+
+    /// <summary>현재 스레드 스택의 지금 위치 아래 <see cref="StackBurnBytes"/>바이트를 0으로 덮는다. DLL 호출 프레임이
+    /// 빠져나간 뒤 같은 깊이에서 부르므로 DLL이 쓰던 영역을 덮는다. <see cref="SecureClear"/>와 같이 최적화·인라인을
+    /// 막아 지우기가 사라지지 않게 한다.</summary>
+    [MethodImpl(MethodImplOptions.NoOptimization | MethodImplOptions.NoInlining)]
+    private static void BurnStack()
+    {
+        Span<byte> scratch = stackalloc byte[StackBurnBytes];
+        scratch.Clear();
+    }
+
     /// <summary>
     /// <c>FNAISCRDVAN</c>을 호출한다. <paramref name="body"/>는 NUL 종단되지 않은 원본 본문 바이트
     /// (전문 본문 또는 ISO 키다운로드 전문 바이트) — 이 메서드가 "본문 길이 + 1" 크기의 배열을 새로
@@ -135,8 +213,10 @@ internal static class FnaisCrdVanInvoker
             try
             {
                 // FNAISCRDVAN은 블로킹 호출이다(타임아웃 인자를 받는 것 자체가 근거) — 호출 스레드를
-                // 최대 타임아웃 시간만큼 붙잡지 않도록 Task.Run으로 감싼다.
-                nRet = await Task.Run(() => KftcGiroNative.FNAISCRDVAN(
+                // 최대 타임아웃 시간만큼 붙잡지 않도록 별도 스레드에서 부른다. 2026-11-19 P51 후속 —
+                // 스레드 풀(Task.Run) 대신 호출마다 전용 스레드를 쓰고, 호출 뒤 스택을 지운 다음 스레드를
+                // 끝낸다(RunOnDedicatedThread 참고).
+                nRet = await RunOnDedicatedThread(() => KftcGiroNative.FNAISCRDVAN(
                     modeBytes, inData, dllOutData, dllOutRetCode, timeoutSeconds, hostCodeBytes)).ConfigureAwait(false);
             }
             finally
