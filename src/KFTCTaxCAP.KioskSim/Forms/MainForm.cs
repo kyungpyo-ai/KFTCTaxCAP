@@ -325,7 +325,7 @@ namespace KFTCTaxCAP.KioskSim.Forms
             _grid.Columns[ColRepresentation].Width = 60;
             _grid.Columns[ColLength].Width = 55;
             _grid.Columns[ColPosition].Width = 70;
-            _grid.Columns[ColSetLocation].Width = 310; // 연쇄 필드는 "kiosk ← 501008 응답 #45(P:#52 / Y·N:#44→#25·#27)"처럼 출처를 보여준다.
+            _grid.Columns[ColSetLocation].Width = 210; // 연쇄 필드는 "kiosk ← 800000 요청 #15"처럼 출처를 보여준다.
             _grid.Columns[ColValue].Width = 280;
             _grid.Columns[ColValue].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
 
@@ -485,13 +485,6 @@ namespace KFTCTaxCAP.KioskSim.Forms
             {
                 return $"kiosk ← {entry.SourceTx} 응답 #{entry.SourceFields[0]} " +
                        $"'B'→#{entry.SourceFields[1]} / 'A'→#{entry.SourceFields[2]}";
-            }
-
-            // 수정 허용 유무 선택(800000 #15) — [#45, #44, #25, #27, #52].
-            if (entry.Conversion == TelegramChainConversion.SelectByModifyFlag)
-            {
-                return $"kiosk ← {entry.SourceTx} 응답 #{entry.SourceFields[0]}" +
-                       $"(P:#{entry.SourceFields[4]} / Y·N:#{entry.SourceFields[1]}→#{entry.SourceFields[2]}·#{entry.SourceFields[3]})";
             }
 
             string fields = "#" + string.Join("+#", entry.SourceFields);

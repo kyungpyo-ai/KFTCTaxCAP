@@ -28,17 +28,17 @@ internal static class TelegramFieldChainConverterSelfTest
             bool sumNonNumericOk = RunSumNonNumericThrowsPosProtocolException();
             bool installmentOk = RunInstallmentListCases();
             bool dueFlagOk = RunDueFlagSelectCases();
-            bool modifyFlagOk = RunModifyFlagSelectCases();
+            bool remainingOk = RunRemainingAmountCases();
             bool parityOk = TelegramChainMapParitySelfTest.RunAll(); // P40-7 — 본 앱 표 ↔ KioskSim 표 대조
             bool stubAmountRangeOk = RunStubAmountFieldRangeRegression();
 
-            bool allPassed = truncateOk && sumOk && sumOverflowOk && sumNonNumericOk && installmentOk && dueFlagOk && modifyFlagOk && parityOk && stubAmountRangeOk;
+            bool allPassed = truncateOk && sumOk && sumOverflowOk && sumNonNumericOk && installmentOk && dueFlagOk && remainingOk && parityOk && stubAmountRangeOk;
             FileLogger.Info(
                 $"[field-chain-converter-test] 완료 — 절삭 경계={(truncateOk ? "통과" : "실패")}, " +
                 $"합산={(sumOk ? "통과" : "실패")}, 합산 오버플로={(sumOverflowOk ? "통과" : "실패")}, " +
                 $"할부 LIST={(installmentOk ? "통과" : "실패")}, " +
                 $"납기 내후 선택={(dueFlagOk ? "통과" : "실패")}, " +
-                $"수정 허용 유무 선택={(modifyFlagOk ? "통과" : "실패")}, " +
+                $"잔여 납부할 금액={(remainingOk ? "통과" : "실패")}, " +
                 $"본 앱↔KioskSim 표 대조={(parityOk ? "통과" : "실패")}, " +
                 $"합산 비숫자={(sumNonNumericOk ? "통과" : "실패")}, " +
                 $"스텁 금액 범위 회귀={(stubAmountRangeOk ? "통과" : "실패")}, " +
@@ -174,7 +174,7 @@ internal static class TelegramFieldChainConverterSelfTest
             }
         }
 
-        // 표 구성: #29만 SumAllRequired(같은 전문 요청 필드 합산), Sum은 0건(800000 #15가 Phase 52에서 SelectByModifyFlag로 바뀜).
+        // 표 구성: #29만 SumAllRequired(같은 전문 요청 필드 합산), Sum은 0건(800000 #15가 Phase 52부터 합산을 쓰지 않음 — 20261120판부터 DirectNonZero).
         foreach (TelegramFieldChainMap.ChainEntry e in TelegramFieldChainMap.Entries)
         {
             bool isSelfSum = e.SourceTelegram == e.TargetTelegram
@@ -214,7 +214,7 @@ internal static class TelegramFieldChainConverterSelfTest
     /// <summary>
     /// SPEC 20261028판(p.11 코드값, p.17 대응표) — <see cref="FieldChainConversion.SelectByDueFlag"/>가 'B'면 납기내 금액,
     /// 'A'면 납기후 금액, 그 밖(공백·미정의 코드·소문자)이면 빈 칸을 내는지 확인한다. Phase 52부터 표에서 이 변환을 직접 쓰는
-    /// 항목은 없고(902614 #27은 800000 요청 #15로 바뀜) <see cref="FieldChainConversion.SelectByModifyFlag"/>가 내부에서 재사용한다.
+    /// 항목은 없다(902614 #27은 800000 요청 #15로, 800000 #15는 501008 #52로 바뀜) — 열거값·변환 분기만 남겨 둔다.
     /// </summary>
     private static bool RunDueFlagSelectCases()
     {
@@ -244,7 +244,7 @@ internal static class TelegramFieldChainConverterSelfTest
         if (entries.Count != 0)
         {
             FileLogger.Error(LogCategory.App,
-                $"[field-chain-converter-test] ★ [납기 내후 선택 표 구성] {entries.Count}건 — 기대: 0건(Phase 52부터 SelectByModifyFlag가 내부 재사용)");
+                $"[field-chain-converter-test] ★ [납기 내후 선택 표 구성] {entries.Count}건 — 기대: 0건(Phase 52부터 표에서 쓰지 않음)");
             allOk = false;
         }
 
@@ -255,57 +255,47 @@ internal static class TelegramFieldChainConverterSelfTest
     }
 
     /// <summary>
-    /// Phase 52(SPEC 20261119판 p.14·p.17, PRD §18.2) — <see cref="FieldChainConversion.SelectByModifyFlag"/> 분기 전부와
-    /// 표 구성(800000 #15 ← 501008 #45/#44/#25/#27/#52, 902614 #27 ← 800000 <b>요청</b> #15 Direct)을 확인한다.
-    /// 입력 순서 = [#45, #44, #25, #27, #52].
+    /// SPEC 20261120판 p.14·p.17(PRD §18.2) — <see cref="FieldChainConversion.DirectNonZero"/>(비었거나 0이면 빈 칸, 그 밖에는 그대로)와
+    /// 표 구성(800000 #15 ← 501008 응답 #52, 902614 #27 ← 800000 <b>요청</b> #15 Direct)을 확인한다.
     /// </summary>
-    private static bool RunModifyFlagSelectCases()
+    private static bool RunRemainingAmountCases()
     {
         bool allOk = true;
-        var cases = new (string Name, string[] Input, string Expected)[]
+        var cases = new (string Name, string Input, string Expected)[]
         {
-            ("'P' → #52 잔여 납부할 금액", new[] { "P", "B", "150000", "160000", "120000" }, "120000"),
-            ("'P'는 #44와 무관(#44='A'여도 #52)", new[] { "P", "A", "150000", "160000", "120000" }, "120000"),
-            ("'Y'+'B' → #25 납기내", new[] { "Y", "B", "150000", "160000", "120000" }, "150000"),
-            ("'Y'+'A' → #27 납기후", new[] { "Y", "A", "150000", "160000", "120000" }, "160000"),
-            ("'N'+'B' → #25 납기내", new[] { "N", "B", "150000", "160000", "120000" }, "150000"),
-            ("'N'+'A' → #27 납기후", new[] { "N", "A", "150000", "160000", "120000" }, "160000"),
-            ("'Y'+#44 공백 → 빈 칸", new[] { "Y", string.Empty, "150000", "160000", "120000" }, string.Empty),
-            ("'N'+#44 미정의 '1' → 빈 칸", new[] { "N", "1", "150000", "160000", "120000" }, string.Empty),
-            ("#45 공백 → 빈 칸", new[] { string.Empty, "B", "150000", "160000", "120000" }, string.Empty),
-            ("#45 공백 문자 → 빈 칸", new[] { "   ", "B", "150000", "160000", "120000" }, string.Empty),
-            ("#45 미정의 'X' → 빈 칸", new[] { "X", "B", "150000", "160000", "120000" }, string.Empty),
-            ("#45 소문자 'p' → 빈 칸(대소문자 구분)", new[] { "p", "B", "150000", "160000", "120000" }, string.Empty),
-            ("'P'인데 #52 공백 → 빈 칸", new[] { "P", "B", "150000", "160000", string.Empty }, string.Empty),
-            ("'P'인데 #52 공백 문자 → 빈 칸", new[] { "P", "B", "150000", "160000", "   " }, string.Empty),
-            ("'P'인데 #52 = 0(N15 0채움) → 빈 칸(사용자 확정)", new[] { "P", "B", "150000", "160000", "000000000000000" }, string.Empty),
-            ("'P'인데 #52 = \"0\" → 빈 칸", new[] { "P", "B", "150000", "160000", "0" }, string.Empty),
-            ("'P'·#52 정상(0채움) → #52", new[] { "P", "B", "150000", "160000", "000000000120000" }, "000000000120000"),
-            ("'Y'는 #52가 0이어도 #44 기준(#25)", new[] { "Y", "B", "150000", "160000", "000000000000000" }, "150000"),
+            ("#52 정상 → 그대로", "120000", "120000"),
+            ("#52 정상(N15 0채움) → 그대로", "000000000120000", "000000000120000"),
+            ("#52 공백 → 빈 칸", string.Empty, string.Empty),
+            ("#52 공백 문자 → 빈 칸", "   ", string.Empty),
+            ("#52 = 0(N15 0채움) → 빈 칸(사용자 확정)", "000000000000000", string.Empty),
+            ("#52 = \"0\" → 빈 칸", "0", string.Empty),
+            ("#52 = 1원 → 그대로", "000000000000001", "000000000000001"),
             // 실데이터(2026-11-18 실서버 501008 응답 — #45='P', #51 기 납부 500,000, #25 4,500,000, #52 잔여 4,000,000).
-            ("실데이터 'P' → #52", new[] { "P", "B", "000000004500000", "000000004500000", "000000004000000" }, "000000004000000"),
+            ("실데이터 'P' 잔여 금액", "000000004000000", "000000004000000"),
+            // 실데이터(2026-11-19 실서버 501008 응답 — #45='Y', 분할 납부 전이라 #52 = #25 납기내 금액 4,600,000).
+            ("실데이터 'Y' 고지 금액", "000000004600000", "000000004600000"),
         };
 
         foreach (var c in cases)
         {
-            string actual = TelegramFieldChainConverter.Convert(FieldChainConversion.SelectByModifyFlag, c.Input, targetLengthBytes: 15);
+            string actual = TelegramFieldChainConverter.Convert(FieldChainConversion.DirectNonZero, new[] { c.Input }, targetLengthBytes: 15);
             if (actual != c.Expected)
             {
                 FileLogger.Error(LogCategory.App,
-                    $"[field-chain-converter-test] ★ [수정 허용 유무 선택 {c.Name}] 기대=\"{c.Expected}\", 실제=\"{actual}\"");
+                    $"[field-chain-converter-test] ★ [잔여 납부할 금액 {c.Name}] 기대=\"{c.Expected}\", 실제=\"{actual}\"");
                 allOk = false;
             }
         }
 
-        var modifyEntries = TelegramFieldChainMap.Entries.Where(e => e.Conversion == FieldChainConversion.SelectByModifyFlag).ToList();
-        if (modifyEntries.Count != 1 || modifyEntries[0].TargetTelegram != TelegramFieldChainMap.CardInfo800000
-            || modifyEntries[0].TargetFieldNumber != 15
-            || modifyEntries[0].SourceTelegram != TelegramFieldChainMap.Notice501008
-            || modifyEntries[0].SourceIsRequest
-            || !modifyEntries[0].SourceFieldNumbers.SequenceEqual(new[] { 45, 44, 25, 27, 52 }))
+        var remainingEntries = TelegramFieldChainMap.Entries.Where(e => e.Conversion == FieldChainConversion.DirectNonZero).ToList();
+        if (remainingEntries.Count != 1 || remainingEntries[0].TargetTelegram != TelegramFieldChainMap.CardInfo800000
+            || remainingEntries[0].TargetFieldNumber != 15
+            || remainingEntries[0].SourceTelegram != TelegramFieldChainMap.Notice501008
+            || remainingEntries[0].SourceIsRequest
+            || !remainingEntries[0].SourceFieldNumbers.SequenceEqual(new[] { 52 }))
         {
             FileLogger.Error(LogCategory.App,
-                $"[field-chain-converter-test] ★ [수정 허용 유무 표 구성] {modifyEntries.Count}건 — 기대: 800000 #15 ← 501008 응답 #45/#44/#25/#27/#52 하나");
+                $"[field-chain-converter-test] ★ [잔여 납부할 금액 표 구성] {remainingEntries.Count}건 — 기대: 800000 #15 ← 501008 응답 #52 하나");
             allOk = false;
         }
 
@@ -331,7 +321,7 @@ internal static class TelegramFieldChainConverterSelfTest
         if (allOk)
         {
             FileLogger.Info(
-                $"[field-chain-converter-test] 수정 허용 유무 선택 케이스 {cases.Length}건 + 표 구성(800000 #15 ← 501008 #45/#44/#25/#27/#52, " +
+                $"[field-chain-converter-test] 잔여 납부할 금액 케이스 {cases.Length}건 + 표 구성(800000 #15 ← 501008 #52, " +
                 "902614 #27 ← 800000 요청 #15, 전체 24건) 전부 통과");
         }
 
@@ -577,10 +567,6 @@ internal static class TelegramFieldChainConverterSelfTest
 
                 VanRelayOutcome noticeVanOutcome = stub.RelayAsync(noticeOutcome.Telegram).GetAwaiter().GetResult();
                 PosTelegram noticeResponse = PosTelegram.FromBytes(noticeSchema, noticeVanOutcome.ResponseBody!);
-                string field25 = noticeResponse.Read(25);
-                string field27 = noticeResponse.Read(27);
-                string field44 = noticeResponse.Read(44);
-                string field45 = noticeResponse.Read(45);
                 string field52 = noticeResponse.Read(52);
 
                 PosTelegram cardInfoRequestTelegram = PosRandomValueGenerator.GenerateRandomRequest(cardInfoSchema, random);
@@ -597,12 +583,12 @@ internal static class TelegramFieldChainConverterSelfTest
                 PosTelegram cardInfoResponse = PosTelegram.FromBytes(cardInfoSchema, cardInfoVanOutcome.ResponseBody!);
                 string field24 = cardInfoResponse.Read(24);
 
-                // 800000 #15 = 501008 #45에 따라 #52 또는 #44→#25/#27(SPEC 20261119 p.14, Phase 52).
+                // 800000 #15 = 501008 #52 잔여 납부할 금액(SPEC 20261120 p.14).
                 string sum15 = TelegramFieldChainConverter.Convert(
-                    FieldChainConversion.SelectByModifyFlag, new[] { field45, field44, field25, field27, field52 }, targetLengthBytes: 15);
+                    FieldChainConversion.DirectNonZero, new[] { field52 }, targetLengthBytes: 15);
                 if (sum15.Length == 0)
                     throw new InvalidOperationException(
-                        $"스텁 501008 응답 #45('{field45}')/#44('{field44}')로 800000 #15를 고르지 못함 — P/Y/N + B/A여야 한다");
+                        $"스텁 501008 응답 #52('{field52}')가 비었거나 0이라 800000 #15를 채우지 못함 — 스텁은 0보다 큰 금액이어야 한다");
 
                 // 902614 #27 = 800000 요청 #15 그대로(PRD §18.1-1), 902614 #29 = #27 + (800000 #24를 N15로 widen한 값).
                 string sum27 = sum15;

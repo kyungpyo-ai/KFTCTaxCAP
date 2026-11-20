@@ -90,8 +90,10 @@ Phase 48(수동 업데이트 — 업데이트 창·앱 로딩창·전체 내역 
 - `.claude/agents/reader-pinpad-spec-expert.md` — 리더기/핀패드 SPEC 원문 및 `ReaderSerial.dll` API 계약 확인 전담(아래 "리더기 연동 DLL" 절 참고).
 - `.claude/agents/reader-dll-integration-developer.md` — `ReaderSerial.dll` P/Invoke 연동 개발 전담(아래 "리더기 연동 DLL" 절 참고).
 - `.claude/agents/pos-onecap-spec-expert.md` — POS ↔ KFTCTaxCAP 간 전문(telegram) SPEC 확인 전담. 근거 문서는
-  `docs/payment_relay/spec/국세 베리어프리 키오스크용 전산설계서(POS-원캡)_20261119.pdf`(hwp 원본은 DRM
-  배포용 문서 래퍼라 열 수 없음, PDF가 유일하게 파싱 가능 — **2026-11-19판이 최신 정본**이다. 이 판은 필드 표 무변경이고
+  `docs/payment_relay/spec/국세 베리어프리 키오스크용 전산설계서(POS-원캡)_20261120.pdf`(hwp 원본은 DRM
+  배포용 문서 래퍼라 열 수 없음, PDF가 유일하게 파싱 가능 — **2026-11-20 확정판이 최신 정본**이다. 이 판은 필드 표 무변경이고
+  800000 `#15`·902614 `#27` 납부세액 = **항상 501008 `#52`** 잔여 납부할 금액(`#45`와 무관, 비었거나 0이면 빈 칸 — PRD §3.3.1-h,
+  Phase 52 후속). 직전 2026-11-19판은 필드 표 무변경이고
   분할 납부 대응으로 800000 `#15`·902614 `#27` 납부세액 = 501008 `#45`에 따라(`'P'` → `#52` 잔여 납부할 금액, `'Y'`/`'N'` →
   `#44`에 따라 `#25`/`#27`), 902614 `#28` ← 800000 `#24` 명문화, 인터넷지로 처리 중 오류 `Q21`~`Q30`·`Q99` 신설 — PRD §3.3.1-g,
   Phase 52(구현은 902614 `#27` ← 800000 요청 `#15`). 직전 2026-10-28판은 길이·POSITION

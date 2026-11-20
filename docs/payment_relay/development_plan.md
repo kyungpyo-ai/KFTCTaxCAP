@@ -10148,3 +10148,23 @@ internal static class PosResponseCodeCatalog
 **열린 항목**
 - `Q24`·`Q26`·`Q27`·`Q28`일 때 키오스크가 납부 결과를 확인하는 절차 — SPEC에 없음(서버팀과 정할 사항).
 - 장애 알림 카탈로그에 `Q21` 등 추가 여부 — `docs/operations/fault_alert_catalog.md`에서 따로.
+
+### P52-6 후속 — SPEC 20261120 확정판 반영 (2026-11-20)
+
+**계기**: 서버팀 최종 확인으로 SPEC 20261120판이 확정됐다 — 800000 `#15`·902614 `#27` 납부세액은 `#45`와 상관없이 **항상 501008 `#52`**
+(p.14, p.17 대응표 행·설명). `#52`는 납기 내/후를 반영한 현재 납부 대상 금액이고 `P`면 잔여 금액(p.12). PRD §3.3.1-h.
+
+**결정(2026-11-20 사용자 확정)**: `#52`가 비었거나 0이면 800000 `#15`는 빈 칸(0원을 보내지 않음).
+
+**변경**
+- 본 앱 `Protocol/Pos/`: `FieldChainConversion.SelectByModifyFlag` → `DirectNonZero`(출처 1개, 비었거나 0이면 빈 칸), 800000 `#15` 항목 출처
+  `[45,44,25,27,52]` → `[52]`, `ModifyFlag*` 상수·`SelectByModifyFlag` 함수 삭제(`IsBlankOrZero`는 재사용). `SelectByDueFlag`·`Sum`은 표 항목 없이 남김.
+  902614 `#27` ← 800000 보낸 요청 `#15`는 그대로(SPEC "`#52`, 수정했으면 수정 금액"과 같은 결과).
+- KioskSim: `TelegramChainConversion.SelectByModifyFlag` → `CopyNonZero`, `MainForm` SET 장소 특례 문구 삭제·열 폭 310 → 210 원복,
+  머리 주석·README·`연쇄 필드 정리.txt`(KioskSim 폴더·`delivery\` 두 벌)·`tools/spec_client.ps1` 주석.
+- 자가진단: `TelegramFieldChainConverterSelfTest`(잔여 납부할 금액 10건·표 구성·스텁 범위 회귀), `TelegramChainMapParitySelfTest`(두 표 대조 8건),
+  `PaymentChainBehaviorSelfTest` ⑧(`Y`·`A`여도 `#52`, `#45`·`#44` 공백이어도 `#52`, `#52`=0 → 빈 칸).
+- 문서: SPEC 정본 교체(20261119 → 20261120), PRD §3.3 머리·§3.3.1-h 신설·§3.3.2·§18.1-2·§18.2, ROADMAP, spec_open_questions Q5, CLAUDE.md, spec 에이전트.
+
+**검증(메인)**: `dotnet build` 경고 0·오류 0(본 앱·KioskSim). `--field-chain-converter-test` 종합 통과(잔여 납부할 금액·표 대조 포함),
+`--receipt-print-test self` 종합 통과(payment-chain ⑧ 포함), `--payment-flow-test` 209/0. 원캡 중계 경로(`Services/Payment/`·`PosSocketServer`) 변경 없음.

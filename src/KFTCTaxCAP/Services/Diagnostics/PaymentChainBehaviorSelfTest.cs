@@ -484,7 +484,7 @@ internal static class PaymentChainBehaviorSelfTest
     }
 
     // ------------------------------------------------------------------
-    // 시나리오 8 — Phase 52 분할 납부 금액 규칙(PRD §18.2): 800000 #15 ← 501008 #45 규칙, 902614 #27 ← 800000 보낸 요청 #15
+    // 시나리오 8 — Phase 52 분할 납부 금액 규칙(PRD §18.2, SPEC 20261120): 800000 #15 ← 501008 #52, 902614 #27 ← 800000 보낸 요청 #15
     // ------------------------------------------------------------------
     private static bool RunPartialPaymentAmountChain()
     {
@@ -503,7 +503,7 @@ internal static class PaymentChainBehaviorSelfTest
             PaymentTelegramTabViewModel t902 = h.Tab(Approval);
 
             h.Send(Notice);
-            ok &= Check("⑧ 501008 #45='P' → 800000 #15 = #52 잔여 납부할 금액",
+            ok &= Check("⑧ 501008 #45='P' → 800000 #15 = #52 잔여 납부할 금액(#25 고지 금액 아님)",
                 Row(card, 15).Value == h.Tab(Notice).TryReadResponseField(52) && long.Parse(Row(card, 15).Value) == long.Parse(remaining)
                 && Row(card, 15).IsChainedField, $"800000 #15=\"{Row(card, 15).Value}\"");
 
@@ -549,17 +549,23 @@ internal static class PaymentChainBehaviorSelfTest
                 && Row(t902, 27).ShowChainHint && Row(t902, 27).ChainSourceHint == "← 800000 #15");
         }
 
-        // 'Y' + 'A' → 납기후 금액, #45 공백 → 800000 #15 빈 칸 → 800000 정상이어도 902614 #27 빈 칸.
+        // #45·#44와 무관하게 #52, #52가 0이면 800000 #15 빈 칸 → 800000 정상이어도 902614 #27 빈 칸.
         using (var h = new Harness(82))
         {
-            h.Transport.ResponseEdits[Notice] = r => { r.Write(45, "Y"); r.Write(44, "A"); r.Write(25, full); r.Write(27, after); r.Write(52, remaining); };
+            h.Transport.ResponseEdits[Notice] = r => { r.Write(45, "Y"); r.Write(44, "A"); r.Write(25, full); r.Write(27, after); r.Write(52, after); };
             h.Send(Notice);
-            ok &= Check("⑧ 501008 #45='Y'·#44='A' → 800000 #15 = #27 납기후 금액",
-                Row(h.Tab(CardInfo), 15).Value == h.Tab(Notice).TryReadResponseField(27), $"800000 #15=\"{Row(h.Tab(CardInfo), 15).Value}\"");
+            ok &= Check("⑧ 501008 #45='Y'·#44='A' → 800000 #15 = #52(납기후 반영 금액)",
+                Row(h.Tab(CardInfo), 15).Value == h.Tab(Notice).TryReadResponseField(52) && long.Parse(Row(h.Tab(CardInfo), 15).Value) == long.Parse(after)
+                && Row(h.Tab(CardInfo), 15).IsChainedField, $"800000 #15=\"{Row(h.Tab(CardInfo), 15).Value}\"");
 
-            h.Transport.ResponseEdits[Notice] = r => { r.Write(45, " "); r.Write(44, "B"); r.Write(25, full); r.Write(52, remaining); };
+            h.Transport.ResponseEdits[Notice] = r => { r.Write(45, " "); r.Write(44, " "); r.Write(25, full); r.Write(52, remaining); };
             h.Send(Notice);
-            ok &= Check("⑧ 501008 #45 공백 → 800000 #15 빈 칸(금액을 추측하지 않음)",
+            ok &= Check("⑧ 501008 #45·#44 공백이어도 800000 #15 = #52",
+                long.Parse(Row(h.Tab(CardInfo), 15).Value) == long.Parse(remaining), $"800000 #15=\"{Row(h.Tab(CardInfo), 15).Value}\"");
+
+            h.Transport.ResponseEdits[Notice] = r => { r.Write(45, "P"); r.Write(44, "B"); r.Write(25, full); r.Write(52, "0"); };
+            h.Send(Notice);
+            ok &= Check("⑧ 501008 #52 = 0 → 800000 #15 빈 칸(0원을 보내지 않음)",
                 Row(h.Tab(CardInfo), 15).Value.Length == 0 && !Row(h.Tab(CardInfo), 15).IsChainedField);
             h.Send(CardInfo);
             ok &= Check("⑧ 빈 #15로 800000 정상 → 902614 #27 빈 칸(보낸 값 그대로), #29도 빈 칸",

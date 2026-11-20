@@ -41,7 +41,7 @@ internal static class TelegramChainMapParitySelfTest
         FieldChainConversion.SumAllRequired => TelegramChainConversion.SumRequestFields,
         FieldChainConversion.SelectFromList => TelegramChainConversion.SelectFirstFromList,
         FieldChainConversion.SelectByDueFlag => TelegramChainConversion.SelectByDueFlag,
-        FieldChainConversion.SelectByModifyFlag => TelegramChainConversion.SelectByModifyFlag,
+        FieldChainConversion.DirectNonZero => TelegramChainConversion.CopyNonZero,
         _ => null,
     };
 
@@ -215,34 +215,13 @@ internal static class TelegramChainMapParitySelfTest
                 NormalizeNumber(KioskConvert(TelegramChainConversion.SelectByDueFlag, values)));
         }
 
-        // 수정 허용 유무 선택(SPEC 20261119 p.14 — 800000 #15) — [#45, #44, #25, #27, #52]. 'P' → #52 / 'Y'·'N' → #44로 #25·#27 / 그 밖 빈 칸.
-        var modifyFlagSamples = new string[][]
+        // 잔여 납부할 금액(SPEC 20261120 p.14 — 800000 #15 ← 501008 #52). 비었거나 0이면 빈 칸, 그 밖에는 그대로.
+        string[] remainingSamples = { "120000", "000000000120000", string.Empty, "   ", "000000000000000", "0", "000000000000001", "000000004000000" };
+        foreach (string value in remainingSamples)
         {
-            new[] { "P", "B", "150000", "160000", "120000" },
-            new[] { "P", "A", "150000", "160000", "120000" },
-            new[] { "Y", "B", "150000", "160000", "120000" },
-            new[] { "Y", "A", "150000", "160000", "120000" },
-            new[] { "N", "B", "150000", "160000", "120000" },
-            new[] { "N", "A", "150000", "160000", "120000" },
-            new[] { "Y", string.Empty, "150000", "160000", "120000" },
-            new[] { "N", "1", "150000", "160000", "120000" },
-            new[] { string.Empty, "B", "150000", "160000", "120000" },
-            new[] { "X", "B", "150000", "160000", "120000" },
-            new[] { "p", "B", "150000", "160000", "120000" },
-            new[] { "P", "B", "150000", "160000", string.Empty },
-            new[] { "P", "B", "150000", "160000", "   " },
-            new[] { "P", "B", "150000", "160000", "000000000000000" },
-            new[] { "P", "B", "150000", "160000", "0" },
-            new[] { "P", "A", "150000", "160000", "000000000120000" },
-            new[] { "Y", "B", "150000", "160000", "000000000000000" },
-            new[] { "P", "B", "000000004500000", "000000004500000", "000000004000000" },
-        };
-        foreach (string[] values in modifyFlagSamples)
-        {
-            string label = "[" + string.Join("|", values.Select(v => $"\"{v}\"")) + "]";
-            Compare($"수정 허용 유무 선택 {label}",
-                NormalizeNumber(TelegramFieldChainConverter.Convert(FieldChainConversion.SelectByModifyFlag, values, 15)),
-                NormalizeNumber(KioskConvert(TelegramChainConversion.SelectByModifyFlag, values)));
+            Compare($"잔여 납부할 금액(\"{value}\")",
+                NormalizeNumber(TelegramFieldChainConverter.Convert(FieldChainConversion.DirectNonZero, new[] { value }, 15)),
+                NormalizeNumber(KioskConvert(TelegramChainConversion.CopyNonZero, new[] { value })));
         }
 
         // 그대로 옮김(Direct/RepresentationChange/Widen ↔ Copy) — 값이 그대로여야 한다.
@@ -271,7 +250,7 @@ internal static class TelegramChainMapParitySelfTest
 
         bool ok = problems.Count == 0;
         if (ok)
-            FileLogger.Info($"{Tag} 변환 결과 대조 — 샘플 {samples}건(절삭 {truncateSamples.Length}, 합산 두 규칙 {sumSamples.Length * 2 + 2}, 목록 {listSamples.Length * 2}, 납기 내후 선택 {dueFlagSamples.Length}, 수정 허용 유무 선택 {modifyFlagSamples.Length}, 그대로 옮김 15) 전부 일치");
+            FileLogger.Info($"{Tag} 변환 결과 대조 — 샘플 {samples}건(절삭 {truncateSamples.Length}, 합산 두 규칙 {sumSamples.Length * 2 + 2}, 목록 {listSamples.Length * 2}, 납기 내후 선택 {dueFlagSamples.Length}, 잔여 납부할 금액 {remainingSamples.Length}, 그대로 옮김 15) 전부 일치");
         return ok;
     }
 

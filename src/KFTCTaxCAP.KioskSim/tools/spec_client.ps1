@@ -79,7 +79,7 @@ switch ($TxType) {
     }
     "800000" {
         # #14 마스킹 카드번호(pos 70, 19)는 원캡이 카드 리딩으로 채운다 — 공백으로 둔다
-        Set-Field -Buffer $body -Pos 89  -Len 15 -Value "1000" -Numeric           # #15 납부세액 (501008 응답 #45: 'P'→#52 / 'Y'·'N'→#44로 #25·#27)
+        Set-Field -Buffer $body -Pos 89  -Len 15 -Value "1000" -Numeric           # #15 납부세액 (501008 응답 #52 잔여 납부할 금액)
         Set-Field -Buffer $body -Pos 104 -Len 2  -Value "10"                      # #16 납세자 유형 (501008 응답 #55)
     }
     "902614" {
