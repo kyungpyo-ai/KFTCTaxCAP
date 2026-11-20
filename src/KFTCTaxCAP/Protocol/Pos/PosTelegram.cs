@@ -25,6 +25,15 @@ public sealed class PosTelegram
 {
     private readonly byte[] _body;
 
+    /// <summary>
+    /// 2026-11-20 L-3 — 이 본문에 카드정보·PIN 암호문이 들어갔거나(<see cref="Write(int,char[])"/>) 고정된 민감 버퍼를 감쌌으면
+    /// true. 그때부터 <c>_body</c>는 고정(<see cref="SensitiveBuffer"/>)돼 GC가 옮기지 않고, <see cref="ToSensitiveBody"/>·
+    /// <see cref="CloneSensitive"/>의 사본도 고정해서 만든다. 고정 사본은 <b>반드시 지우는</b> 운영 경로에서만 쓴다 — 지우면
+    /// (<see cref="SecureClear"/>·<see cref="ClearBody"/>) 고정도 풀린다. 진단 하네스처럼 사본을 지우지 않고 버리는 곳은
+    /// 고정하지 않는 <see cref="ToBody"/>·<see cref="Clone"/>을 그대로 쓴다(고정이 쌓이지 않게).
+    /// </summary>
+    private bool _sensitive;
+
     private PosTelegram(PosTelegramSchema schema, byte[] body)
     {
         if (body.Length != schema.TotalLength)
@@ -35,6 +44,24 @@ public sealed class PosTelegram
 
         Schema = schema;
         _body = body;
+        _sensitive = SensitiveBuffer.IsPinned(body); // VAN 응답처럼 고정 버퍼로 받은 본문
+    }
+
+    /// <summary>민감한 값을 쓰기 직전에 본문을 고정한다(그 전에 옮겨진 사본에는 민감한 값이 없다).</summary>
+    private void MarkSensitive()
+    {
+        // L-3 독립 검증 L-4 — 플래그만 보지 않고 실제 고정 여부를 본다(ClearBody로 고정이 풀린 뒤 다시 쓰는 경우에도 다시 고정).
+        if (_sensitive && SensitiveBuffer.IsPinned(_body))
+            return;
+        SensitiveBuffer.Pin(_body);
+        _sensitive = true;
+    }
+
+    private byte[] NewBodyCopy(bool pinIfSensitive)
+    {
+        byte[] copy = pinIfSensitive && _sensitive ? SensitiveBuffer.NewBytes(_body.Length) : new byte[_body.Length];
+        Buffer.BlockCopy(_body, 0, copy, 0, _body.Length);
+        return copy;
     }
 
     public PosTelegramSchema Schema { get; }
@@ -53,12 +80,11 @@ public sealed class PosTelegram
     }
 
     /// <summary>현재 바이트를 복사해 새 인스턴스를 만든다(실패 응답 합성 전용, 클래스 주석 참고).</summary>
-    public PosTelegram Clone()
-    {
-        byte[] copy = new byte[_body.Length];
-        Buffer.BlockCopy(_body, 0, copy, 0, _body.Length);
-        return new PosTelegram(Schema, copy);
-    }
+    public PosTelegram Clone() => new PosTelegram(Schema, NewBodyCopy(pinIfSensitive: false));
+
+    /// <summary><see cref="Clone"/>과 같되, 이 본문이 민감하면 고정한 사본으로 만든다(L-3). 결과는 반드시
+    /// <see cref="ClearBody"/>로 끝나는 경로(실패 응답 합성 → <c>PosSocketServer.SendResponse</c>)에서만 쓴다.</summary>
+    internal PosTelegram CloneSensitive() => new PosTelegram(Schema, NewBodyCopy(pinIfSensitive: true));
 
     /// <summary>해당 필드 구간을 CP949로 디코딩하고 패딩을 제거해 돌려준다.</summary>
     public string Read(int fieldNumber)
@@ -92,28 +118,28 @@ public sealed class PosTelegram
     public void Write(int fieldNumber, char[] value)
     {
         PosField field = Schema[fieldNumber];
+        // 2026-11-20 L-3 — 본문을 먼저 고정하고, 인코딩은 고정한 임시 배열에 바로 받아 본문 구간에 직접 채운다
+        // (예전 GetBytes(char[])·Pad가 만들던 고정되지 않은 중간 배열 두 개를 없앴다).
+        MarkSensitive();
         byte[]? valueBytes = null;
-        byte[]? padded = null;
         try
         {
-            valueBytes = PosMessageEncoding.Value.GetBytes(value);
-            padded = field.Pad(valueBytes);
-            Buffer.BlockCopy(padded, 0, _body, field.Position, field.Length);
+            valueBytes = SensitiveBuffer.NewBytes(PosMessageEncoding.Value.GetByteCount(value));
+            int written = PosMessageEncoding.Value.GetBytes(value, 0, value.Length, valueBytes, 0);
+            field.PadInto(valueBytes, written, _body, field.Position);
         }
         finally
         {
             SecureClear.Clear(valueBytes);
-            SecureClear.Clear(padded);
         }
     }
 
     /// <summary>원본 버퍼의 복사본. 소켓에 실제로 나가는 본문(길이 헤더는 프레이머가 별도로 붙인다).</summary>
-    public byte[] ToBody()
-    {
-        byte[] copy = new byte[_body.Length];
-        Buffer.BlockCopy(_body, 0, copy, 0, _body.Length);
-        return copy;
-    }
+    public byte[] ToBody() => NewBodyCopy(pinIfSensitive: false);
+
+    /// <summary><see cref="ToBody"/>와 같되, 이 본문이 민감하면 고정한 사본으로 만든다(L-3). 호출부는 반드시
+    /// <see cref="SecureClear"/>로 지운다(그때 고정도 풀린다).</summary>
+    internal byte[] ToSensitiveBody() => NewBodyCopy(pinIfSensitive: true);
 
     /// <summary>
     /// Phase 25 P25-6(PRD.md §4.2 #7) — 원본 <c>_body</c>를 3회 덮어쓴다. 이 거래가 더 이상 이 인스턴스를

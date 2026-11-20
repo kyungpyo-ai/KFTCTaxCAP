@@ -230,44 +230,54 @@ internal sealed class KeyDownloadVanClient : IKeyDownloadVanClient
                     $"{invokeResult.Exception!.GetType().Name}: {invokeResult.Exception.Message}");
         }
 
-        FileLogger.Info(LogCategory.Keydown,
-            $"[KeyDownloadVanClient] 전문={telegramName} nRet={invokeResult.ReturnCode} " +
-            $"out_szRetCode='{DecodeNulTerminated(invokeResult.OutRetCode)}' 소요={invokeResult.ElapsedMilliseconds}ms");
-
-        if (invokeResult.ReturnCode != 0)
+        // 2026-11-20 L-3 독립 검증 L-2 — 아래 로그·검사 중 예외가 나도 고정된 응답 버퍼(outData)를 지운다(각 분기의 클리어는 그대로).
+        byte[] response;
+        string responseLengthField;
+        try
         {
-            // R-3(Phase 24 전체 Opus 리뷰) — 통신 실패 조기 반환 경로도 정상 경로와 동일하게 전체
-            // OutData를 클리어한다. Threw 경로는 OutData가 항상 빈 배열이라(FnaisCrdVanInvoker) 별도
-            // 처리가 필요 없다 — SecureClear.Clear에 빈 배열을 넘겨도 무해하므로 조건 분기 없이 공통화한다.
-            SecureClear.Clear(invokeResult.OutData);
-            return KeyDownloadVanCallOutcome.CommunicationFailure($"FNAISCRDVAN 통신 실패(nRet={invokeResult.ReturnCode})");
-        }
+            FileLogger.Info(LogCategory.Keydown,
+                $"[KeyDownloadVanClient] 전문={telegramName} nRet={invokeResult.ReturnCode} " +
+                $"out_szRetCode='{DecodeNulTerminated(invokeResult.OutRetCode)}' 소요={invokeResult.ElapsedMilliseconds}ms");
 
-        // 2026-10-12 서버 SPEC 변경 — 응답도 전문 길이 4자리(본문 길이)부터 온다. 숫자 4자리이고 전문별
-        // 고정 응답 길이(0110="0660", 0130="0196")와 같아야 한다. 어긋나면 파싱하지 않는다(실제로 온 앞부분은
-        // 이 서버 구간 원문 로깅 방침대로 그대로 남긴다 — 위 Phase 24 후속 주석 참고).
-        string responseLengthField = Encoding.ASCII.GetString(invokeResult.OutData, 0, Math.Min(LengthFieldSize, invokeResult.OutData.Length));
-        if (!int.TryParse(responseLengthField, NumberStyles.None, CultureInfo.InvariantCulture, out int responseLength)
-            || responseLength != expectedResponseLength)
+            if (invokeResult.ReturnCode != 0)
+            {
+                // R-3(Phase 24 전체 Opus 리뷰) — 통신 실패 조기 반환 경로도 정상 경로와 동일하게 전체
+                // OutData를 클리어한다. Threw 경로는 OutData가 항상 빈 배열이라(FnaisCrdVanInvoker) 별도
+                // 처리가 필요 없다 — SecureClear.Clear에 빈 배열을 넘겨도 무해하므로 조건 분기 없이 공통화한다.
+                SecureClear.Clear(invokeResult.OutData);
+                return KeyDownloadVanCallOutcome.CommunicationFailure($"FNAISCRDVAN 통신 실패(nRet={invokeResult.ReturnCode})");
+            }
+
+            // 2026-10-12 서버 SPEC 변경 — 응답도 전문 길이 4자리(본문 길이)부터 온다. 숫자 4자리이고 전문별
+            // 고정 응답 길이(0110="0660", 0130="0196")와 같아야 한다. 어긋나면 파싱하지 않는다(실제로 온 앞부분은
+            // 이 서버 구간 원문 로깅 방침대로 그대로 남긴다 — 위 Phase 24 후속 주석 참고).
+            responseLengthField = Encoding.ASCII.GetString(invokeResult.OutData, 0, Math.Min(LengthFieldSize, invokeResult.OutData.Length));
+            if (!int.TryParse(responseLengthField, NumberStyles.None, CultureInfo.InvariantCulture, out int responseLength)
+                || responseLength != expectedResponseLength)
+            {
+                string received = DecodeNulTerminated(invokeResult.OutData);
+                FileLogger.Error(LogCategory.Keydown,
+                    $"[KeyDownloadVanClient] 전문={telegramName} 응답 전문 길이 불일치 — 응답앞4바이트='{responseLengthField}' " +
+                    $"기대={expectedResponseLength:D4} 응답 원문(길이 {received.Length}자)={received}");
+                SecureClear.Clear(invokeResult.OutData);
+                return KeyDownloadVanCallOutcome.ResponseParseFailure(
+                    $"응답 전문 길이 불일치(응답앞4바이트='{responseLengthField}', 기대={expectedResponseLength:D4})");
+            }
+
+            // invoker의 OutData는 OutDataBufferSize 원본 버퍼 — 길이 4바이트 뒤에서 전문별 고정 길이(660/196)만큼
+            // 잘라 파서에 넘긴다. 결제(VanService)와 달리 요청 스키마 길이가 아니라 ISO 전문의 고정 응답
+            // 길이를 쓴다(요청과 응답의 길이가 다르므로 — development_plan.md P24-2 "착수 전 전제").
+            response = new byte[expectedResponseLength];
+            int copyLength = Math.Min(expectedResponseLength, invokeResult.OutData.Length - LengthFieldSize);
+            Buffer.BlockCopy(invokeResult.OutData, LengthFieldSize, response, 0, copyLength);
+            // invoker가 돌려준 원본 버퍼 전체도 같은 응답 데이터를 담고 있다 — 위 response로
+            // 필요한 부분을 옮겼으니 더 갖고 있을 필요가 없다.
+            SecureClear.Clear(invokeResult.OutData);
+        }
+        finally
         {
-            string received = DecodeNulTerminated(invokeResult.OutData);
-            FileLogger.Error(LogCategory.Keydown,
-                $"[KeyDownloadVanClient] 전문={telegramName} 응답 전문 길이 불일치 — 응답앞4바이트='{responseLengthField}' " +
-                $"기대={expectedResponseLength:D4} 응답 원문(길이 {received.Length}자)={received}");
-            SecureClear.Clear(invokeResult.OutData);
-            return KeyDownloadVanCallOutcome.ResponseParseFailure(
-                $"응답 전문 길이 불일치(응답앞4바이트='{responseLengthField}', 기대={expectedResponseLength:D4})");
+            SecureClear.Clear(invokeResult.OutData); // 이미 지운 분기에서는 무해
         }
-
-        // invoker의 OutData는 OutDataBufferSize 원본 버퍼 — 길이 4바이트 뒤에서 전문별 고정 길이(660/196)만큼
-        // 잘라 파서에 넘긴다. 결제(VanService)와 달리 요청 스키마 길이가 아니라 ISO 전문의 고정 응답
-        // 길이를 쓴다(요청과 응답의 길이가 다르므로 — development_plan.md P24-2 "착수 전 전제").
-        byte[] response = new byte[expectedResponseLength];
-        int copyLength = Math.Min(expectedResponseLength, invokeResult.OutData.Length - LengthFieldSize);
-        Buffer.BlockCopy(invokeResult.OutData, LengthFieldSize, response, 0, copyLength);
-        // invoker가 돌려준 원본 버퍼 전체도 같은 응답 데이터를 담고 있다 — 위 response로
-        // 필요한 부분을 옮겼으니 더 갖고 있을 필요가 없다.
-        SecureClear.Clear(invokeResult.OutData);
 
         // R-1(Phase 24 전체 Opus 리뷰) — VanService.ContainsNulByte(H-1)와 동일한 방어를 여기도 추가한다.
         // DLL이 nRet=0을 주면서 응답을 앞부분만 채우면 나머지가 0x00으로 남는데, 아래

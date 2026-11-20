@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Runtime.InteropServices;
 using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
@@ -97,7 +98,17 @@ public sealed partial class PaymentNoticeViewModel : ObservableObject
     /// 같은 분리 패턴). "정확히 한 번"은 <see cref="_pinCompleted"/> sticky 플래그가 보장하며, 유일한
     /// 호출처는 <see cref="CompletePinAsync"/>다.
     /// </summary>
-    internal void RaisePinEnteredEvent(char[] pin) => PinEntered?.Invoke(this, new PinEnteredEventArgs(pin));
+    internal void RaisePinEnteredEvent(char[] pin)
+    {
+        EventHandler<PinEnteredEventArgs>? handler = PinEntered;
+        if (handler is null)
+        {
+            // 2026-11-20 L-3 독립 검증 L-1 — 받을 쪽이 없으면(개발용 창 등) 이 사본을 지울 곳이 없다. 여기서 지운다(고정도 풀린다).
+            SecureClear.Clear(pin);
+            return;
+        }
+        handler(this, new PinEnteredEventArgs(pin));
+    }
 
     // ── P18-3: PIN 입력 로직 ────────────────────────────────────────────────
 
@@ -116,6 +127,16 @@ public sealed partial class PaymentNoticeViewModel : ObservableObject
     // PinMaxLength라 실제로는 증설되지 않지만, 타입 자체가 그 가능성을 열어 두는 것 자체가 문제라
     // 원천적으로 배열로 바꾼다). 실제 입력 자릿수는 PinLength(ObservableProperty)가 별도로 추적한다.
     private readonly char[] _pinDigits = new char[PinMaxLength];
+
+    // 2026-11-20 L-3 — 입력 중인 PIN 자리를 담는 위 버퍼는 창이 떠 있는 동안 재사용되므로(지운 뒤 다시 씀) SensitiveBuffer 대신
+    // 뷰모델 수명 동안 직접 고정한다 — 숫자를 쓰기 전에 고정하므로 GC가 PIN이 든 사본을 옛 자리에 남기지 않는다.
+    // StopPinTimers(창 닫힘)에서 지운 뒤 푼다.
+    private GCHandle _pinDigitsPin;
+
+    public PaymentNoticeViewModel()
+    {
+        _pinDigitsPin = GCHandle.Alloc(_pinDigits, GCHandleType.Pinned);
+    }
 
     // 창이 닫힐 때(Close 경로) 반드시 취소한다 — Phase 13 Opus 리뷰 H-1(데모 DispatcherTimer가 창을
     // 닫아도 계속 발화하며 창/뷰모델을 붙들던 누수)과 같은 함정을 Task.Delay + 토큰 취소로 피한다.
@@ -257,7 +278,7 @@ public sealed partial class PaymentNoticeViewModel : ObservableObject
         // 들고 있다가 PaymentOrchestrator.RunCardTransactionAsync의 finally에서 지워진다 — Phase 25
         // P25-6), _pinDigits 자신은 여기서 즉시 SecureClear한다(Phase 25 P25-4 — 예전에는 string이라
         // 덮어쓸 수 없어 참조만 끊었지만, 이제 char[]라 실제로 덮어쓸 수 있다).
-        char[] pin = new char[PinMaxLength];
+        char[] pin = SensitiveBuffer.NewChars(PinMaxLength); // L-3 — 고정 사본. 받은 쪽(PaymentOrchestrator)이 SecureClear로 지우면 고정도 풀린다
         Array.Copy(_pinDigits, pin, PinMaxLength);
         SecureClear.Clear(_pinDigits);
         RevealedDigit = null;
@@ -288,5 +309,7 @@ public sealed partial class PaymentNoticeViewModel : ObservableObject
         // (CompletePinAsync까지 도달하지 못해 그쪽의 SecureClear가 실행되지 않은 경우)를 여기서
         // 마저 덮는다. SecureClear.Clear는 이미 지워진 배열에 다시 호출해도 무해하다.
         SecureClear.Clear(_pinDigits);
+        if (_pinDigitsPin.IsAllocated)
+            _pinDigitsPin.Free(); // L-3 — 지운 뒤 고정을 푼다(창이 닫혔으니 이 버퍼는 더 쓰지 않는다)
     }
 }

@@ -5095,7 +5095,7 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
   11-17 실행(약 128~130MB)보다 낮다. 핸들·GDI·USER·스레드 평탄.
 - 한계: 00:00 이후는 501008만 보냈으므로 리더기·PIN·SEED·VAN 승인까지 거친 연속 검증은 약 5.3시간·승인 308건이다.
 
-### 5. 독립 검증 (checkpoint-reviewer, 2026-11-20) — 치명 0, 중간 0, 경미 4 (수정 여부는 사용자 결정 대기)
+### 5. 독립 검증 (checkpoint-reviewer, 2026-11-20) — 치명 0, 중간 0, 경미 4 (2026-11-20 사용자 "남은 건 다 진행" — L-1·L-2·L-3 수정, L-4 유지, 아래 6)
 
 - L-1 `--leak-test`: `BuildBaseRequest`가 `Exchange`의 try 밖이라 요청 조립 예외(필드 길이 초과 등)가 한 건 무응답이 아니라 하네스 전체 중단으로
   이어진다(예전엔 Warn 후 다음 건). 진단 하네스 한정, 예외 메시지에 값 없음.
@@ -5109,5 +5109,32 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 - 빌드·회귀: Debug 경고 0/오류 0. Release(장시간 실행과 같은 빌드) 회귀 21종 전부 통과 — payment-flow 209/0, memory-clear 10/0, memscan scanner·self 60/0,
   pin-encryption 26/0, keydown 128/0, log-file-reader 17/0, rtms mock 170/0, update-test self 120/0·mock 149/0, update-ui-test self 136/0·mock 75/0,
   update-auto-test self 80/0·mock 78/0 등. ERROR 줄은 의도된 수(log-file-reader 4, update-auto mock 6).
+
+### 6. 경미 4건 처리 (2026-11-20, 1.0.3 전달 뒤 — 다음 버전에 들어간다)
+
+- **L-1·L-2(하네스)**: `LeakTestHarness` — 요청 조립 예외는 그 건만 실패(Warn, 예외 종류만)로 두고 계속 돈다(`TryBuildBaseRequest`, 실납부 모드 `Send`).
+  시작 로그 PIN 표시는 환경 변수가 숫자 4자리로 쓰였을 때만 "환경 변수", 아니면 "테스트 PIN". `AutoPinPresenter` 주석 정정.
+- **L-4**: 유지(기록만) — 카드데이터 필드는 902614 조립이 끝날 때까지 필요하고 거래가 끝나면 풀린다.
+- **L-3 — 고정 범위 확대(`Security/SensitiveBuffer.cs` 신설)**: 민감 배열을 **만들 때 고정**하고 레지스트리(참조 기준)에 올린다. `SecureClear.Clear`
+  4종이 덮어쓴 뒤 `SensitiveBuffer.Release`로 고정을 푼다 — 호출부는 지금처럼 지우기만 하면 된다. 상한 512개(넘으면 고정 없이 할당 + 경고 1회),
+  `TransactionQueue`가 거래 끝에 직전 거래 대비 늘어난 고정 수를 Warn으로 남긴다(개수만).
+
+| 경로 | 적용 |
+|---|---|
+| `PosTelegram` | `Write(int, char[])` 직전 `_body` 고정(그 전 사본에는 민감값 없음). 인코딩은 고정 임시 배열에 받아 `PosField.PadInto`로 본문에 직접 채움(중간 배열 2개 제거). 운영 경로 전용 `ToSensitiveBody`·`CloneSensitive`만 고정 사본, `ToBody`·`Clone`은 그대로(하네스가 지우지 않고 버리는 사본이 고정되지 않게). 이미 고정된 배열을 감싸면(`FromBytes`) 민감으로 본다 |
+| VAN | `VanService` 요청 사본·길이 접두 프레임·응답 본문, `FnaisCrdVanInvoker` `inData`·`outData`(키다운로드 공용) |
+| 응답 | `PosResponseTelegram` `BodyForLog`·`ToFrame`·`Failure`(카드정보가 채워진 뒤 실패), `PaymentOrchestrator` 저장 사본, `StubVanRelayService` |
+| 리더기 | `ReaderService` 콜백 사본 중 0x3B만. `SendCardReadCommandAsync`는 결과 종류와 무관하게 지운다 |
+| PIN | `PaymentNoticeViewModel._pinDigits`(재사용 버퍼라 레지스트리 대신 뷰모델 수명 동안 `GCHandle` 고정, 창 닫힘에서 해제), 발화 사본은 `SensitiveBuffer`. 받을 쪽이 없으면(취소가 먼저 이겨 구독이 끊긴 뒤 늦은 완성, 개발용 창) 뷰모델·presenter가 그 자리에서 지운다 |
+| 키 | `PinFieldEncoder`(난수·세션키·PIN 블록·암호문·결과 필드), `MasterKeyFile` 중간 버퍼, `SeedCipher` 라운드키 |
+
+- 독립 검증(checkpoint-reviewer, 2026-11-20): 치명 0, 중간 1(검증용 임시 매니페스트 — 회귀 뒤 원복 완료), 경미 6 → 수정: 구독자 없는 PIN 사본 즉시 클리어,
+  `PosSocketServer.SendResponse` 로그·송신 예외에도 `frame`·`ClearBody` 보장(try/finally), 키다운로드 `outData` 클리어를 finally로, `VanService` 프레임 생성을
+  try 안으로, `MarkSensitive`가 실제 고정 여부로 판단, 거래 끝 경고를 증가분만. 수신 로그 사본(`PosSocketServer` 요청)은 카드정보 전이라 고정하지 않음.
+- **남은 한계(고정 밖)**: 키다운로드 요청·응답 사본(`KeyDownloadVanClient` `request`·`framedRequest`·`response`), 형식 이상 VAN 응답 로그의 마스킹 작업 배열
+  (`TelegramLogRedactor.RedactUnalignedForLog`), `SHA1.ComputeHash`가 새로 만드는 `dk`·`ivFull`(고정 불가), 뷰모델 생성 직후 창 표시가 예외로 끝나면 PIN 버퍼 핸들이 남음(8바이트).
+- 확인: Debug·Release 경고 0/오류 0. Release 회귀 21종 — 검토 수정 전·후 두 번 모두 전부 통과(payment-flow 209/0, memory-clear 10/0, memscan
+  self 60/0, pin-encryption 26/0, keydown 128/0 등), ERROR 줄은 의도된 수(log-file-reader 4, update-auto mock 6), 고정 버퍼 남음 경고 0건.
+  **실기 `--memscan-test hw` 재측정은 사용자 실행 대기**(리더기·VAN 실거래 필요).
 
 ---

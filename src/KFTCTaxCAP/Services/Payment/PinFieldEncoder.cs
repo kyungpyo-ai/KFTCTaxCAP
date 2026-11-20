@@ -48,8 +48,9 @@ internal static class PinFieldEncoder
                 throw new InvalidOperationException("#51에 넣을 PIN에 숫자가 아닌 문자가 포함됨(값은 로그·예외 메시지에 남기지 않음)");
         }
 
-        byte[] rnd1 = new byte[16];
-        byte[] rnd2 = new byte[16];
+        // L-3(2026-11-20) — 운영 경로 중간 버퍼(난수·세션키·PIN 블록·암호문·결과 필드)는 고정해서 만든다. 모두 finally·호출부가 지운다.
+        byte[] rnd1 = SensitiveBuffer.NewBytes(16);
+        byte[] rnd2 = SensitiveBuffer.NewBytes(16);
         try
         {
             string keyPath = Path.Combine(AppDomain.CurrentDomain.BaseDirectory, MasterKeyFileName);
@@ -86,25 +87,25 @@ internal static class PinFieldEncoder
         byte[]? enc = null;
         try
         {
-            k1 = new byte[16];
+            k1 = SensitiveBuffer.NewBytes(16);
             using (var seed = new SeedCipher(key.Key))
                 seed.EncryptBlock(rnd1, 0, k1, 0);
 
-            k2 = new byte[16];
+            k2 = SensitiveBuffer.NewBytes(16);
             using (var seed = new SeedCipher(k1))
                 seed.EncryptBlock(rnd2, 0, k2, 0);
 
             // ISO/IEC 7816-4 패딩: PIN(ASCII) ‖ 0x80 ‖ 0x00…
-            blk = new byte[16];
+            blk = SensitiveBuffer.NewBytes(16);
             for (int i = 0; i < pin.Length; i++)
                 blk[i] = (byte)pin[i];
             blk[pin.Length] = 0x80;
 
-            enc = new byte[16];
+            enc = SensitiveBuffer.NewBytes(16);
             using (var seed = new SeedCipher(k2))
                 seed.EncryptBlock(blk, 0, enc, 0);
 
-            char[] field = new char[FieldLength];
+            char[] field = SensitiveBuffer.NewChars(FieldLength); // 호출부가 전문에 쓴 뒤 지운다
             WriteHex(rnd1, field, 0);
             WriteHex(rnd2, field, HexLength);
             WriteHex(enc, field, HexLength * 2);

@@ -237,6 +237,7 @@ internal sealed class SeedCipher : IDisposable
     private static int[] CreateWorkingKey(byte[] inKey)
     {
         int[] key = new int[32];
+        SensitiveBuffer.Pin(key); // L-3(2026-11-20) — 라운드키를 쓰기 전에 고정한다. Dispose의 SecureClear가 지우고 고정을 푼다.
 
         uint key0 = BeToUInt32(inKey, 0);
         uint key1 = BeToUInt32(inKey, 4);

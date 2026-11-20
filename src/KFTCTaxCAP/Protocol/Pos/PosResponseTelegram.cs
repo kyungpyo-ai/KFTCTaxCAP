@@ -45,7 +45,7 @@ public sealed class PosResponseTelegram : IPosOutboundResponse
 
     /// <summary><see cref="IPosOutboundResponse.BodyForLog"/> 구현 — 기존 <c>PosSocketServer</c>가
     /// 직접 <c>Telegram.ToBody()</c>를 부르던 것을 인터페이스 뒤로 옮긴 것뿐(P26-4, 동작 불변).</summary>
-    public byte[] BodyForLog() => Telegram.ToBody();
+    public byte[] BodyForLog() => Telegram.ToSensitiveBody(); // L-3 — 호출부(PosSocketServer)가 지운다
 
     /// <summary><see cref="IPosOutboundResponse.RedactionTransactionTypeCode"/> 구현 — 이 응답은 고정
     /// 스키마 하나뿐이라 <c>Telegram.Schema.TransactionTypeCode</c>가 곧 그 값이다.</summary>
@@ -72,7 +72,7 @@ public sealed class PosResponseTelegram : IPosOutboundResponse
     /// 리더기 실패 등 OneCAP 자체 판단으로 VAN에 도달하지 못한 경우).
     /// </summary>
     public static PosResponseTelegram Failure(PosRequestTelegram request, string resultCode) =>
-        BuildFailure(request.Telegram.Clone(), resultCode);
+        BuildFailure(request.Telegram.CloneSensitive(), resultCode); // L-3 — 카드정보가 채워진 뒤의 실패면 고정 사본(송신 뒤 ClearBody)
 
     /// <summary>
     /// 요청 자체가 무효(길이 불일치 등)라 clone할 수 없을 때, 스키마만으로 빈 응답을 합성한다(E40 전용).
@@ -151,7 +151,7 @@ public sealed class PosResponseTelegram : IPosOutboundResponse
     /// </summary>
     public byte[] ToFrame()
     {
-        byte[] bodyBytes = Telegram.ToBody();
+        byte[] bodyBytes = Telegram.ToSensitiveBody();
         try
         {
             // P26-3 — 프레이밍 형식 자체(길이 4자리 + 본문)는 PosMessageFramer.BuildFrame으로

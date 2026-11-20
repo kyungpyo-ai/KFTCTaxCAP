@@ -72,7 +72,7 @@ internal static class LeakTestHarness
             DateTime endAt = startedAt + duration;
             RealPaymentSoak? real = RealPaymentSoak.FromEnvironment();
             FileLogger.Info($"{Tag}[soak] 시작 — 세트({string.Join("→", cycle)}, 전문 사이 {SoakGapInSet.TotalSeconds:F0}초), 세트 간격 {interval.TotalSeconds:F0}초, {duration.TotalHours:F1}시간(종료 예정 {endAt:yyyy-MM-dd HH:mm}), 30분·20세트마다 측정" +
-                (real is null ? " · 요청=테스트값 생성기(무작위 — 서버 거절)" : $" · 요청=실납부(고정 전자납부번호 · 800000 #15 {real.Amount}원 · 501008→800000→902614 연쇄 · PIN=환경 변수)"));
+                (real is null ? " · 요청=테스트값 생성기(무작위 — 서버 거절)" : $" · 요청=실납부(고정 전자납부번호 · 800000 #15 {real.Amount}원 · 501008→800000→902614 연쇄 · PIN={(real.PinFromEnvironment ? "환경 변수" : "테스트 PIN")})"));
 
             var random = new Random();
             long serialBase = (DateTime.Now.Ticks / TimeSpan.TicksPerSecond) % 90_000_000;
@@ -209,9 +209,31 @@ internal static class LeakTestHarness
 
     private static string SendOne(PosTelegramSchema schema, string transactionType, string kioskId, Random random, long serial, out long elapsedMs)
     {
-        PosTelegram telegram = BuildBaseRequest(schema, transactionType, kioskId, random, serial);
+        PosTelegram? telegram = TryBuildBaseRequest(schema, transactionType, kioskId, random, serial);
+        if (telegram is null)
+        {
+            elapsedMs = 0;
+            return string.Empty;
+        }
         PosTelegram? response = Exchange(schema, telegram, out elapsedMs);
         return response?.Read(7) ?? string.Empty;
+    }
+
+    /// <summary>
+    /// 2026-11-20 독립 검증 L-1 — 요청 조립 예외(필드 길이 초과 등)를 한 건 실패(무응답)로 처리하고 다음 건으로 넘어간다.
+    /// 예전처럼 하네스 전체가 멈추지 않게 한다. 로그에는 예외 종류만 남긴다(값은 남기지 않는다).
+    /// </summary>
+    private static PosTelegram? TryBuildBaseRequest(PosTelegramSchema schema, string transactionType, string kioskId, Random random, long serial)
+    {
+        try
+        {
+            return BuildBaseRequest(schema, transactionType, kioskId, random, serial);
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn($"{Tag} {transactionType} 요청 조립 실패 — {ex.GetType().Name}");
+            return null;
+        }
     }
 
     /// <summary>결제창과 같은 테스트값 생성기로 채운 요청 + 공통부(#4/#8/#9)와 902614 가맹점 설정값(#42/#36).</summary>
@@ -292,10 +314,14 @@ internal static class LeakTestHarness
 
         internal long Amount { get; }
 
-        private RealPaymentSoak(string paymentNumber, long amount)
+        /// <summary>PIN 환경 변수가 숫자 4자리로 있어 키패드 자동 입력에 쓰였으면 true(L-2 — 시작 로그 표시용, 값은 남기지 않는다).</summary>
+        internal bool PinFromEnvironment { get; }
+
+        private RealPaymentSoak(string paymentNumber, long amount, bool pinFromEnvironment)
         {
             _paymentNumber = paymentNumber;
             Amount = amount;
+            PinFromEnvironment = pinFromEnvironment;
         }
 
         internal static RealPaymentSoak? FromEnvironment()
@@ -306,11 +332,12 @@ internal static class LeakTestHarness
 
             long amount = long.TryParse(Environment.GetEnvironmentVariable(AmountVariable), NumberStyles.None, CultureInfo.InvariantCulture, out long a) && a > 0 ? a : 500;
             string? pin = Environment.GetEnvironmentVariable(PinVariable);
-            if (pin is { Length: 4 } && pin.All(char.IsDigit))
-                AutoPinDigits = pin.Select(c => c.ToString()).ToArray();
+            bool pinFromEnvironment = pin is { Length: 4 } && pin.All(c => c >= '0' && c <= '9');
+            if (pinFromEnvironment)
+                AutoPinDigits = pin!.Select(c => c.ToString()).ToArray();
             else
                 FileLogger.Warn($"{Tag}[soak] PIN 환경 변수가 없거나 숫자 4자리가 아님 — 테스트 PIN으로 누른다(실카드면 PIN 오류가 난다)");
-            return new RealPaymentSoak(payNo!.Trim(), amount);
+            return new RealPaymentSoak(payNo!.Trim(), amount, pinFromEnvironment);
         }
 
         /// <summary>세트 시작 — 이전 세트의 응답·요청을 버린다(세트마다 501008부터 새로 연쇄).</summary>
@@ -332,14 +359,26 @@ internal static class LeakTestHarness
 
         internal string Send(PosTelegramSchema schema, string type, string kioskId, Random random, long serial, out long elapsedMs)
         {
-            PosTelegram request = BuildBaseRequest(schema, type, kioskId, random, serial);
-            if (type == TelegramFieldChainMap.Notice501008)
-                request.Write(14, _paymentNumber);
-            ApplyChain(request, type);
-            if (type == TelegramFieldChainMap.CardInfo800000)
-                request.Write(15, Amount.ToString(CultureInfo.InvariantCulture)); // 분할 납부 금액(연쇄 값 위에 덮어쓴다 — 결제창에서 사람이 고치는 것과 같다)
-            if (type == TelegramFieldChainMap.CardApproval902614)
-                ApplySelfReferencing(request); // #29 = #27 + #28 (다른 전문 연쇄가 끝난 뒤)
+            PosTelegram request;
+            try
+            {
+                request = BuildBaseRequest(schema, type, kioskId, random, serial);
+                if (type == TelegramFieldChainMap.Notice501008)
+                    request.Write(14, _paymentNumber);
+                ApplyChain(request, type);
+                if (type == TelegramFieldChainMap.CardInfo800000)
+                    request.Write(15, Amount.ToString(CultureInfo.InvariantCulture)); // 분할 납부 금액(연쇄 값 위에 덮어쓴다 — 결제창에서 사람이 고치는 것과 같다)
+                if (type == TelegramFieldChainMap.CardApproval902614)
+                    ApplySelfReferencing(request); // #29 = #27 + #28 (다른 전문 연쇄가 끝난 뒤)
+            }
+            catch (Exception ex)
+            {
+                // L-1(2026-11-20) — 조립 예외는 이 건만 실패로 두고 하네스는 계속 돈다. 예외 종류만 남긴다(납부번호 등 값은 남기지 않는다).
+                FileLogger.Warn($"{Tag}[soak] {type} 요청 조립 실패 — {ex.GetType().Name}");
+                _responses.Remove(type);
+                elapsedMs = 0;
+                return string.Empty;
+            }
 
             _sentRequests[type] = request.Clone();
             PosTelegram? response = Exchange(schema, request, out elapsedMs);
@@ -463,7 +502,8 @@ internal static class LeakTestHarness
 
             // 2026-11-17 사용자 지적 — PIN 입력 이벤트를 바로 넣으면 키패드 경로(버튼 명령·알림창 ViewModel PIN 버퍼·4자리 완성 지연)를
             // 건너뛴다. 알림창의 실제 숫자 버튼을 UI 자동화 피어로 눌러(사람 클릭과 같은 Click·Command 실행) 키패드부터 거치게 한다.
-            // 테스트 카드·테스트 서버 전용 임의 PIN(실제 PIN 아님) — 실제 카드를 꽂고 돌리면 PIN 오류가 쌓일 수 있다.
+            // 누르는 숫자는 AutoPinDigits — 기본은 테스트 PIN(실카드면 PIN 오류가 쌓일 수 있다), 실납부 장시간 실행(2026-11-19)은
+            // KFTCTAXCAP_SOAK_PIN 환경 변수 값(테스트 카드 실 PIN). 어느 쪽이든 값은 로그에 남기지 않는다.
             // 2026-11-18 독립 재검증 L-3: 한 거래에서 PinEntry가 두 번 와도 누르는 작업은 하나만 돌게 하고(8자리 방지),
             // 버튼을 못 찾았을 때 로그에는 PIN 자리 값 대신 몇 번째 자리인지만 남긴다.
             if (Interlocked.CompareExchange(ref _pressing, 1, 0) != 0)

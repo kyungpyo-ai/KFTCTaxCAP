@@ -78,7 +78,7 @@ internal static class MasterKeyFile
 
             int paramEnd = EnterConstructed(file, ref pos, algEnd, TagSequence, path);
             ReadHeader(file, ref pos, paramEnd, TagOctetString, out int saltLen, path);
-            salt = new byte[saltLen];
+            salt = SensitiveBuffer.NewBytes(saltLen); // L-3 — 키 유도 중간값은 고정해서 만든다(아래 finally가 지운다)
             Buffer.BlockCopy(file, pos, salt, 0, saltLen);
             pos += saltLen;
 
@@ -95,12 +95,12 @@ internal static class MasterKeyFile
             ReadHeader(file, ref pos, outerEnd, TagOctetString, out int encLen, path);
             if (encLen < 16 || encLen % 16 != 0)
                 throw new InvalidOperationException($"마스터키 파일의 암호문 길이가 16의 배수가 아님: {path}");
-            cipherText = new byte[encLen];
+            cipherText = SensitiveBuffer.NewBytes(encLen);
             Buffer.BlockCopy(file, pos, cipherText, 0, encLen);
 
             // PBKDF1-SHA1: DK = SHA1^iter(password || salt). SHA1 적용 횟수 = iter.
             passwordBytes = System.Text.Encoding.ASCII.GetBytes(password);
-            hashInput = new byte[passwordBytes.Length + salt.Length];
+            hashInput = SensitiveBuffer.NewBytes(passwordBytes.Length + salt.Length);
             Buffer.BlockCopy(passwordBytes, 0, hashInput, 0, passwordBytes.Length);
             Buffer.BlockCopy(salt, 0, hashInput, passwordBytes.Length, salt.Length);
 
@@ -115,20 +115,20 @@ internal static class MasterKeyFile
                     dk = next;
                 }
 
-                encKey = new byte[16];
+                encKey = SensitiveBuffer.NewBytes(16);
                 Buffer.BlockCopy(dk, 0, encKey, 0, 16);
 
-                ivSource = new byte[4];
+                ivSource = SensitiveBuffer.NewBytes(4);
                 Buffer.BlockCopy(dk, 16, ivSource, 0, 4);
                 byte[] ivFull = sha1.ComputeHash(ivSource);
-                iv = new byte[16];
+                iv = SensitiveBuffer.NewBytes(16);
                 Buffer.BlockCopy(ivFull, 0, iv, 0, 16);
                 SecureClear.Clear(ivFull);
             }
 
             // SEED-CBC 복호화(블록 단위 직접 구현).
-            plain = new byte[encLen];
-            byte[] block = new byte[16];
+            plain = SensitiveBuffer.NewBytes(encLen);
+            byte[] block = SensitiveBuffer.NewBytes(16);
             try
             {
                 using (var seed = new SeedCipher(encKey))
@@ -173,7 +173,7 @@ internal static class MasterKeyFile
             ReadHeader(plain, ref p, seqEnd, TagOctetString, out int keyLen, path);
             if (keyLen != 16)
                 throw new InvalidOperationException($"마스터키 파일의 키 길이가 16바이트가 아님: {path}");
-            keyCopy = new byte[16];
+            keyCopy = SensitiveBuffer.NewBytes(16); // 소유권이 MasterKey로 넘어가면 MasterKey.Dispose가 지운다
             Buffer.BlockCopy(plain, p, keyCopy, 0, 16);
 
             var result = new MasterKey(version, keyCopy);

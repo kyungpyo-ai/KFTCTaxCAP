@@ -1956,8 +1956,12 @@ Phase 51 완료 뒤 `KFTC_GIRO.dll`을 직접 호출해 검사하다가 **DLL �
 - **키오스크 경로도 같다.** 결제창·하네스 모두 루프백 TCP로 자기 8002에 전문을 보내므로, 키오스크 요청과 같은 원캡 처리 경로(소켓 수신 →
   오케스트레이터 → 리더기 → VAN)를 탄다. 위 측정은 운영 경로 측정이다.
 - **남은 것(DLL 팀에 전달할 개선점, 이 저장소 범위 밖).** ① `outData` 크기 인자 추가, ② 최신 MSVC로 다시 빌드해 ASLR·DEP·`/GS` 켜기
-  (지금은 VC6, DLL characteristics 0), ③ `RtlSecureZeroMemory` 조회 정리(`SecureZeroMemory` 매크로로 충분). 앱 쪽 후속 과제: POS 전문
-  본문 `byte[]`(`PosTelegram`)도 GC 이동 사본이 생길 수 있다 — 이번 측정에서는 나오지 않았다.
+  (지금은 VC6, DLL characteristics 0), ③ `RtlSecureZeroMemory` 조회 정리(`SecureZeroMemory` 매크로로 충분) — 전달 문서
+  `delivery/KFTC_GIRO_DLL_개선요청_20261120.txt`.
+- **고정 범위 확대(2026-11-20, 독립 검증 L-3 — 1.0.3 전달 뒤 수정, 다음 버전).** B-1이 고정하지 않던 POS 전문 본문(`PosTelegram`), VAN 송수신
+  사본, 리더기 0x3B 원본, 키패드 PIN, PIN 암호화·마스터키 중간 버퍼를 `Security/SensitiveBuffer`로 **만들 때 고정**하고 `SecureClear`가 지울 때
+  고정을 푼다. 거래 끝에 남은 고정 수를 경고로 남긴다. 키다운로드 요청·응답 사본, SHA1 출력처럼 고정할 수 없는 배열은 한계로 남는다. 상세는
+  `development_plan.md` "P51 후속" 6. 실기 메모리 검사 재측정은 사용자 실행 대기.
 
 ---
 

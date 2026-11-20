@@ -73,7 +73,7 @@ internal sealed class StubVanRelayService : IVanRelayService
         // 원문 그대로 남는 잔존으로 잡혔다. 운영 VanService(요청 본문 복사본을 finally에서 SecureClear, VanService.cs:261)와
         // 같은 원칙으로 마스킹 문자열을 만든 즉시 지운다.
         string redactedRequestBody;
-        byte[] requestBodyForLog = populatedRequest.Telegram.ToBody();
+        byte[] requestBodyForLog = populatedRequest.Telegram.ToSensitiveBody();
         try
         {
             redactedRequestBody = TelegramLogRedactor.Redact(populatedRequest.TransactionTypeCode, requestBodyForLog);
@@ -143,7 +143,7 @@ internal sealed class StubVanRelayService : IVanRelayService
         // ClearBody로 지운다)이라 cloned의 내부 버퍼는 아무도 지우지 않은 채 버려졌다 — --memscan-test self 실측에서 잔존으로
         // 잡혔다. 운영 VanService(VanService.cs:261, 임시 본문 사본은 그 자리에서 지움)와 같은 원칙으로, 응답 사본을 만든 뒤
         // (예외 경로 포함) cloned의 내부 버퍼를 지운다. 응답 사본(ToBody 결과) 자체는 응답 본문이므로 여기서 지우면 안 된다.
-        PosTelegram cloned = request.Telegram.Clone();
+        PosTelegram cloned = request.Telegram.CloneSensitive();
         try
         {
             DateTime now = DateTime.Now;
@@ -157,7 +157,7 @@ internal sealed class StubVanRelayService : IVanRelayService
             cloned.Write(7, "000");
             cloned.Write(8, now.ToString("yyMMddHHmmss", CultureInfo.InvariantCulture));
 
-            return VanRelayOutcome.Success(cloned.ToBody());
+            return VanRelayOutcome.Success(cloned.ToSensitiveBody());
         }
         finally
         {

@@ -50,38 +50,46 @@ public sealed class PosField
     /// </summary>
     internal byte[] Pad(byte[] valueBytes)
     {
-        if (valueBytes.Length > Length)
+        byte[] result = new byte[Length];
+        PadInto(valueBytes, valueBytes.Length, result, 0);
+        return result;
+    }
+
+    /// <summary>
+    /// <see cref="Pad"/>와 같은 규칙으로 <paramref name="destination"/>의 <paramref name="offset"/>부터 <see cref="Length"/>바이트를
+    /// 바로 채운다 — 중간 배열을 만들지 않는다(2026-11-20 L-3, 카드정보 필드가 고정되지 않은 사본을 거치지 않게).
+    /// <paramref name="valueLength"/>는 <paramref name="valueBytes"/> 앞부분 중 값으로 쓸 길이.
+    /// </summary>
+    internal void PadInto(byte[] valueBytes, int valueLength, byte[] destination, int offset)
+    {
+        if (valueLength > Length)
         {
             throw new PosProtocolException(
-                $"필드 #{Number}({Name})에 쓸 값이 필드 길이({Length}바이트)를 초과함: {valueBytes.Length}바이트. " +
+                $"필드 #{Number}({Name})에 쓸 값이 필드 길이({Length}바이트)를 초과함: {valueLength}바이트. " +
                 "한글은 CP949로 1자당 2바이트임을 확인할 것.");
         }
-
-        byte[] result = new byte[Length];
 
         // 빈 값은 타입과 무관하게 전체 space로 채운다 — SPEC p.5 각주 "요청 시 채우지 않는 필드는
         // space로 채워 총 길이로 전문 생성". N 필드를 '0'으로 채우면 "미입력"이 "0"(금액 0원, 코드
         // 000 등)으로 오인된다(2026-08-26, 체크포인트 1 검증 M-1 수정).
-        byte fillByte = valueBytes.Length == 0 || Type != PosFieldType.N ? (byte)' ' : (byte)'0';
+        byte fillByte = valueLength == 0 || Type != PosFieldType.N ? (byte)' ' : (byte)'0';
 
-        for (int i = 0; i < result.Length; i++)
-            result[i] = fillByte;
+        for (int i = 0; i < Length; i++)
+            destination[offset + i] = fillByte;
 
-        if (valueBytes.Length == 0)
-            return result;
+        if (valueLength == 0)
+            return;
 
         if (Type == PosFieldType.N)
         {
             // 우측정렬: 값을 뒤쪽에 붙인다.
-            Buffer.BlockCopy(valueBytes, 0, result, Length - valueBytes.Length, valueBytes.Length);
+            Buffer.BlockCopy(valueBytes, 0, destination, offset + Length - valueLength, valueLength);
         }
         else
         {
             // 좌측정렬: 값을 앞쪽에 붙인다.
-            Buffer.BlockCopy(valueBytes, 0, result, 0, valueBytes.Length);
+            Buffer.BlockCopy(valueBytes, 0, destination, offset, valueLength);
         }
-
-        return result;
     }
 
     /// <summary>

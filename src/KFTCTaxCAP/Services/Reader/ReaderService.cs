@@ -166,8 +166,8 @@ namespace KFTCTaxCAP.Services.Reader
                 // 포함). CardReadResponseParser.Parse가 필요한 필드를 CardReadData(char[])로
                 // 전부 복사해낸 뒤이므로 여기서 지운다(키다운로드 [74] 응답과 동일 패턴).
                 // 2026-11-12 — finally로 옮겨 파싱 중 예외가 나도 지운다.
-                if (raw.Kind == RawReaderCommandKind.Response)
-                    SecureClear.Clear(raw.Data);
+                // L-3(2026-11-20) — 응답이 아닌 결과로 인수된 경우에도 지운다(고정 버퍼가 남지 않게). 빈 배열·null은 무해.
+                SecureClear.Clear(raw.Data);
             }
         }
 
@@ -556,7 +556,9 @@ namespace KFTCTaxCAP.Services.Reader
             byte[] copy = Array.Empty<byte>();
             if (dataLength > 0 && data != IntPtr.Zero)
             {
-                copy = new byte[dataLength];
+                // L-3(2026-11-20) — 0x3B(카드리딩 응답: 카드번호·암호화 데이터)만 고정해서 받는다. 이 응답은 인수한 쪽
+                // (SendCardReadCommandAsync finally) 또는 아래 미인수 분기가 반드시 지우고, 그때 고정이 풀린다.
+                copy = commandCode == ReaderCommandCodes.CARD_READ_RESPONSE ? SensitiveBuffer.NewBytes(dataLength) : new byte[dataLength];
                 Marshal.Copy(data, copy, 0, dataLength);
             }
 

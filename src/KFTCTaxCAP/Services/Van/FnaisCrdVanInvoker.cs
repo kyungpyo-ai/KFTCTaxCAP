@@ -203,7 +203,9 @@ internal static class FnaisCrdVanInvoker
 
             // 매 호출마다 새로 할당한다 — 재사용하면 이전 거래의 잔여 바이트가 다음 응답에 섞일 수
             // 있다. 카드 데이터가 흐르는 경로이므로 특히 중요하다.
-            outData = new byte[KftcGiroNative.OutDataBufferSize];
+            // L-3(2026-11-20) — 응답 버퍼는 고정해서 만든다(VAN 응답이 요청의 카드정보 필드를 되돌려 보낼 수 있다). 결제·키다운로드
+            // 호출부가 모든 분기에서 SecureClear로 지우고, 그때 고정도 풀린다.
+            outData = SensitiveBuffer.NewBytes(KftcGiroNative.OutDataBufferSize);
             outRetCode = new byte[KftcGiroNative.RetCodeBufferSize];
             byte[] dllOutData = outData;
             byte[] dllOutRetCode = outRetCode;
@@ -299,7 +301,7 @@ internal static class FnaisCrdVanInvoker
         // NUL 종단 — char*는 C 문자열이므로 DLL이 strlen으로 길이를 잴 가능성이 있다. "본문 길이 + 1"
         // 크기로 배열을 잡고 마지막 바이트를 0으로 남겨 두면 고정 길이/NUL 종단 두 해석 모두에서
         // 안전하다(기존 VanService.RelayAsync의 inData 조립 로직 그대로).
-        byte[] result = new byte[body.Length + 1];
+        byte[] result = SensitiveBuffer.NewBytes(body.Length + 1); // L-3 — 요청 본문 사본(카드정보 포함), 호출 뒤 finally에서 지운다
         Buffer.BlockCopy(body, 0, result, 0, body.Length);
         // result[body.Length]는 배열 기본값 0으로 이미 NUL.
         return result;

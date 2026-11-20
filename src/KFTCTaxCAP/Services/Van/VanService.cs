@@ -78,13 +78,15 @@ internal sealed class VanService : IVanRelayService
 
         try
         {
-            byte[] body = populatedRequest.Telegram.ToBody();
+            byte[] body = populatedRequest.Telegram.ToSensitiveBody();
             // 2026-10-06 — SPEC 공통부는 #0 전문 길이(N4)부터 시작하고 원캡↔VAN 구간도 같은 전문 형식이다
             // (PRD §3.3). 이전에는 소켓 프레이머가 뗀 #0을 다시 붙이지 않고 본문만 넘겼다(스텁이라 드러나지
             // 않음). 요청은 #0+본문, 응답도 #0부터 온다고 보고 아래에서 4바이트를 검증 후 떼어 낸다.
-            byte[] framedRequest = BuildLengthPrefixed(body);
+            byte[]? framedRequest = null;
             try
             {
+                // L-3 독립 검증 L-2(2026-11-20) — try 안에서 만든다(여기서 예외가 나도 아래 finally가 body를 지운다).
+                framedRequest = BuildLengthPrefixed(body);
                 // 사용자 요청(2026-09-01) — 전문 원문(위치기반 마스킹, TelegramLogRedactor 클래스 요약
                 // 참고)을 로그에 남긴다. 아래 "전문 본문(카드번호/PIN 등)은 절대 로그에 남기지 않는다"는
                 // 예전 방침(길이/종별만 남김)을 대체한다 — 이제는 902614 #46(암호화된 카드정보)만 마스킹
@@ -115,7 +117,7 @@ internal sealed class VanService : IVanRelayService
                 // 차단은 FnaisCrdVanInvoker로 옮겨졌다. 이 메서드는 그 결과를 해석만 한다(응답 절단,
                 // H-1/L-1 방어, 마스킹 로깅은 여기 그대로 남는다 — invoker마다 규칙이 다르기 때문).
                 FnaisCrdVanInvokeResult invokeResult = await _invoke(
-                    vanMode, hostCode, framedRequest, KftcGiroNative.DefaultTimeoutSeconds).ConfigureAwait(false);
+                    vanMode, hostCode, framedRequest!, KftcGiroNative.DefaultTimeoutSeconds).ConfigureAwait(false);
 
                 if (invokeResult.IsArgumentRejected)
                 {
@@ -202,7 +204,7 @@ internal sealed class VanService : IVanRelayService
                                 $"응답 전문 길이 불일치(응답앞4바이트='{responseLengthField}', 기대={bodyLength:D4})");
                         }
 
-                        byte[] responseBody = new byte[bodyLength];
+                        byte[] responseBody = SensitiveBuffer.NewBytes(bodyLength); // L-3 — POS 송신 뒤 ClearBody가 지우고 고정을 푼다
                         Buffer.BlockCopy(outData, LengthFieldSize, responseBody, 0, bodyLength);
 
                         if (ContainsNulByte(responseBody))
@@ -230,8 +232,17 @@ internal sealed class VanService : IVanRelayService
 
                         // 사용자 요청(2026-09-01) — 응답 전문 원문(위치기반 마스킹, TelegramLogRedactor 클래스
                         // 요약 참고).
-                        string redactedResponseBody = TelegramLogRedactor.Redact(transactionTypeCode, responseBody);
-                        FileLogger.Info(LogCategory.Van, $"[VanService] ◀◀◀ ③ VAN→원캡 응답 거래구분={transactionTypeCode} 응답 원문=\"{responseLengthField}{redactedResponseBody}\"", code: null, txId);
+                        try
+                        {
+                            string redactedResponseBody = TelegramLogRedactor.Redact(transactionTypeCode, responseBody);
+                            FileLogger.Info(LogCategory.Van, $"[VanService] ◀◀◀ ③ VAN→원캡 응답 거래구분={transactionTypeCode} 응답 원문=\"{responseLengthField}{redactedResponseBody}\"", code: null, txId);
+                        }
+                        catch
+                        {
+                            // L-3(2026-11-20) — 아래 Success로 넘어가지 못하면 이 사본을 지울 곳이 없다(고정도 남는다). 지우고 바깥 catch로.
+                            SecureClear.Clear(responseBody);
+                            throw;
+                        }
 
                         return VanRelayOutcome.Success(responseBody);
                     }
@@ -313,7 +324,7 @@ internal sealed class VanService : IVanRelayService
     private static byte[] BuildLengthPrefixed(byte[] body)
     {
         byte[] lengthField = PosMessageEncoding.Value.GetBytes(body.Length.ToString("D4", System.Globalization.CultureInfo.InvariantCulture));
-        byte[] result = new byte[LengthFieldSize + body.Length];
+        byte[] result = SensitiveBuffer.NewBytes(LengthFieldSize + body.Length); // L-3 — 호출부 finally가 지운다
         Buffer.BlockCopy(lengthField, 0, result, 0, LengthFieldSize);
         Buffer.BlockCopy(body, 0, result, LengthFieldSize, body.Length);
         return result;

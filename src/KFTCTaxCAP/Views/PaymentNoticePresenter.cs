@@ -129,7 +129,18 @@ public sealed class PaymentNoticePresenter : IPaymentNoticePresenter
 
     private void OnViewModelCanceled(object? sender, EventArgs e) => Canceled?.Invoke(this, EventArgs.Empty);
 
-    private void OnViewModelPinEntered(object? sender, PinEnteredEventArgs e) => PinEntered?.Invoke(this, e);
+    private void OnViewModelPinEntered(object? sender, PinEnteredEventArgs e)
+    {
+        EventHandler<PinEnteredEventArgs>? handler = PinEntered;
+        if (handler is null)
+        {
+            // 2026-11-20 L-3 독립 검증 L-1 — 취소·시간 초과가 먼저 이겨 결제 흐름이 구독을 끊은 뒤 PIN 완성이 늦게 도착한 경우.
+            // 이 사본은 아무도 지우지 않으므로 여기서 지운다(고정도 풀린다).
+            Security.SecureClear.Clear(e.Pin);
+            return;
+        }
+        handler(this, e);
+    }
 
     private void RunOnUiThread(Action action)
     {

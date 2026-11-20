@@ -59,6 +59,9 @@ internal sealed class TransactionQueue
         _workerThread.Join(timeout);
     }
 
+    /// <summary>직전 거래가 끝났을 때 남아 있던 고정 민감 버퍼 수(워커 스레드에서만 읽고 쓴다).</summary>
+    private int _outstandingPinsAfterLastTransaction;
+
     private void WorkerLoop()
     {
         foreach (TransactionWorkItem item in _queue.GetConsumingEnumerable())
@@ -94,6 +97,13 @@ internal sealed class TransactionQueue
                 // 두 분기 모두가 합류하는 finally)이 "요청을 더 이상 아무도 읽지 않는" 가장 이른
                 // 시점이다.
                 item.Request.Telegram.ClearBody();
+                // 2026-11-20 L-3 — 이 거래에서 고정해 만든 민감 버퍼는 모두 지워져(=고정 해제) 있어야 한다. 남았으면 지우지 않고
+                // 버린 경로가 있다는 뜻이라 개수만 남긴다(값은 남기지 않는다). 키다운로드가 동시에 돌면 그쪽 버퍼가 잠깐 셀 수 있다.
+                // L-3 독립 검증 L-5 — 직전 거래 끝보다 늘어난 경우에만 남긴다(한 번 샌 고정 때문에 이후 모든 거래가 경고를 찍지 않게).
+                int outstandingPins = Security.SensitiveBuffer.OutstandingCount;
+                if (outstandingPins > _outstandingPinsAfterLastTransaction)
+                    FileLogger.Warn(LogCategory.Payment, $"[TransactionQueue] 거래 종료 뒤 지워지지 않은 고정 민감 버퍼 +{outstandingPins - _outstandingPinsAfterLastTransaction}개(누적 {outstandingPins}개) 전문={txType}");
+                _outstandingPinsAfterLastTransaction = outstandingPins;
                 MemoryResidueProbe.Observer?.OnTransactionFinished(txType); // Phase 51 관측(--memscan-test 전용, 운영은 null)
                 _isProcessing = false;
             }

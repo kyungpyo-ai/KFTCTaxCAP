@@ -19,7 +19,8 @@ namespace KFTCTaxCAP.Security;
 ///
 /// <b>알려진 한계</b>(PRD.md §4.4) — GC 세대 압축이 이 메서드 호출 전에 배열을 다른 주소로 이미
 /// 옮겼다면, 그 옛 위치의 내용은 이 메서드로 지울 수 없다. 이 클래스는 "우리가 지금 들고 있는
-/// 참조가 가리키는 메모리"만 지운다.
+/// 참조가 가리키는 메모리"만 지운다. 그래서 민감 배열은 <see cref="SensitiveBuffer"/>·<see cref="PinnedChars"/>로 만들 때 고정해
+/// 옮겨지지 않게 하고(2026-11-19 B-1, 2026-11-20 L-3), 이 메서드는 덮어쓴 뒤 <see cref="SensitiveBuffer.Release"/>로 그 고정을 푼다.
 /// </summary>
 internal static class SecureClear
 {
@@ -63,6 +64,8 @@ internal static class SecureClear
             for (int i = 0; i < buffer.Length; i++)
                 buffer[i] = value;
         }
+
+        SensitiveBuffer.Release(buffer); // L-3(2026-11-20) — 고정해 만든 배열이면 지운 뒤 고정을 푼다(아니면 아무 일 없음)
     }
 
     /// <summary><see cref="Clear(byte[])"/>의 <c>char[]</c> 버전 — PIN·카드정보처럼 문자 배열로
@@ -80,6 +83,8 @@ internal static class SecureClear
             for (int i = 0; i < buffer.Length; i++)
                 buffer[i] = value;
         }
+
+        SensitiveBuffer.Release(buffer); // L-3(2026-11-20) — 고정해 만든 배열이면 지운 뒤 고정을 푼다(아니면 아무 일 없음)
     }
 
     /// <summary><see cref="Clear(byte[])"/>의 <c>int[]</c> 버전 — SEED 라운드키(Phase 44 P44-1)처럼
@@ -97,6 +102,8 @@ internal static class SecureClear
             for (int i = 0; i < buffer.Length; i++)
                 buffer[i] = value;
         }
+
+        SensitiveBuffer.Release(buffer); // L-3(2026-11-20) — 고정해 만든 배열이면 지운 뒤 고정을 푼다(아니면 아무 일 없음)
     }
 
     /// <summary><see cref="Clear(int[])"/>의 <c>uint[]</c> 버전.</summary>
@@ -112,5 +119,7 @@ internal static class SecureClear
             for (int i = 0; i < buffer.Length; i++)
                 buffer[i] = value;
         }
+
+        SensitiveBuffer.Release(buffer); // L-3(2026-11-20) — 고정해 만든 배열이면 지운 뒤 고정을 푼다(아니면 아무 일 없음)
     }
 }

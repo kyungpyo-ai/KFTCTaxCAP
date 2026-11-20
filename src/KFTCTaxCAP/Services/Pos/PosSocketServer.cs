@@ -462,7 +462,7 @@ internal sealed class PosSocketServer
         // Phase 25 P25-5(PRD.md §4.2 #9) — ToBody()가 만드는 이 복사본은 Redact 호출 한 줄에만
         // 쓰이고 결과(문자열)만 남는다. request.Telegram 자신의 원본 _body(#7)와는 다른 배열이므로
         // 즉시 지워도 요청 처리에 영향이 없다.
-        byte[] requestBodyForLog = request.Telegram.ToBody();
+        byte[] requestBodyForLog = request.Telegram.ToBody(); // 수신 시점이라 아직 카드정보가 없다 — 고정 사본 불필요(L-3 검토)
         // 2026-09-15 사용자 지적 — 이 로그는 "POS가 실제로 보낸 전문 그대로"를 표방하므로 #0(전문
         // 길이, 소켓에 실제로 나간 바이트의 일부)도 빠지면 안 된다. #0 재구성 + 위치 기반 마스킹은
         // TelegramLogRedactor.RedactFrameForLog로 모아 뒀다(그 메서드 주석 참고 — #0을 본문 POSITION
@@ -529,69 +529,78 @@ internal sealed class PosSocketServer
         // #9(전문관리번호)는 요청 수신 로그와 같은 필드다(request.Read(9)가 비어 있지 않은 정상
         // 케이스라면 PaymentOrchestrator.LogTxId와 값이 같다) — 요청/응답 두 줄이 같은 거래ID로
         // 남는다(P22-6 완료 조건).
-        string responseTxId = response.Read(ManagementNumberFieldNumber);
-        string resultCode = response.Read(ResultCodeFieldNumber);
-        // 사용자 요청(2026-09-01) — 요청 로그와 동일 원칙(TelegramLogRedactor).
-        //
-        // Phase 25 P25-5(PRD.md §4.2 #9) — 위 요청 로그와 같은 이유로 BodyForLog() 복사본을 즉시
-        // 지운다. response 원본 버퍼(#7)와는 다른 배열이다(P26-4 — IPosOutboundResponse.BodyForLog로
-        // 일반화, PosResponseTelegram/PosInquiryResponseTelegram 둘 다 같은 계약).
-        byte[] responseBodyForLog = response.BodyForLog();
-        // 2026-09-15 — 요청 로그와 동일한 이유로 TelegramLogRedactor.RedactFrameForLog를 쓴다(#0
-        // 재구성 + 위치 기반 마스킹을 그 메서드 한 곳에 모아 둠). 원캡이 실제로 내보내는 프레임
-        // (PosMessageFramer.BuildFrame)도 이 본문 길이를 그대로 "D4"로 인코딩하므로 정확히 일치한다.
-        string redactedResponseBody;
+        // 2026-11-20 L-3 독립 검증 L-2 — 아래 로그 조립·송신 중 예외가 나도 frame과 응답 본문을 지운다(고정된 VAN 응답 본문이
+        // 지워지지 않고 남지 않게). 정상 경로의 순서(송신 → frame 클리어 → ClearBody)는 그대로다.
         try
         {
-            redactedResponseBody = TelegramLogRedactor.RedactFrameForLog(response.RedactionTransactionTypeCode, responseBodyForLog);
-        }
-        finally
-        {
-            SecureClear.Clear(responseBodyForLog);
-        }
-        FileLogger.Info(LogCategory.Pos, $"[PosSocketServer] ◀◀◀ ④ 원캡→키오스크 응답 {remote} 응답 송신 원문=\"{redactedResponseBody}\"", resultCode, responseTxId);
-
-        try
-        {
-            WriteFrame(frame, stream, writeLock, remote, "응답");
-        }
-        finally
-        {
-            // P27-9-(a)/(d)/(e) — 응답을 실제로 보낸(WriteFrame) 직후, 결제 스레드(TransactionQueue의
-            // 유일한 워커 스레드)를 블로킹하지 않도록 판정을 Task.Run으로 위탁한다. §2.1 전부를
-            // 커버하는 유일한 지점이다.
+            string responseTxId = response.Read(ManagementNumberFieldNumber);
+            string resultCode = response.Read(ResultCodeFieldNumber);
+            // 사용자 요청(2026-09-01) — 요청 로그와 동일 원칙(TelegramLogRedactor).
             //
-            // 2026-09-17 사용자 지적 — 거래 경계(구분선)를 예전엔 이 Task.Run 안에서(판정이 끝난
-            // 직후) 찍었는데, 이 Task.Run은 결제 워커 스레드를 안 막으려고 일부러 fire-and-forget으로
-            // 던진 것이라 연결 스레드(HandleConnection)의 "정상 종료(FIN)"/"연결 단절"/"연결 종료"
-            // 로그와 실행 순서가 보장되지 않는다 — 실측에서 구분선이 그 연결의 마지막 정리 로그보다
-            // 먼저 찍히는 게 확인됐다("거래 종료" 구분선 뒤에 "연결 종료" 줄이 더 나옴). 그래서
-            // 구분선은 여기서 빼고, 연결 1건의 모든 종료 경로(정상/타임아웃/단절/예외)를 예외 없이
-            // 커버하는 진짜 마지막 지점인 HandleConnection의 finally(연결 종료 로그 직후)로 옮겼다.
-            Task.Run(() =>
+            // Phase 25 P25-5(PRD.md §4.2 #9) — 위 요청 로그와 같은 이유로 BodyForLog() 복사본을 즉시
+            // 지운다. response 원본 버퍼(#7)와는 다른 배열이다(P26-4 — IPosOutboundResponse.BodyForLog로
+            // 일반화, PosResponseTelegram/PosInquiryResponseTelegram 둘 다 같은 계약).
+            byte[] responseBodyForLog = response.BodyForLog();
+            // 2026-09-15 — 요청 로그와 동일한 이유로 TelegramLogRedactor.RedactFrameForLog를 쓴다(#0
+            // 재구성 + 위치 기반 마스킹을 그 메서드 한 곳에 모아 둠). 원캡이 실제로 내보내는 프레임
+            // (PosMessageFramer.BuildFrame)도 이 본문 길이를 그대로 "D4"로 인코딩하므로 정확히 일치한다.
+            string redactedResponseBody;
+            try
             {
-                try
-                {
-                    FaultAlertJudge.OnCodeObserved(resultCode, LogCategory.Payment, responseTxId);
-                }
-                catch
-                {
-                    // P27-9-(e) 이중 방어 — 삼킨다.
-                }
-            });
-            // Phase 25 P25-5(PRD.md §4.2 #13) — 송신 frame(길이 헤더 + ToFrame()의 body 복사본).
-            // WriteFrame은 동기 stream.Write 한 번으로 끝나므로, 반환 시점엔 이미 이 배열이 필요
-            // 없다. frame은 response 원본 버퍼(#7)와도 다른 배열(ToFrame 내부에서 새로 만듦)이라
-            // 여기서 지워도 아래 클리어와 겹치지 않는다.
-            SecureClear.Clear(frame);
-        }
+                redactedResponseBody = TelegramLogRedactor.RedactFrameForLog(response.RedactionTransactionTypeCode, responseBodyForLog);
+            }
+            finally
+            {
+                SecureClear.Clear(responseBodyForLog);
+            }
+            FileLogger.Info(LogCategory.Pos, $"[PosSocketServer] ◀◀◀ ④ 원캡→키오스크 응답 {remote} 응답 송신 원문=\"{redactedResponseBody}\"", resultCode, responseTxId);
 
-        // Phase 25 P25-6(PRD.md §4.2 #7, 응답 쪽) — response 원본 버퍼는 위 BodyForLog()/ToFrame()
-        // 복사본들과 별개로 아직 살아 있다. 프레임을 실제로 쓴(성공/실패 무관, try/finally로 이미
-        // 처리됨) 뒤인 지금이 "송신이 끝난 뒤"(§4.3.3)다 — 이 이후로 이 응답 객체를 다시 읽는 코드는
-        // 없다(WriteFrame이 이 메서드의 마지막 소비 지점). P26-4 — IPosOutboundResponse.ClearBody()로
-        // 일반화(PosResponseTelegram.ClearBody()/PosInquiryResponseTelegram.ClearBody() 둘 다 위임).
-        response.ClearBody();
+            try
+            {
+                WriteFrame(frame, stream, writeLock, remote, "응답");
+            }
+            finally
+            {
+                // P27-9-(a)/(d)/(e) — 응답을 실제로 보낸(WriteFrame) 직후, 결제 스레드(TransactionQueue의
+                // 유일한 워커 스레드)를 블로킹하지 않도록 판정을 Task.Run으로 위탁한다. §2.1 전부를
+                // 커버하는 유일한 지점이다.
+                //
+                // 2026-09-17 사용자 지적 — 거래 경계(구분선)를 예전엔 이 Task.Run 안에서(판정이 끝난
+                // 직후) 찍었는데, 이 Task.Run은 결제 워커 스레드를 안 막으려고 일부러 fire-and-forget으로
+                // 던진 것이라 연결 스레드(HandleConnection)의 "정상 종료(FIN)"/"연결 단절"/"연결 종료"
+                // 로그와 실행 순서가 보장되지 않는다 — 실측에서 구분선이 그 연결의 마지막 정리 로그보다
+                // 먼저 찍히는 게 확인됐다("거래 종료" 구분선 뒤에 "연결 종료" 줄이 더 나옴). 그래서
+                // 구분선은 여기서 빼고, 연결 1건의 모든 종료 경로(정상/타임아웃/단절/예외)를 예외 없이
+                // 커버하는 진짜 마지막 지점인 HandleConnection의 finally(연결 종료 로그 직후)로 옮겼다.
+                Task.Run(() =>
+                {
+                    try
+                    {
+                        FaultAlertJudge.OnCodeObserved(resultCode, LogCategory.Payment, responseTxId);
+                    }
+                    catch
+                    {
+                        // P27-9-(e) 이중 방어 — 삼킨다.
+                    }
+                });
+                // Phase 25 P25-5(PRD.md §4.2 #13) — 송신 frame(길이 헤더 + ToFrame()의 body 복사본).
+                // WriteFrame은 동기 stream.Write 한 번으로 끝나므로, 반환 시점엔 이미 이 배열이 필요
+                // 없다. frame은 response 원본 버퍼(#7)와도 다른 배열(ToFrame 내부에서 새로 만듦)이라
+                // 여기서 지워도 아래 클리어와 겹치지 않는다.
+                SecureClear.Clear(frame);
+            }
+
+            // Phase 25 P25-6(PRD.md §4.2 #7, 응답 쪽) — response 원본 버퍼는 위 BodyForLog()/ToFrame()
+            // 복사본들과 별개로 아직 살아 있다. 프레임을 실제로 쓴(성공/실패 무관, try/finally로 이미
+            // 처리됨) 뒤인 지금이 "송신이 끝난 뒤"(§4.3.3)다 — 이 이후로 이 응답 객체를 다시 읽는 코드는
+            // 없다(WriteFrame이 이 메서드의 마지막 소비 지점). P26-4 — IPosOutboundResponse.ClearBody()로
+            // 일반화(PosResponseTelegram.ClearBody()/PosInquiryResponseTelegram.ClearBody() 둘 다 위임).
+        }
+        finally
+        {
+            SecureClear.Clear(frame); // 정상 경로에서는 이미 지운 배열 — 다시 지워도 무해
+            response.ClearBody();
+        }
     }
 
     /// <summary>완성된 프레임(길이 헤더 포함)을 소켓에 쓰는 공통 지점 — 정상 응답과 P17-3의 프로토콜

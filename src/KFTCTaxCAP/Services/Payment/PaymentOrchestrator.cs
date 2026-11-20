@@ -192,7 +192,7 @@ internal sealed class PaymentOrchestrator
             // 성립하지 않아(이 복사본은 저장 말고 다른 용도가 없다) 직접 try/finally로 지운다
             // (PosSocketServer.SendResponse의 responseBodyForLog와 동일한 패턴, Phase 25 P25-5).
             string managementNumber = request.Read(TelegramManagementNumberFieldNumber);
-            byte[] responseBodyForStorage = response.Telegram.ToBody();
+            byte[] responseBodyForStorage = response.Telegram.ToSensitiveBody();
             try
             {
                 bool saved = _lastTransactionResponseStore.Save(
