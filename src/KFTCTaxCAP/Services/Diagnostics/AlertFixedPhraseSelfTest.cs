@@ -371,9 +371,10 @@ internal static class AlertFixedPhraseSelfTest
             new() { Source = "ShopSetupViewModel.NoLastReceiptMessage", Text = ShopSetupViewModel.NoLastReceiptMessage },
             new() { Source = "ShopSetupViewModel.DiscardChangesQuestion", Text = ShopSetupViewModel.DiscardChangesQuestion },
 
-            // ReaderSetupViewModel 고정 문구 2개.
+            // ReaderSetupViewModel 고정 문구 3개.
             new() { Source = "ReaderSetupViewModel.DuplicatePortMessage", Text = ReaderSetupViewModel.DuplicatePortMessage },
             new() { Source = "ReaderSetupViewModel.DiscardChangesQuestion", Text = ReaderSetupViewModel.DiscardChangesQuestion },
+            new() { Source = "ReaderSetupViewModel.UpdateNotReadyMessage", Text = ReaderSetupViewModel.UpdateNotReadyMessage },
 
             // HomeViewModel 로그 전송 "준비 중" 안내는 버튼과 함께 제거(2026-11-11). 업데이트 "준비 중"은 Phase 48에서 제거(PRD §5.1).
 

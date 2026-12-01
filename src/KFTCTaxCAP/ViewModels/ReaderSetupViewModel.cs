@@ -89,7 +89,7 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
             () => ExecuteKeyDownloadAsync(_connectionManager.Reader1, "리더기1", () => Reader1PortSelection));
         Reader1IntegrityCheckButton = new ReaderActionButtonViewModel(this, "무결성체크", "체크중...",
             () => ExecuteIntegrityAsync(_connectionManager.Reader1, "리더기1", () => Reader1PortSelection));
-        Reader1UpdateButton = new ReaderActionButtonViewModel(this, "업데이트", "업데이트중...");
+        Reader1UpdateButton = new ReaderActionButtonViewModel(this, "업데이트", "업데이트중...", ShowUpdateNotReadyAsync, showsLoading: false);
 
         Reader2InitButton = new ReaderActionButtonViewModel(this, "초기화", "초기화중...",
             () => ExecuteInitAsync(_connectionManager.Reader2, "리더기2", () => Reader2PortSelection));
@@ -99,7 +99,7 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
             () => ExecuteKeyDownloadAsync(_connectionManager.Reader2, "리더기2", () => Reader2PortSelection));
         Reader2IntegrityCheckButton = new ReaderActionButtonViewModel(this, "무결성체크", "체크중...",
             () => ExecuteIntegrityAsync(_connectionManager.Reader2, "리더기2", () => Reader2PortSelection));
-        Reader2UpdateButton = new ReaderActionButtonViewModel(this, "업데이트", "업데이트중...");
+        Reader2UpdateButton = new ReaderActionButtonViewModel(this, "업데이트", "업데이트중...", ShowUpdateNotReadyAsync, showsLoading: false);
 
         QueryCommand = new AsyncRelayCommand(ExecuteQueryAsync);
 
@@ -186,8 +186,10 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
     }
 
     // ===================== 액션 버튼 5종 × 2 (PRD 4.7) =====================
-    // 초기화/상태체크/무결성체크는 P12-3/P12-4에서 실동작으로 배선됐다. 키다운로드/업데이트는
-    // "이 Phase에서 손대지 않는 것"(development_plan.md Phase 12 상단)이라 기존 3초 스텁 그대로다.
+    // 초기화/상태체크/무결성체크는 P12-3/P12-4, 키다운로드는 Phase 24에서 실동작으로 배선됐다.
+    // 업데이트는 리더기 펌웨어 업데이트 API가 ReaderSerial.dll에 없어(docs/reader_dll/) 구현 범위 밖이다
+    // (docs/payment_relay/PRD.md §11). 2026-12-01 사용자 결정 — 3초 로딩만 보이고 끝나던 스텁을 없애고,
+    // 누르면 "준비 중" 안내만 띄운다(보안인증 심사에서 하지 않는 작업을 한 것처럼 보이지 않게).
 
     public ReaderActionButtonViewModel Reader1InitButton { get; }
     public ReaderActionButtonViewModel Reader1StatusCheckButton { get; }
@@ -214,6 +216,15 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
     // Phase 39(docs/alert_dialog/PRD.md §4.2 #12·#13) — View에 리터럴로 있던 문구를 옮겼다.
     internal const string DuplicatePortMessage = "리더기 설정 실패\n리더기 포트가 동일합니다.\n서로 다른 포트를 선택해주세요.";
     internal const string DiscardChangesQuestion = "변경된 내용이 있습니다.\n저장하지 않고 종료하시겠습니까?";
+    /// <summary>리더기 업데이트 버튼 안내(2026-12-01) — 홈 업데이트 버튼을 끈 빌드의 안내(<see cref="HomeViewModel.UpdateNotReadyMessage"/>)와 같은 꼴.</summary>
+    internal const string UpdateNotReadyMessage = "준비 중인 기능입니다.\n리더기 업데이트는 다음 버전에서 제공됩니다.";
+
+    private Task ShowUpdateNotReadyAsync()
+    {
+        FileLogger.Info(LogCategory.Reader, "[ReaderSetup] 리더기 업데이트 버튼 — 준비 중 안내", code: null, transactionId: null);
+        RaiseResultMessage(new AlertMessage(AlertKind.Info, UpdateNotReadyMessage));
+        return Task.CompletedTask;
+    }
 
     private void RaiseResultMessage(AlertMessage message) => AlertRequested?.Invoke(this, message);
 

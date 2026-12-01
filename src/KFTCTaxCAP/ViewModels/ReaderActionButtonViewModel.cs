@@ -24,13 +24,17 @@ public sealed partial class ReaderActionButtonViewModel : ObservableObject
     private readonly string _normalContent;
     private readonly string _loadingContent;
     private readonly Func<Task>? _customExecute;
+    private readonly bool _showsLoading;
 
-    public ReaderActionButtonViewModel(ReaderSetupViewModel owner, string normalContent, string loadingContent, Func<Task>? customExecute = null)
+    /// <param name="showsLoading">false면 로딩 문구·스피너를 띄우지 않는다 — 진행하는 작업이 없는 안내 전용 버튼
+    /// (리더기 업데이트 "준비 중" 안내, 2026-12-01)이 진행 중인 것처럼 보이지 않게 한다. 동시 실행 방지(IsBusy)는 그대로다.</param>
+    public ReaderActionButtonViewModel(ReaderSetupViewModel owner, string normalContent, string loadingContent, Func<Task>? customExecute = null, bool showsLoading = true)
     {
         _owner = owner;
         _normalContent = normalContent;
         _loadingContent = loadingContent;
         _customExecute = customExecute;
+        _showsLoading = showsLoading;
         content = normalContent;
         ExecuteCommand = new AsyncRelayCommand(ExecuteAsync);
     }
@@ -52,8 +56,11 @@ public sealed partial class ReaderActionButtonViewModel : ObservableObject
             return;
 
         _owner.IsBusy = true;
-        IsLoading = true;
-        Content = _loadingContent;
+        if (_showsLoading)
+        {
+            IsLoading = true;
+            Content = _loadingContent;
+        }
 
         // R-4(Phase 24 전체 Opus 리뷰) — _customExecute() 실행 중 예외가 나면(현재 Phase 24 코드
         // 경로상 실제로 던지는 곳은 없지만 방어적으로) try/finally 없이는 아래 복원 코드가 실행되지
