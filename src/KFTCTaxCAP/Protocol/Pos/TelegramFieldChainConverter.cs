@@ -67,6 +67,9 @@ public static class TelegramFieldChainConverter
                 // SPEC 20261120 p.14 — 800000 #15 ← 501008 #52. 비었거나 0이면 0원 금액을 보내지 않도록 빈 칸(2026-11-20 사용자 확정).
                 return IsBlankOrZero(sourceValues[0]) ? string.Empty : sourceValues[0];
 
+            case FieldChainConversion.TaxpayerTypeOrDefault:
+                return NormalizeTaxpayerType(sourceValues[0]);
+
             case FieldChainConversion.Fixed:
                 // 현재 TelegramFieldChainMap에 이 변환을 쓰는 항목은 없다(SPEC이 고정값을 다시 요구할 때를 위해 남김).
                 return fixedValue ?? string.Empty;
@@ -95,6 +98,22 @@ public static class TelegramFieldChainConverter
         if (flag == DueFlagAfterPeriod)
             return sourceValues[2];
         return string.Empty;
+    }
+
+    /// <summary>SPEC 20261120판 p.12 501008 #55 — 납세자 유형 기본값 <c>'10'</c>(일괄인하).</summary>
+    public const string TaxpayerTypeDefault = "10";
+
+    /// <summary>SPEC 20261120판 p.12 501008 #55 — 지정된 납세자 유형 코드 4종.</summary>
+    private static readonly string[] TaxpayerTypeCodes = { "10", "20", "30", "40" };
+
+    /// <summary>
+    /// <see cref="FieldChainConversion.TaxpayerTypeOrDefault"/> — 지정 코드(10/20/30/40)면 그대로, 그 밖(빈 값·SPACE·미지정 코드)이면 <c>'10'</c>.
+    /// 앞뒤 공백은 비교 전에 걷어낸다(AN2 응답이 공백으로 채워져 와도 같은 코드로 본다).
+    /// </summary>
+    public static string NormalizeTaxpayerType(string? value)
+    {
+        string trimmed = (value ?? string.Empty).Trim();
+        return Array.IndexOf(TaxpayerTypeCodes, trimmed) >= 0 ? trimmed : TaxpayerTypeDefault;
     }
 
     /// <summary>공백(Trim 후 빈 값)이거나 전부 '0'인 값인지 — <see cref="FieldChainConversion.DirectNonZero"/>(800000 #15 ← 501008 #52)는

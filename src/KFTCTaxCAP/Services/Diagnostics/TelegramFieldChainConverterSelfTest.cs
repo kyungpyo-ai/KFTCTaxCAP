@@ -29,16 +29,18 @@ internal static class TelegramFieldChainConverterSelfTest
             bool installmentOk = RunInstallmentListCases();
             bool dueFlagOk = RunDueFlagSelectCases();
             bool remainingOk = RunRemainingAmountCases();
+            bool taxpayerTypeOk = RunTaxpayerTypeCases();
             bool parityOk = TelegramChainMapParitySelfTest.RunAll(); // P40-7 — 본 앱 표 ↔ KioskSim 표 대조
             bool stubAmountRangeOk = RunStubAmountFieldRangeRegression();
 
-            bool allPassed = truncateOk && sumOk && sumOverflowOk && sumNonNumericOk && installmentOk && dueFlagOk && remainingOk && parityOk && stubAmountRangeOk;
+            bool allPassed = truncateOk && sumOk && sumOverflowOk && sumNonNumericOk && installmentOk && dueFlagOk && remainingOk && taxpayerTypeOk && parityOk && stubAmountRangeOk;
             FileLogger.Info(
                 $"[field-chain-converter-test] 완료 — 절삭 경계={(truncateOk ? "통과" : "실패")}, " +
                 $"합산={(sumOk ? "통과" : "실패")}, 합산 오버플로={(sumOverflowOk ? "통과" : "실패")}, " +
                 $"할부 LIST={(installmentOk ? "통과" : "실패")}, " +
                 $"납기 내후 선택={(dueFlagOk ? "통과" : "실패")}, " +
                 $"잔여 납부할 금액={(remainingOk ? "통과" : "실패")}, " +
+                $"납세자 유형={(taxpayerTypeOk ? "통과" : "실패")}, " +
                 $"본 앱↔KioskSim 표 대조={(parityOk ? "통과" : "실패")}, " +
                 $"합산 비숫자={(sumNonNumericOk ? "통과" : "실패")}, " +
                 $"스텁 금액 범위 회귀={(stubAmountRangeOk ? "통과" : "실패")}, " +
@@ -324,6 +326,57 @@ internal static class TelegramFieldChainConverterSelfTest
                 $"[field-chain-converter-test] 잔여 납부할 금액 케이스 {cases.Length}건 + 표 구성(800000 #15 ← 501008 #52, " +
                 "902614 #27 ← 800000 요청 #15, 전체 24건) 전부 통과");
         }
+
+        return allOk;
+    }
+
+    /// <summary>
+    /// SPEC 20261120판 p.12 501008 #55(2026-12-01 사용자 확정) — <see cref="FieldChainConversion.TaxpayerTypeOrDefault"/>:
+    /// 지정 코드 10/20/30/40은 그대로, 빈 값·SPACE·미지정 코드는 '10'. 표 구성(800000 #16 ← 501008 응답 #55 하나)도 확인한다.
+    /// </summary>
+    private static bool RunTaxpayerTypeCases()
+    {
+        bool allOk = true;
+        var cases = new (string Name, string Input, string Expected)[]
+        {
+            ("'10' 일괄인하 → 그대로", "10", "10"),
+            ("'20' 추가인하(부가세) → 그대로", "20", "20"),
+            ("'30' 추가인하(종소세) → 그대로", "30", "30"),
+            ("'40' 인하제외 → 그대로", "40", "40"),
+            ("빈 값 → '10'", string.Empty, "10"),
+            ("SPACE 2자(인하시작 전 체납 자료) → '10'", "  ", "10"),
+            ("미지정 코드 '50' → '10'", "50", "10"),
+            ("미지정 코드 '00' → '10'", "00", "10"),
+            ("반쪽 코드 '2 ' → '10'", "2 ", "10"),
+            ("영문 'AB' → '10'", "AB", "10"),
+            ("앞뒤 공백 ' 30' → '30'", " 30", "30"),
+        };
+
+        foreach (var c in cases)
+        {
+            string actual = TelegramFieldChainConverter.Convert(FieldChainConversion.TaxpayerTypeOrDefault, new[] { c.Input }, targetLengthBytes: 2);
+            if (actual != c.Expected)
+            {
+                FileLogger.Error(LogCategory.App,
+                    $"[field-chain-converter-test] ★ [납세자 유형 {c.Name}] 기대=\"{c.Expected}\", 실제=\"{actual}\"");
+                allOk = false;
+            }
+        }
+
+        var entries = TelegramFieldChainMap.Entries.Where(e => e.Conversion == FieldChainConversion.TaxpayerTypeOrDefault).ToList();
+        if (entries.Count != 1 || entries[0].TargetTelegram != TelegramFieldChainMap.CardInfo800000
+            || entries[0].TargetFieldNumber != 16
+            || entries[0].SourceTelegram != TelegramFieldChainMap.Notice501008
+            || entries[0].SourceIsRequest
+            || !entries[0].SourceFieldNumbers.SequenceEqual(new[] { 55 }))
+        {
+            FileLogger.Error(LogCategory.App,
+                $"[field-chain-converter-test] ★ [납세자 유형 표 구성] {entries.Count}건 — 기대: 800000 #16 ← 501008 응답 #55 하나");
+            allOk = false;
+        }
+
+        if (allOk)
+            FileLogger.Info($"[field-chain-converter-test] 납세자 유형 케이스 {cases.Length}건 + 표 구성(800000 #16 ← 501008 #55) 전부 통과");
 
         return allOk;
     }

@@ -98,6 +98,12 @@ namespace KFTCTaxCAP.KioskSim.Protocol
         /// 800000 #15 납부세액 ← 501008 #52 잔여 납부할 금액이 쓴다(SPEC 20261120판 p.14).
         /// </summary>
         CopyNonZero,
+
+        /// <summary>
+        /// 납세자 유형 코드 — 값이 '10'/'20'/'30'/'40' 중 하나면 그대로, 그 밖(빈 값·SPACE·정해지지 않은 코드)이면 '10'(일괄인하, 기본값).
+        /// 800000 #16 납세자 유형 ← 501008 #55 납세자 유형이 쓴다(SPEC 20261120판 p.12 #55).
+        /// </summary>
+        TaxpayerTypeOrDefault,
     }
 
     /// <summary>연쇄 표의 한 줄 — "대상 전문의 대상 필드 = 출처 전문의 출처 필드들을 변환한 값".</summary>
@@ -182,8 +188,10 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             // 납부자가 금액을 수정하면 수정 금액을 넣어 보낸다(이 값이 902614 #27로 그대로 간다).
             new TelegramChainEntry(CardInfo800000, 15, Notice501008, TelegramChainConversion.CopyNonZero, 52),
 
-            // #16 납세자 유형(AN2) ← 501008 #55 납세자 유형(AN2). 그대로.
-            new TelegramChainEntry(CardInfo800000, 16, Notice501008, TelegramChainConversion.Copy, 55),
+            // #16 납세자 유형(AN2) ← 501008 #55 납세자 유형(AN2). '10'/'20'/'30'/'40'이면 그대로, 그 밖(빈 값·SPACE·정해지지 않은 코드)이면 '10'.
+            // [SPEC 명문] p.12 #55 "인하시작 실시 전 체납 자료는 SPACE로 응답 가능함",
+            //   "지정되지 않은 납세자 유형 코드인 경우, '10'(일괄인하)와 동일하게 처리함".
+            new TelegramChainEntry(CardInfo800000, 16, Notice501008, TelegramChainConversion.TaxpayerTypeOrDefault, 55),
 
             // ---------------------------------------------------------------------------------
             // 902614 국고 신용카드 승인요청 ← 501008 응답
@@ -340,6 +348,11 @@ namespace KFTCTaxCAP.KioskSim.Protocol
                     // 값이 없거나 0이면 낼 금액이 없으므로 빈 칸(0을 보내지 않는다).
                     string amount = (sourceValues[0] ?? string.Empty).Trim();
                     return amount.Length == 0 || amount.TrimStart('0').Length == 0 ? string.Empty : (sourceValues[0] ?? string.Empty).TrimEnd(' ');
+
+                case TelegramChainConversion.TaxpayerTypeOrDefault:
+                    // 정해진 코드가 아니면(비었거나 SPACE 포함) '10'(일괄인하)으로 보낸다.
+                    string taxpayerType = (sourceValues[0] ?? string.Empty).Trim();
+                    return taxpayerType == "10" || taxpayerType == "20" || taxpayerType == "30" || taxpayerType == "40" ? taxpayerType : "10";
 
                 default:
                     throw new NotSupportedException($"{entry}: 알 수 없는 변환 방식.");

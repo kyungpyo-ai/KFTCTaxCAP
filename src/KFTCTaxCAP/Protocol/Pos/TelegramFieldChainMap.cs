@@ -55,6 +55,13 @@ public enum FieldChainConversion
     /// </summary>
     DirectNonZero,
 
+    /// <summary>
+    /// 납세자 유형 코드 — 출처 값이 지정 코드(<c>'10'</c>/<c>'20'</c>/<c>'30'</c>/<c>'40'</c>)면 그대로, 그 밖(빈 값·SPACE·미지정 코드)이면
+    /// <c>'10'</c>(일괄인하, Default). 800000 #16 ← 501008 #55가 쓴다(SPEC 20261120판 p.12 #55 "인하시작 실시 전 체납 자료는 SPACE로 응답 가능",
+    /// "지정되지 않은 납세자 유형 코드인 경우 '10'(일괄인하)와 동일하게 처리" — 키오스크 연쇄에서 '10'을 채운다, 2026-12-01 사용자 확정).
+    /// </summary>
+    TaxpayerTypeOrDefault,
+
     /// <summary>출처 전문과 무관한 고정값(<see cref="TelegramFieldChainMap.ChainEntry.FixedValue"/>).
     /// <b>현재 사용처 없음</b>(902614 <c>#34</c>가 Phase 40에서 <see cref="SelectFromList"/>로 바뀜) — SPEC이 다시
     /// 고정값을 요구할 수 있어 열거값·변환 분기는 남겨 둔다.</summary>
@@ -229,7 +236,8 @@ public static class TelegramFieldChainMap
             "SPEC 20261120 p.14 명문 \"501008 응답의 (#52) 잔여 납부 금액 SET\"(p.12 #52 = 납기 내/후를 반영한 현재 최종 납부 대상 금액, " +
             "부분납부 'P'면 잔여 금액) — 비었거나 0이면 빈 칸(2026-11-20 사용자 확정, PRD §18.1-2). " +
             "20261119판은 #45에 따라 'P' → #52 / 'Y'·'N' → #44로 #25·#27, 그 전에는 501008 #30+#31+#32 합산(spec_open_questions.md Q5)"),
-        new ChainEntry(CardInfo800000, 16, Notice501008, new[] { 55 }, FieldChainConversion.Direct,
-            "이름 일치(납세자 유형, AN2=AN2), SPEC 명문 없음"),
+        new ChainEntry(CardInfo800000, 16, Notice501008, new[] { 55 }, FieldChainConversion.TaxpayerTypeOrDefault,
+            "이름 일치(납세자 유형, AN2=AN2, 연쇄 자체는 SPEC 명문 없음). 지정 코드 10/20/30/40은 그대로, 빈 값·SPACE·미지정 코드는 '10' " +
+            "(SPEC 20261120 p.12 #55 \"지정되지 않은 납세자 유형 코드인 경우 '10'(일괄인하)와 동일하게 처리\", 2026-12-01 사용자 확정)"),
     };
 }

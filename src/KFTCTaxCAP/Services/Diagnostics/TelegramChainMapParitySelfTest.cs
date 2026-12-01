@@ -42,6 +42,7 @@ internal static class TelegramChainMapParitySelfTest
         FieldChainConversion.SelectFromList => TelegramChainConversion.SelectFirstFromList,
         FieldChainConversion.SelectByDueFlag => TelegramChainConversion.SelectByDueFlag,
         FieldChainConversion.DirectNonZero => TelegramChainConversion.CopyNonZero,
+        FieldChainConversion.TaxpayerTypeOrDefault => TelegramChainConversion.TaxpayerTypeOrDefault,
         _ => null,
     };
 
@@ -222,6 +223,14 @@ internal static class TelegramChainMapParitySelfTest
             Compare($"잔여 납부할 금액(\"{value}\")",
                 NormalizeNumber(TelegramFieldChainConverter.Convert(FieldChainConversion.DirectNonZero, new[] { value }, 15)),
                 NormalizeNumber(KioskConvert(TelegramChainConversion.CopyNonZero, new[] { value })));
+        }
+
+        // 납세자 유형(SPEC 20261120 p.12 — 800000 #16 ← 501008 #55). 지정 코드는 그대로, 그 밖은 '10'.
+        foreach (string value in new[] { "10", "20", "30", "40", string.Empty, "  ", "50", "00", "1", " 2", "AB", "20 " })
+        {
+            Compare($"납세자 유형(\"{value}\")",
+                TelegramFieldChainConverter.Convert(FieldChainConversion.TaxpayerTypeOrDefault, new[] { value }, 2),
+                KioskConvert(TelegramChainConversion.TaxpayerTypeOrDefault, new[] { value }));
         }
 
         // 그대로 옮김(Direct/RepresentationChange/Widen ↔ Copy) — 값이 그대로여야 한다.
