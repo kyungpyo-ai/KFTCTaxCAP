@@ -268,8 +268,9 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             new TelegramChainEntry(Approval902614, 33, CardInfo800000, TelegramChainConversion.Copy, 17),
 
             // #34 할부 개월 수(N2) ← 800000 #22 카드 할부개월 LIST(AN60) 중 하나. 기본값 = 첫 항목.
-            // 포인트 납부는 목록에 없다 — 할부 개월 수 + 60을 직접 입력한다(예: 포인트 3개월 = "63").
-            new TelegramChainEntry(Approval902614, 34, CardInfo800000, TelegramChainConversion.SelectFirstFromList, 22),
+            // #21 포인트 납부 가능 여부가 'Y'면 #23 포인트 할부개월 LIST에 60을 더해 목록 뒤에 붙인다
+            // (포인트 납부 = 할부 개월 수 + 60 — 포인트 일시불 "60", 포인트 2개월 "62"). 출처 순서: #22, #21, #23.
+            new TelegramChainEntry(Approval902614, 34, CardInfo800000, TelegramChainConversion.SelectFirstFromList, 22, 21, 23),
 
             // ---------------------------------------------------------------------------------
             // 902614 국고 신용카드 승인요청 ← 800000 보낸 요청(응답이 정상일 때)
@@ -338,7 +339,7 @@ namespace KFTCTaxCAP.KioskSim.Protocol
                     return Sum(sourceValues, blankIsZero: false);
 
                 case TelegramChainConversion.SelectFirstFromList:
-                    var list = SplitInstallmentList(sourceValues[0]);
+                    var list = BuildInstallmentOptions(sourceValues);
                     return list.Count > 0 ? list[0] : string.Empty;
 
                 case TelegramChainConversion.SelectByDueFlag:
@@ -411,6 +412,39 @@ namespace KFTCTaxCAP.KioskSim.Protocol
         ///       목록에 없는 "00"을 따로 끼워 넣지 않는다 — 받은 값만 보여준다.</item>
         /// </list>
         /// </summary>
+        /// <summary>
+        /// 902614 할부 개월 수의 선택 목록을 만든다. 출처 순서는 [800000 #22 카드 할부개월 LIST, #21 포인트 납부 가능 여부,
+        /// #23 포인트 할부개월 LIST]다.
+        /// <list type="bullet">
+        /// <item>카드 할부개월 LIST 항목을 먼저 둔다(기본값 = 첫 항목).</item>
+        /// <item>#21이 'Y'면 #23 항목마다 60을 더해 뒤에 붙인다 — 포인트 납부는 할부 개월 수 + 60이다
+        ///       ("00" → "60" 포인트 일시불, "02" → "62" 포인트 2개월).</item>
+        /// <item>숫자가 아닌 포인트 항목은 버리고, 이미 목록에 있는 값은 다시 넣지 않는다.</item>
+        /// </list>
+        /// </summary>
+        public static IReadOnlyList<string> BuildInstallmentOptions(IReadOnlyList<string> sourceValues)
+        {
+            var items = new List<string>(SplitInstallmentList(sourceValues.Count > 0 ? sourceValues[0] : string.Empty));
+            if (sourceValues.Count < 3 || (sourceValues[1] ?? string.Empty).Trim() != "Y")
+                return items.AsReadOnly();
+
+            foreach (string code in SplitInstallmentList(sourceValues[2] ?? string.Empty))
+            {
+                if (code.Length != 2 || code[0] < '0' || code[0] > '9' || code[1] < '0' || code[1] > '9')
+                    continue;
+
+                int months = (code[0] - '0') * 10 + (code[1] - '0');
+                if (months + 60 > 99)
+                    continue;
+
+                string pointCode = (months + 60).ToString("D2", CultureInfo.InvariantCulture);
+                if (!items.Contains(pointCode))
+                    items.Add(pointCode);
+            }
+
+            return items.AsReadOnly();
+        }
+
         public static IReadOnlyList<string> SplitInstallmentList(string list)
         {
             string text = (list ?? string.Empty).TrimEnd(' ');

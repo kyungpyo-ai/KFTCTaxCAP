@@ -56,7 +56,7 @@ public static class TelegramFieldChainConverter
             case FieldChainConversion.SelectFromList:
             {
                 // 변환 결과 = 목록의 첫 항목(PRD §14.4 기본 선택). 목록이 비면 빈 문자열.
-                IReadOnlyList<string> items = SplitInstallmentList(sourceValues[0]);
+                IReadOnlyList<string> items = BuildInstallmentOptions(sourceValues);
                 return items.Count > 0 ? items[0] : string.Empty;
             }
 
@@ -130,6 +130,39 @@ public static class TelegramFieldChainConverter
     /// 길이가 홀수인(2바이트로 나누어떨어지지 않는) 경우 끝의 반쪽 코드 1글자는 불완전한 코드라 버린다.
     /// 화면(콤보 항목 구성)도 이 함수를 써서 분할 규칙을 한 곳에만 둔다. 모든 코드는 ASCII 숫자라 문자 수 = 바이트 수다.
     /// </summary>
+    /// <summary>
+    /// 902614 <c>#34</c> 할부 개월 수 선택 목록(PRD §14.4). 출처 = [800000 <c>#22</c> 카드 할부개월 LIST, <c>#21</c> 포인트 납부
+    /// 가능 여부, <c>#23</c> 포인트 할부개월 LIST]. 카드 LIST 항목을 먼저 두고, <c>#21</c>이 <c>'Y'</c>면 <c>#23</c> 항목마다 60을 더해
+    /// 뒤에 붙인다(2026-12-02 포인트 결제 SPEC 확인 — <c>#34</c> = 할부 개월 + 60, 예: <c>00</c> → <c>60</c> 포인트 일시불, <c>02</c> →
+    /// <c>62</c> 포인트 2개월). 숫자가 아닌 포인트 항목은 버리고, 카드 목록에 이미 있는 값은 다시 넣지 않는다. 출처가 1개뿐이면
+    /// 카드 LIST만 쓴다. 기본 선택(첫 항목)은 그대로 카드 쪽 첫 항목이다.
+    /// </summary>
+    public static IReadOnlyList<string> BuildInstallmentOptions(IReadOnlyList<string> sourceValues)
+    {
+        var items = new List<string>(SplitInstallmentList(sourceValues.Count > 0 ? sourceValues[0] : string.Empty));
+        if (sourceValues.Count < 3 || !string.Equals((sourceValues[1] ?? string.Empty).Trim(), "Y", StringComparison.Ordinal))
+            return items;
+
+        foreach (string code in SplitInstallmentList(sourceValues[2] ?? string.Empty))
+        {
+            if (code.Length != 2 || code[0] < '0' || code[0] > '9' || code[1] < '0' || code[1] > '9')
+                continue;
+
+            int months = (code[0] - '0') * 10 + (code[1] - '0');
+            if (months + PointInstallmentOffset > 99)
+                continue;
+
+            string pointCode = (months + PointInstallmentOffset).ToString("D2", CultureInfo.InvariantCulture);
+            if (!items.Contains(pointCode))
+                items.Add(pointCode);
+        }
+
+        return items;
+    }
+
+    /// <summary>포인트 납부는 902614 <c>#34</c>에 할부 개월 + 60(PRD §14.4, 2026-12-02 SPEC 확인).</summary>
+    private const int PointInstallmentOffset = 60;
+
     public static IReadOnlyList<string> SplitInstallmentList(string list)
     {
         var items = new List<string>();

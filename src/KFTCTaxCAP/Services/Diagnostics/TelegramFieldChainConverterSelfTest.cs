@@ -440,16 +440,49 @@ internal static class TelegramFieldChainConverterSelfTest
             }
         }
 
-        // 표 구성: 902614 #34 = 800000 #22 SelectFromList, Fixed 사용처 0건.
+        // 2026-12-02 — 포인트 할부(#21 = 'Y'면 #23 + 60을 카드 목록 뒤에 붙임, 포인트 결제 SPEC 확인).
+        var optionCases = new (string Name, string[] Sources, string Expected)[]
+        {
+            ("포인트 Y — 카드 뒤에 +60", new[] { "000203".PadRight(60), "Y", "000203".PadRight(60) }, "00,02,03,60,62,63"),
+            ("포인트 N — 카드만", new[] { "000203".PadRight(60), "N", "000203".PadRight(60) }, "00,02,03"),
+            ("포인트 공백 — 카드만", new[] { "000203".PadRight(60), " ", "000203".PadRight(60) }, "00,02,03"),
+            ("포인트 Y + #23 비어 있음", new[] { "00".PadRight(60), "Y", new string(' ', 60) }, "00"),
+            ("포인트 Y + 24개월(84)", new[] { "00", "Y", "0012" + "24" }, "00,60,72,84"),
+            ("포인트 Y + 숫자 아닌 항목 버림", new[] { "00", "Y", "00AB03" }, "00,60,63"),
+            ("포인트 Y + 40개월 이상(100 이상) 버림", new[] { "00", "Y", "0240" }, "00,62"),
+            ("출처 1개 — 카드만", new[] { "000203" }, "00,02,03"),
+            ("카드 비고 포인트 Y", new[] { string.Empty, "Y", "0002" }, "60,62"),
+        };
+        foreach (var c in optionCases)
+        {
+            string actual = string.Join(",", TelegramFieldChainConverter.BuildInstallmentOptions(c.Sources));
+            if (actual != c.Expected)
+            {
+                FileLogger.Error(LogCategory.App,
+                    $"[field-chain-converter-test] ★ [할부 선택 목록 — {c.Name}] 기대=\"{c.Expected}\", 실제=\"{actual}\"");
+                allOk = false;
+            }
+        }
+
+        string firstWithPoint = TelegramFieldChainConverter.Convert(
+            FieldChainConversion.SelectFromList, new[] { "000203".PadRight(60), "Y", "0002".PadRight(60) }, targetLengthBytes: 2);
+        if (firstWithPoint != "00")
+        {
+            FileLogger.Error(LogCategory.App,
+                $"[field-chain-converter-test] ★ [포인트 있어도 기본 선택은 카드 첫 항목] 실제=\"{firstWithPoint}\"");
+            allOk = false;
+        }
+
+        // 표 구성: 902614 #34 = 800000 #22(+#21, #23) SelectFromList, Fixed 사용처 0건.
         TelegramFieldChainMap.ChainEntry? e34 = TelegramFieldChainMap.Entries.FirstOrDefault(
             e => e.TargetTelegram == TelegramFieldChainMap.CardApproval902614 && e.TargetFieldNumber == 34);
         if (e34 is null
             || e34.Conversion != FieldChainConversion.SelectFromList
             || e34.SourceTelegram != TelegramFieldChainMap.CardInfo800000
-            || e34.SourceFieldNumbers.Count != 1 || e34.SourceFieldNumbers[0] != 22)
+            || !e34.SourceFieldNumbers.SequenceEqual(new[] { 22, 21, 23 }))
         {
             FileLogger.Error(LogCategory.App,
-                "[field-chain-converter-test] ★ [표 구성] 902614 #34가 800000 #22 SelectFromList가 아님");
+                "[field-chain-converter-test] ★ [표 구성] 902614 #34가 800000 #22·#21·#23 SelectFromList가 아님");
             allOk = false;
         }
 
@@ -465,7 +498,7 @@ internal static class TelegramFieldChainConverterSelfTest
         {
             FileLogger.Info(
                 $"[field-chain-converter-test] 할부 LIST 케이스(분할 {splitCases.Length}건/첫 항목 선택 {selectCases.Length}건/" +
-                "표 구성: #34=800000 #22 SelectFromList, Fixed 0건) 전부 통과");
+                $"포인트 목록 {optionCases.Length}건, 표 구성: #34=800000 #22·#21·#23 SelectFromList, Fixed 0건) 전부 통과");
         }
 
         return allOk;

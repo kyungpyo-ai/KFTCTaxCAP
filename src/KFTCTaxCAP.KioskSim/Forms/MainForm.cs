@@ -566,8 +566,8 @@ namespace KFTCTaxCAP.KioskSim.Forms
         // ------------------------------------------------------------------------------------
         // 목록 콤보 셀(902614 할부 개월 수) — 목록 선택 + 직접 입력
         //
-        // 할부 개월 수는 800000 응답의 카드 할부개월 LIST에서 고른다. 단, 포인트 납부는 목록에 없다 —
-        // 포인트로 납부하려면 "할부 개월 수 + 60"을 직접 입력한다(포인트 일시불 = "60", 포인트 3개월 = "63").
+        // 할부 개월 수는 800000 응답의 카드 할부개월 LIST에서 고른다. 포인트 납부 가능 여부가 'Y'면 포인트 할부개월
+        // LIST에 60을 더한 값도 목록 뒤에 붙는다(포인트 일시불 = "60", 포인트 2개월 = "62"). 목록 밖 값도 직접 입력할 수 있다.
         // DataGridViewComboBoxCell은 기본적으로 목록 밖 값을 받지 않으므로 WinForms 표준 방식으로 직접
         // 입력을 허용한다:
         //   1) 편집 컨트롤의 DropDownStyle을 DropDown으로 바꿔 글자를 칠 수 있게 하고(EditingControlShowing),
@@ -930,7 +930,7 @@ namespace KFTCTaxCAP.KioskSim.Forms
 
                     // 목록에서 고르는 필드는 받은 목록도 함께 보관한다(그리드가 콤보 셀로 그린다).
                     if (entry.Conversion == TelegramChainConversion.SelectFirstFromList)
-                        _chainListOptions[key] = TelegramChainMap.SplitInstallmentList(sourceValues[0]);
+                        _chainListOptions[key] = TelegramChainMap.BuildInstallmentOptions(sourceValues);
                 }
                 else
                 {

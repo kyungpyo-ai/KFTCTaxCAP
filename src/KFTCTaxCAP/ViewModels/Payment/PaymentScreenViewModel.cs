@@ -313,7 +313,7 @@ public sealed partial class PaymentScreenViewModel : ObservableObject
             // Phase 40 P40-4 — 목록에서 고르는 필드는 선택 목록(같은 분할 규칙 SplitInstallmentList)을 먼저 채우고
             // 값(= 목록 첫 항목, computed)을 나중에 쓴다. 화면이 2바이트 분할을 다시 구현하지 않는다.
             if (entry.Conversion == FieldChainConversion.SelectFromList)
-                targetTab.ApplyChainedOptions(entry.TargetFieldNumber, TelegramFieldChainConverter.SplitInstallmentList(sourceValues[0]));
+                targetTab.ApplyChainedOptions(entry.TargetFieldNumber, TelegramFieldChainConverter.BuildInstallmentOptions(sourceValues));
 
             targetTab.ApplyChainedValue(entry.TargetFieldNumber, computed);
         }

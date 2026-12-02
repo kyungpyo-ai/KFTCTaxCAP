@@ -226,9 +226,11 @@ public static class TelegramFieldChainMap
             "빈 칸(PRD §14.3 — 실패로 비워진 #28로 #29가 계산되지 않게, Phase 40)"),
 
         // ── 800000 응답 LIST → 902614 #34 (Phase 40, 2026-10-06) ──
-        new ChainEntry(CardApproval902614, 34, CardInfo800000, new[] { 22 }, FieldChainConversion.SelectFromList,
+        new ChainEntry(CardApproval902614, 34, CardInfo800000, new[] { 22, 21, 23 }, FieldChainConversion.SelectFromList,
             "PRD §14.4(2026-10-06 사용자 확정) — 800000 #22 카드 할부개월 LIST(AN60)를 2바이트씩 잘라 목록으로 만들고 " +
             "첫 항목을 기본 선택(사용자가 목록에서 고르거나 직접 입력). SPEC 20260930 p.13~14 LIST 형식 원문 근거. " +
+            "2026-12-02 — #21 포인트 납부 가능 여부가 'Y'면 #23 포인트 할부개월 LIST를 +60 해 뒤에 붙인다(포인트 결제 SPEC 확인: " +
+            "#34 = 할부 개월 + 60, 60·61 포인트 일시불). " +
             "이전(Phase 30~39)에는 spec_open_questions.md Q2의 일시불 \"00\" 고정이었다"),
 
         // ── 501008 응답 → 800000 요청 ──

@@ -197,6 +197,29 @@ internal static class TelegramChainMapParitySelfTest
                 KioskConvert(TelegramChainConversion.SelectFirstFromList, new[] { list }));
         }
 
+        // 2026-12-02 — 902614 #34 선택 목록(카드 #22 + #21 = 'Y'면 #23 + 60). 두 프로그램이 같은 목록·같은 기본값을 내는지.
+        var optionSamples = new[]
+        {
+            new[] { "000203".PadRight(60), "Y", "000203".PadRight(60) },
+            new[] { "000203".PadRight(60), "N", "000203".PadRight(60) },
+            new[] { "00".PadRight(60), "Y", new string(' ', 60) },
+            new[] { "00", "Y", "001224" },
+            new[] { "00", "Y", "00AB03" },
+            new[] { "00", "Y", "0240" },
+            new[] { string.Empty, "Y", "0002" },
+            new[] { "00020304050607080910111213141516".PadRight(60), " ", "000203040506070809101112".PadRight(60) },
+        };
+        foreach (string[] sources in optionSamples)
+        {
+            string label = $"#22=\"{sources[0].TrimEnd()}\" #21=\"{sources[1]}\" #23=\"{sources[2].TrimEnd()}\"";
+            Compare($"할부 선택 목록 {label}",
+                string.Join(",", TelegramFieldChainConverter.BuildInstallmentOptions(sources)),
+                string.Join(",", TelegramChainMap.BuildInstallmentOptions(sources)));
+            Compare($"할부 기본 선택 {label}",
+                TelegramFieldChainConverter.Convert(FieldChainConversion.SelectFromList, sources, 2),
+                KioskConvert(TelegramChainConversion.SelectFirstFromList, sources));
+        }
+
         // 납기 내후 선택(SPEC 20261028 p.11/p.17 — 902614 #27) — 'B' 납기내 / 'A' 납기후 / 그 밖 빈 칸.
         var dueFlagSamples = new string[][]
         {
