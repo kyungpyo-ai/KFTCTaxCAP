@@ -61,8 +61,8 @@ internal static class CardInfoInquirySchema
         var business = new List<PosField>
         {
             // #14 마스킹 카드번호(SPEC 20260930 p.13~14 개정 — 이전 판은 "BIN" AN8). 원캡이 리더기
-            // 카드번호에서 구분자 앞의 숫자·'*' 부분만 왼쪽 정렬 + 공백 채움으로 넣는다(리더기가 이미
-            // 9~12번째·마지막 자리를 '*'로 마스킹 — 원캡은 추가 마스킹하지 않음, Phase 36 확정 사항 2/3,
+            // 카드번호에서 구분자 앞의 숫자·'*' 부분만 왼쪽 정렬 + 공백 채움으로 넣는다(앞 8자리 BIN만 원문,
+            // 9번째 자리부터 전부 '*' — 2026-12-02 보안인증 수정사항 1, Phase 36 확정 사항 2,
             // Services/Payment/MaskedCardNumberExtractor). 이 19바이트 확장으로 #15~#28 POSITION이 +11 밀리고
             // #28 예비 정보 FIELD가 216→205로 줄어 총 길이 500은 그대로다.
             new(14, "마스킹 카드번호", PosFieldType.AN, 19, 70, PosFieldOwner.OneCap),

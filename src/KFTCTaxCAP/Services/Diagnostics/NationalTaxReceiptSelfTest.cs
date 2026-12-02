@@ -120,7 +120,7 @@ internal static class NationalTaxReceiptSelfTest
     /// PRD §3.2 그림·§3.3(요율 0080=0.8%)과 글자 단위로 같은 더미 값으로 <see cref="NationalTaxReceipt"/>를
     /// 채운다. <b>카드번호만 예외</b> — 카드번호는 800000 응답 <c>#14</c>(마스킹 카드번호, SPEC 20260930)에서
     /// 오고 800000 응답이 없으면 <c>null</c>(빈칸, 라벨만)이다(PRD §2.2 #16, §2.4). 이 샘플은 그 "없음" 경로를
-    /// 검증하려고 <c>null</c>로 둔다 — 값이 있을 때의 줄(<c>1111-2222-****-444*</c>)은
+    /// 검증하려고 <c>null</c>로 둔다 — 값이 있을 때의 줄(<c>1111-2222-****-****</c>)은
     /// <c>NationalTaxReceiptAssemblerSelfTest</c> ⑥이 확인한다.
     /// </summary>
     private static NationalTaxReceipt BuildFullSampleReceipt() => new()

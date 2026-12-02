@@ -47,7 +47,7 @@ internal static class ReceiptPrintDiagnosticHarness
         doc.AddLine(ReceiptTextLayout.Separator(width));
         doc.AddLines(ReceiptTextLayout.LabelValue("납부카드", "신한카드", width));
         doc.AddLines(ReceiptTextLayout.LabelValue("할부개월수", "일시불", width));
-        doc.AddLines(ReceiptTextLayout.LabelValue("카드번호", "1234-5678-****-000*", width)); // 더미(§2.4 필드 확장 전)
+        doc.AddLines(ReceiptTextLayout.LabelValue("카드번호", "1234-5678-****-****", width)); // 더미(§2.4 필드 확장 전)
         doc.AddLines(ReceiptTextLayout.LabelValue("납부일자", "2026.08.19", width));
         doc.AddLine(ReceiptTextLayout.Separator(width));
         doc.AddBlankLine();

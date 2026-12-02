@@ -215,17 +215,17 @@ internal static class NationalTaxReceiptAssemblerSelfTest
 
     /// <summary>
     /// ⑥ 800000 응답 <c>#14</c> 마스킹 카드번호(리더기가 이미 마스킹, 더미값) → 영수증 줄
-    /// <c>카드번호 : 1111-2222-****-444*</c>. 패딩(뒤 공백)이 남은 원문이어도 같은 줄이 나와야 한다.
+    /// <c>카드번호 : 1111-2222-****-****</c>. 패딩(뒤 공백)이 남은 원문이어도 같은 줄이 나와야 한다.
     /// </summary>
     private static bool RunMaskedCardNumberLineCase()
     {
         bool ok = true;
-        foreach (string raw in new[] { "11112222****444*", "11112222****444*   " })
+        foreach (string raw in new[] { "11112222********", "11112222********   " })
         {
             Func<int, string?> card = FakeTab("B", new Dictionary<int, string?> { [14] = raw });
             NationalTaxReceipt r = NationalTaxReceiptAssembler.Assemble(Fake501008(), card, Fake902614());
-            bool found = NationalTaxReceiptComposer.Compose(r).Lines.Any(l => l.Text == "카드번호 : 1111-2222-****-444*");
-            LogCheck($"⑥ 800000 #14 {Show(raw)} → \"카드번호 : 1111-2222-****-444*\"", found);
+            bool found = NationalTaxReceiptComposer.Compose(r).Lines.Any(l => l.Text == "카드번호 : 1111-2222-****-****");
+            LogCheck($"⑥ 800000 #14 {Show(raw)} → \"카드번호 : 1111-2222-****-****\"", found);
             ok &= found;
         }
         return ok;

@@ -409,10 +409,10 @@ internal static class MemoryResidueScannerSelfTest
             };
             string[] cardData =
             {
-                "카드번호(전체 원문)", "카드번호(구분자 뒤)", "암호화데이터", "리더기 암호화 정보", "TC3", "Pay-On 인증코드",
+                "카드번호(전체 원문)", "카드번호(9번째 자리부터)", "암호화데이터", "리더기 암호화 정보", "TC3", "Pay-On 인증코드",
             };
             // 2026-11-13 P51-2b — TC·EMV 인코딩 데이터는 902614 #45·#53으로 전문 로그에 원문으로 남아 정상 보관 값.
-            string[] retained = { "TC", "모듈 ID", "카드번호(선두 숫자·*)", "EMV 인코딩 데이터", "리더기 인증 식별번호", "리더기 고유번호" };
+            string[] retained = { "TC", "모듈 ID", "카드번호(앞 8자리)", "EMV 인코딩 데이터", "리더기 인증 식별번호", "리더기 고유번호" };
             ok &= Check("⑤ 필드 수(검색 불가 13 + 카드데이터 6 + 정상 보관 6 = 25)", read.Fields.Count == 25);
             ok &= Check("⑤ TC·EMV 정상 보관 사유 문구(#45·#53)",
                 byName.TryGetValue("TC", out var tcField) && tcField.Note != null && tcField.Note.Contains("#45")
@@ -420,8 +420,8 @@ internal static class MemoryResidueScannerSelfTest
             ok &= Check("⑤ 검색 불가 구분", unsearchable.All(n => byName.TryGetValue(n, out var f) && f.Category == ResidueCategory.Unsearchable && f.PatternCount == 0));
             ok &= Check("⑤ 카드데이터 구분·패턴 생성", cardData.All(n => byName.TryGetValue(n, out var f) && f.Category == ResidueCategory.CardData && f.PatternCount >= 1));
             ok &= Check("⑤ 정상 보관 구분·패턴 생성", retained.All(n => byName.TryGetValue(n, out var f) && f.Category == ResidueCategory.NormallyRetained && f.PatternCount >= 1));
-            ok &= Check("⑤ 카드번호 선두 구간 길이 16", byName["카드번호(선두 숫자·*)"].FieldLength == 16);
-            ok &= Check("⑤ 카드번호 구분자 뒤 길이", byName["카드번호(구분자 뒤)"].FieldLength == cardNumberLength - 16);
+            ok &= Check("⑤ 카드번호 앞 8자리 구간 길이 8", byName["카드번호(앞 8자리)"].FieldLength == 8);
+            ok &= Check("⑤ 카드번호 9번째 자리부터 길이", byName["카드번호(9번째 자리부터)"].FieldLength == cardNumberLength - 8);
             ok &= Check("⑤ #51 관측", g1.Observations.Count == 2 && g1.Observations[1].LayoutValid
                                      && g1.Patterns.Count(p => p.Kind.StartsWith("902614 #51", StringComparison.Ordinal)) >= 1);
 
@@ -430,7 +430,7 @@ internal static class MemoryResidueScannerSelfTest
             static int Coverage(int length) => length < MemoryResidueObserver.MinPatternLength ? 0
                 : length <= MemoryResidueObserver.WindowLength ? 1
                 : (length + MemoryResidueObserver.WindowLength - 1) / MemoryResidueObserver.WindowLength;
-            string[] windowed = { "TC", "모듈 ID", "카드번호(구분자 뒤)", "암호화데이터", "EMV 인코딩 데이터", "리더기 인증 식별번호",
+            string[] windowed = { "TC", "모듈 ID", "카드번호(9번째 자리부터)", "암호화데이터", "EMV 인코딩 데이터", "리더기 인증 식별번호",
                                   "리더기 고유번호", "리더기 암호화 정보", "TC3", "Pay-On 인증코드" };
             bool coverageOk = true;
             foreach (string n in windowed)
@@ -445,7 +445,7 @@ internal static class MemoryResidueScannerSelfTest
 
             FieldObservation pinObs = g1.Observations[1].Fields[0];
             coverageOk &= pinObs.PatternCount + pinObs.LowEntropySkipped == 6;
-            ok &= Check("⑤ 필드 전체 덮기(암호화데이터 120→8, EMV 300→19, 리더기 암호화 정보 20→2, Pay-On 32→2, 구분자 뒤 21→2, #51 96→6 등)", coverageOk);
+            ok &= Check("⑤ 필드 전체 덮기(암호화데이터 120→8, EMV 300→19, 리더기 암호화 정보 20→2, Pay-On 32→2, 9번째 자리부터 29→2, #51 96→6 등)", coverageOk);
             FileLogger.Info(LogCategory.App,
                 $"{Tag} ⑤ 패턴 원본 수 — 카드데이터 {g1.CardDataPatternCount}, 정상 보관 {g1.NormallyRetainedPatternCount}(인코딩 펼치기 전)");
 

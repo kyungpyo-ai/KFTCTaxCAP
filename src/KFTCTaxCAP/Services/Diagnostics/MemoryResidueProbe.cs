@@ -657,8 +657,9 @@ internal sealed class MemoryResidueObserver : IMemoryResidueObserver
             a == null ? b : b == null ? a : a + " · " + b;
 
         /// <summary>
-        /// 카드번호 — PRD §4.8.3. 선두 숫자·<c>*</c> 구간(최대 19자 — 800000 <c>#14</c>로 정상 출력되는 부분,
-        /// <see cref="MaskedCardNumberExtractor"/>와 같은 규칙)은 정상 보관 값, 그 뒤(구분자부터 끝까지)는 카드데이터,
+        /// 카드번호 — PRD §4.8.3. 선두 숫자·<c>*</c> 구간 중 앞 8자리(BIN — 800000 <c>#14</c>로 원문 그대로 출력되는
+        /// 부분, <see cref="MaskedCardNumberExtractor.VisibleLength"/>)는 정상 보관 값, 그 뒤(9번째 자리부터 끝까지 —
+        /// 2026-12-02 보안인증 수정사항 1부터 출력에서 전부 <c>*</c>)는 카드데이터,
         /// 필드 전체 원문도 카드데이터(구분자를 포함하므로 정상 출력 값과 겹치지 않는다).
         /// </summary>
         private static void CardNumber(List<FieldObservation> fields, List<MaskedPatternSource> sources, byte[] d, int tx,
@@ -667,14 +668,14 @@ internal sealed class MemoryResidueObserver : IMemoryResidueObserver
             int lead = 0;
             while (lead < fieldLength && IsCardNumberChar(d[fieldOffset + lead]))
                 lead++;
-            int retained = Math.Min(lead, MaskedCardNumberExtractor.FieldLength);
+            int retained = Math.Min(lead, MaskedCardNumberExtractor.VisibleLength);
             int tail = fieldLength - retained;
 
-            // ① 전체 원문(카드데이터) — 필드 전체 1개. 구분자가 없으면 정상 보관 구간과 같아지므로 만들지 않는다.
+            // ① 전체 원문(카드데이터) — 필드 전체 1개. 필드가 8자 이하면 정상 보관 구간과 같아지므로 만들지 않는다.
             if (tail == 0)
             {
                 fields.Add(new FieldObservation("카드번호(전체 원문)", ResidueCategory.CardData, fieldLength, 0, 0,
-                    "구분자 없음 — 전체가 선두 숫자·* 구간(정상 보관 값과 같음)"));
+                    "8자 이하 — 전체가 앞 8자리 구간(정상 보관 값과 같음)"));
             }
             else if (fieldLength < MinPatternLength)
             {
@@ -691,24 +692,24 @@ internal sealed class MemoryResidueObserver : IMemoryResidueObserver
                 fields.Add(new FieldObservation("카드번호(전체 원문)", ResidueCategory.CardData, fieldLength, 1, 0, null));
             }
 
-            // ② 구분자 뒤(카드데이터) — 구분자부터 끝까지, 일반 필드 규칙으로 구간 선택.
-            Field(fields, sources, d, tx, "카드번호(구분자 뒤)", ResidueCategory.CardData, fieldOffset + retained, tail);
+            // ② 9번째 자리부터(카드데이터) — 끝까지(구분자 포함), 일반 필드 규칙으로 구간 선택.
+            Field(fields, sources, d, tx, "카드번호(9번째 자리부터)", ResidueCategory.CardData, fieldOffset + retained, tail);
 
-            // ③ 선두 숫자·*(정상 보관 값) — 전체 1개.
+            // ③ 앞 8자리 BIN(정상 보관 값) — 전체 1개.
             if (retained < MinPatternLength)
             {
-                fields.Add(new FieldObservation("카드번호(선두 숫자·*)", ResidueCategory.NormallyRetained, retained, 0, 0,
+                fields.Add(new FieldObservation("카드번호(앞 8자리)", ResidueCategory.NormallyRetained, retained, 0, 0,
                     retained == 0 ? "빈 구간" : "6자 미만 — 패턴 없음"));
             }
             else if (DistinctChars(d, fieldOffset, retained) < MinDistinctFor(retained))
             {
-                fields.Add(new FieldObservation("카드번호(선두 숫자·*)", ResidueCategory.NormallyRetained, retained, 0, 1, "서로 다른 문자 수 부족 — 패턴 없음"));
+                fields.Add(new FieldObservation("카드번호(앞 8자리)", ResidueCategory.NormallyRetained, retained, 0, 1, "서로 다른 문자 수 부족 — 패턴 없음"));
             }
             else
             {
-                sources.Add(MaskedPatternSource.FromPlain(Src + " 카드번호 선두 숫자·*", ResidueCategory.NormallyRetained, CardReadEncodings,
+                sources.Add(MaskedPatternSource.FromPlain(Src + " 카드번호 앞 8자리", ResidueCategory.NormallyRetained, CardReadEncodings,
                     d, fieldOffset, retained, tx));
-                fields.Add(new FieldObservation("카드번호(선두 숫자·*)", ResidueCategory.NormallyRetained, retained, 1, 0, null));
+                fields.Add(new FieldObservation("카드번호(앞 8자리)", ResidueCategory.NormallyRetained, retained, 1, 0, null));
             }
         }
 

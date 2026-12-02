@@ -276,7 +276,7 @@ internal static class PaymentFlowTestScenarios
             PosResponseTelegram response = (PosResponseTelegram)await orchestrator.ProcessAsync(request).ConfigureAwait(false);
 
             Check("이중화(한쪽 송신 실패): 정상 리더기 응답으로 성공(#7=000)", response.Telegram.Read(7) == "000");
-            Check("이중화(한쪽 송신 실패): VAN 요청 #14가 정상 리더기 카드번호로 채워짐", vanRelay.LastRequest?.Read(14) == "9412345678901234");
+            Check("이중화(한쪽 송신 실패): VAN 요청 #14가 정상 리더기 카드번호(앞 8자리 + *)로 채워짐", vanRelay.LastRequest?.Read(14) == "94123456********");
             Check("이중화(한쪽 송신 실패): 두 리더기 모두 0x2B 1회씩 송신", r1.CardReadCallCount == 1 && r2.CardReadCallCount == 1);
         }
 
@@ -354,10 +354,10 @@ internal static class PaymentFlowTestScenarios
             PosResponseTelegram response = (PosResponseTelegram)await orchestrator.ProcessAsync(request).ConfigureAwait(false);
 
             Check("800000: 응답 성공(#7=000)", response.Telegram.Read(7) == "000");
-            Check("800000: VAN 요청 #14 마스킹 카드번호 = 카드번호 16자리(Read, 우측 공백 제거)", vanRelay.LastRequest?.Read(14) == "9412345678901234");
+            Check("800000: VAN 요청 #14 마스킹 카드번호 = 앞 8자리 원문 + 9번째부터 *(Read, 우측 공백 제거)", vanRelay.LastRequest?.Read(14) == "94123456********");
             string? raw14 = vanRelay.LastRequest == null ? null
                 : System.Text.Encoding.ASCII.GetString(vanRelay.LastRequest.Telegram.ToBody(), 70, 19);
-            Check("800000: #14 원문 바이트(POSITION 70, 19) = 16자리 + 공백 3(왼쪽 정렬)", raw14 == "9412345678901234   ");
+            Check("800000: #14 원문 바이트(POSITION 70, 19) = 16자리(앞 8 + * 8) + 공백 3(왼쪽 정렬)", raw14 == "94123456********   ");
             string? raw15 = vanRelay.LastRequest == null ? null
                 : System.Text.Encoding.ASCII.GetString(vanRelay.LastRequest.Telegram.ToBody(), 89, 15);
             Check("800000: #15 납부세액이 새 POSITION 89(N15)에 그대로", raw15 == "000000000001000");
@@ -374,7 +374,7 @@ internal static class PaymentFlowTestScenarios
             Check("800000(구분자 D): 응답 성공(#7=000)", response.Telegram.Read(7) == "000");
             string? raw14 = vanRelay.LastRequest == null ? null
                 : System.Text.Encoding.ASCII.GetString(vanRelay.LastRequest.Telegram.ToBody(), 70, 19);
-            Check("800000(구분자 D): #14 원문 = 구분자 앞 16자 + 공백 3", raw14 == "11112222****444*   ");
+            Check("800000(구분자 D): #14 원문 = 구분자 앞 16자(앞 8자리만 원문, 9번째부터 *) + 공백 3", raw14 == "11112222********   ");
         }
 
         // (c) 구분자 앞이 8자 미만 — 기존 "카드번호 8자리 미만" 방어 경로(R32 + 무효화), VAN 미도달.
@@ -405,12 +405,14 @@ internal static class PaymentFlowTestScenarios
             Check($"P36 추출: {name}", count == expectedCount && new string(dest) == expectedField);
         }
 
-        Case("구분자 D에서 끊음", "11112222****444*D****1234", "11112222****444*   ", 16);
-        Case("구분자 =에서 끊음", "9412345678901234=2912101", "9412345678901234   ", 16);
-        Case("구분자 없음 16자", "9412345678901234", "9412345678901234   ", 16);
-        Case("정확히 19자", "1234567890123456789", "1234567890123456789", 19);
-        Case("19자 초과 → 앞 19자", "12345678901234567890123", "1234567890123456789", 19);
-        Case("19자 초과 + 뒤에 구분자", "1234567890123456789012D34", "1234567890123456789", 19);
+        // 2026-12-02 보안인증 수정사항 1 — 앞 8자리(BIN)만 원문, 9번째 자리부터 전부 '*'.
+        Case("구분자 D에서 끊음", "11112222****444*D****1234", "11112222********   ", 16);
+        Case("구분자 =에서 끊음", "9412345678901234=2912101", "94123456********   ", 16);
+        Case("구분자 없음 16자", "9412345678901234", "94123456********   ", 16);
+        Case("정확히 19자", "1234567890123456789", "12345678***********", 19);
+        Case("19자 초과 → 앞 19자", "12345678901234567890123", "12345678***********", 19);
+        Case("19자 초과 + 뒤에 구분자", "1234567890123456789012D34", "12345678***********", 19);
+        Case("정확히 9자 → 9번째만 *", "123456789", "12345678*          ", 9);
         Case("구분자 앞 7자(8자 미만)", "1234567D8901234567", "1234567            ", 7);
         Case("정확히 8자", "12345678", "12345678           ", 8);
         Case("빈 값", "", "                   ", 0);

@@ -131,9 +131,9 @@ public static class ReceiptValueFormatter
     }
 
     /// <summary>
-    /// 카드번호(PRD §2.2 #16, §3.4) — 4자리마다 <c>-</c>를 넣는다. 마스킹은 하지 않는다(리더기가 이미
-    /// 마스킹된 값을 준다는 전제, §2.4 — 값은 800000 응답 <c>#14</c> 마스킹 카드번호, Phase 36을 P34-3 전에
-    /// 진행해 Phase 34부터 실사용). 공백뿐
+    /// 카드번호(PRD §2.2 #16, §3.4) — 4자리마다 <c>-</c>를 넣는다. 여기서는 마스킹하지 않는다(값은 800000
+    /// 응답 <c>#14</c> 마스킹 카드번호 — 원캡이 채울 때 이미 앞 8자리만 남기고 나머지를 <c>*</c>로 가렸다,
+    /// <c>MaskedCardNumberExtractor</c>, 2026-12-02 보안인증 수정사항 1). 공백뿐
     /// 이거나 <c>null</c>이면 빈 문자열.
     /// </summary>
     public static string CardNumber(string? raw)

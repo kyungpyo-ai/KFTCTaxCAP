@@ -211,7 +211,7 @@ internal static class LastReceiptReprintSelfTest
             NationalTaxReceipt first = Sample("1111111111111111111", "가나다");
             NationalTaxReceipt second = Sample("2222222222222222222", "라마바");
             second.TaxpayerNumber = "9001012345678";
-            second.CardNumber = "11112222****444*";
+            second.CardNumber = "11112222********";
 
             bool saves = store.Save(first, DateTime.Now) & store.Save(second, DateTime.Now);
             NationalTaxReceipt? loaded = store.TryLoad();

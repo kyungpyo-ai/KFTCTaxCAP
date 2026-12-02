@@ -293,8 +293,10 @@ internal static class MemoryResidueSelfHarness
             ["거래 금액"] = (ResidueCategory.Unsearchable, 18),
             ["카드번호 길이"] = (ResidueCategory.Unsearchable, 2),
             ["카드번호(전체 원문)"] = (ResidueCategory.CardData, p.CardNumberLength),
-            ["카드번호(선두 숫자·*)"] = (ResidueCategory.NormallyRetained, PlantedCardRead.LeadLength),
-            ["카드번호(구분자 뒤)"] = (ResidueCategory.CardData, -1),       // 구분자 포함 여부는 아래에서 따로 본다
+            // 2026-12-02 보안인증 수정사항 1 — 800000 #14가 앞 8자리(BIN)만 원문, 9번째 자리부터 전부 *로 출력된다. 그래서 정상 보관 값은
+            // 앞 8자리뿐이고, 9번째 자리부터 끝(리더기 마스킹 구간·구분자·뒤 구간 전부)은 카드데이터다.
+            ["카드번호(앞 8자리)"] = (ResidueCategory.NormallyRetained, PlantedCardRead.BinLength),
+            ["카드번호(9번째 자리부터)"] = (ResidueCategory.CardData, p.CardNumberLength - PlantedCardRead.BinLength),
             ["암호화 구분자"] = (ResidueCategory.Unsearchable, 3),
             ["WCC"] = (ResidueCategory.Unsearchable, 1),
             ["암호화데이터 길이"] = (ResidueCategory.Unsearchable, 3),
@@ -341,17 +343,7 @@ internal static class MemoryResidueSelfHarness
                 mismatches.Add($"{f.FieldName}: 구분 {CategoryName(f.Category)} ≠ 기대 {CategoryName(e.Category)}");
 
             int expectedLength = e.Length;
-            if (f.FieldName == "카드번호(구분자 뒤)")
-            {
-                // PRD §4.8.3 "구분자(=) 뒤 구간". 구분자를 포함해 세든 빼고 세든 뒤 구간 전체를 덮으면 맞다 — 어느 쪽인지 기록한다.
-                int withSep = planted.TailAfterSeparatorLength + 1;
-                if (f.FieldLength != withSep && f.FieldLength != planted.TailAfterSeparatorLength)
-                    mismatches.Add($"{f.FieldName}: 길이 {f.FieldLength} ≠ 기대 {planted.TailAfterSeparatorLength}(또는 구분자 포함 {withSep})");
-                else
-                    FileLogger.Info(LogCategory.App, $"{Tag}   [S2] 카드번호 뒤 구간 길이 {f.FieldLength} — {(f.FieldLength == withSep ? "구분자 포함" : "구분자 제외")}");
-                expectedLength = f.FieldLength;
-            }
-            else if (f.FieldLength != expectedLength)
+            if (f.FieldLength != expectedLength)
             {
                 mismatches.Add($"{f.FieldName}: 길이 {f.FieldLength} ≠ 기대 {expectedLength}");
             }
@@ -689,6 +681,9 @@ internal static class MemoryResidueSelfHarness
     private sealed class PlantedCardRead
     {
         internal const int LeadLength = 16;
+
+        /// <summary>800000 #14에 원문으로 나가는 앞자리 수(BIN). 그 뒤는 출력에서 전부 *(2026-12-02 보안인증 수정사항 1).</summary>
+        internal const int BinLength = 8;
 
         private PlantedCardRead()
         {

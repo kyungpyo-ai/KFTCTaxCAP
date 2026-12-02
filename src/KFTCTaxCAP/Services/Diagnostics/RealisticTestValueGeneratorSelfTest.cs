@@ -41,7 +41,7 @@ internal static class RealisticTestValueGeneratorSelfTest
     private const int SeedsPerDate = 200;
 
     /// <summary>원캡이 800000 <c>#14</c>에 넣는 마스킹 카드번호 꼴의 더미(리더기가 이미 마스킹한 형태, Phase 36).</summary>
-    private const string OneCapMaskedCardDummy = "11112222****444*";
+    private const string OneCapMaskedCardDummy = "11112222********";
 
     private const int MaxFailureLogsPerCase = 5;
 
@@ -598,7 +598,7 @@ internal static class RealisticTestValueGeneratorSelfTest
             ["선불카드잔액(원)"] = "0",
             ["납부카드"] = r800.Read(18),
             ["할부개월수"] = "일시불",
-            ["카드번호"] = "1111-2222-****-444*",
+            ["카드번호"] = "1111-2222-****-****",
             ["납부일자"] = today.ToString("yyyy.MM.dd", CultureInfo.InvariantCulture),
         };
 
