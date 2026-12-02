@@ -11,7 +11,7 @@ using KFTCTaxCAP.KioskSim.Protocol;
 namespace KFTCTaxCAP.KioskSim.Forms
 {
     /// <summary>
-    /// 메인 화면. 위쪽에 전문 선택 버튼(501008/800000/902614/999999), 가운데에 필드별 입력 그리드,
+    /// 메인 화면. 위쪽에 전문 선택 버튼(501008/800000/902614/999999/999998), 가운데에 필드별 입력 그리드,
     /// 아래쪽에 raw 미리보기·전송 버튼·응답 필드 분해 그리드를 둔다.
     ///
     /// 이 클래스는 연동 샘플로도 쓰인다(README.md 참고) — 코드를 읽는 사람이 SPEC을
@@ -47,6 +47,10 @@ namespace KFTCTaxCAP.KioskSim.Forms
         /// 참고). 실제 전송은 "전송" 버튼(<see cref="OnSendClickAsync"/>)이 한다.</summary>
         private readonly Button _btnStatusInquiry;
 
+        /// <summary>"리더기 상태 확인"(999998) 버튼 — 999999 버튼과 같이 스키마 선택 + 그리드 채우기만 한다.
+        /// 응답은 <see cref="ShowReaderStatusResult"/>가 분해한다. 연쇄 대상이 아니다.</summary>
+        private readonly Button _btnReaderStatus;
+
         private readonly Label _lblSelectedSchema;
 
         private readonly DataGridView _grid;
@@ -62,6 +66,10 @@ namespace KFTCTaxCAP.KioskSim.Forms
         /// 라벨. 원거래 필드 분해는 기존 _responseGrid/_lblResponseCode/_responseTextBox를 그대로
         /// 재사용한다(조회 응답도 기존 파서로 분해할 수 있음을 보여 준다).</summary>
         private readonly Label _lblStatusInquiryEnvelope;
+
+        /// <summary>"리더기 상태 확인"(999998) 응답의 판정 요약(PRD §19.7 순서 — #7 해설, 리더기1/2 상태).
+        /// 999998 응답을 받았을 때만 보인다. 길이가 128이 아니면 경고색으로 표시한다.</summary>
+        private readonly Label _lblReaderStatusSummary;
 
         private readonly DataGridView _responseGrid;
         private readonly TextBox _responseTextBox;
@@ -88,6 +96,14 @@ namespace KFTCTaxCAP.KioskSim.Forms
         /// </summary>
         private byte[]? _priorTransactionBody;
         private TelegramSchema? _priorTransactionSchema;
+
+        /// <summary>
+        /// 직전에 보낸 요청 중 999998(리더기 상태 확인)을 뺀 마지막 요청. 999999 버튼이 #9를 미리 채울 때 쓴다 —
+        /// 999998은 원캡의 직전 거래 저장소에 기록되지 않으므로(PRD §19.6), "902614 → 999998 → 999999"에서도 999999는
+        /// 902614의 #9로 조회해야 한다.
+        /// </summary>
+        private byte[]? _lastNonReaderStatusBody;
+        private TelegramSchema? _lastNonReaderStatusSchema;
 
         /// <summary>
         /// 세 전문 전부의 kiosk 편집 가능 필드 현재 값(전문타입 → 필드번호 → 값).
@@ -157,18 +173,20 @@ namespace KFTCTaxCAP.KioskSim.Forms
             _btnSelect800000 = new Button { Text = "800000\n카드 정보 조회", Width = 220, Height = 40, Left = 236, Top = 8 };
             _btnSelect902614 = new Button { Text = "902614\n국고 신용카드 승인요청", Width = 220, Height = 40, Left = 464, Top = 8 };
             _btnStatusInquiry = new Button { Text = "직전 거래\n상태 조회(999999)", Width = 150, Height = 40, Left = 692, Top = 8 };
+            _btnReaderStatus = new Button { Text = "리더기\n상태 확인(999998)", Width = 150, Height = 40, Left = 850, Top = 8 };
             _lblSelectedSchema = new Label
             {
                 Text = "선택된 전문: 없음",
-                Left = 852,
+                Left = 1010,
                 Top = 18,
-                Width = 400,
+                Width = 330,
                 Font = new Font("맑은 고딕", 10F, FontStyle.Bold),
             };
             topPanel.Controls.Add(_btnSelect501008);
             topPanel.Controls.Add(_btnSelect800000);
             topPanel.Controls.Add(_btnSelect902614);
             topPanel.Controls.Add(_btnStatusInquiry);
+            topPanel.Controls.Add(_btnReaderStatus);
             topPanel.Controls.Add(_lblSelectedSchema);
 
             var bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 560, Padding = new Padding(8) };
@@ -221,6 +239,16 @@ namespace KFTCTaxCAP.KioskSim.Forms
                 Height = 20,
                 ForeColor = Color.DarkSlateBlue,
                 Font = new Font("맑은 고딕", 9F, FontStyle.Bold),
+            };
+
+            _lblReaderStatusSummary = new Label
+            {
+                Text = string.Empty,
+                Dock = DockStyle.Top,
+                Height = 58, // #7 줄 + 리더기1 줄 + 리더기2 줄
+                ForeColor = Color.DarkSlateBlue,
+                Font = new Font("맑은 고딕", 9F, FontStyle.Bold),
+                Visible = false,
             };
 
             var responseGridLabel = new Label
@@ -285,6 +313,7 @@ namespace KFTCTaxCAP.KioskSim.Forms
             // 자리를 잡고, 그 뒤 responseSplit이 남은 공간을 채우게 한다.
             bottomPanel.Controls.Add(responseSplit);
             bottomPanel.Controls.Add(_lblField51Warning);
+            bottomPanel.Controls.Add(_lblReaderStatusSummary);
             bottomPanel.Controls.Add(_lblResponseCode);
             bottomPanel.Controls.Add(_lblStatusInquiryEnvelope);
             bottomPanel.Controls.Add(responseLabel);
@@ -349,6 +378,7 @@ namespace KFTCTaxCAP.KioskSim.Forms
             _btnSavePreset.Click += (s, e) => SavePreset();
             _btnSend.Click += async (s, e) => await OnSendClickAsync();
             _btnStatusInquiry.Click += (s, e) => SelectStatusInquirySchema();
+            _btnReaderStatus.Click += (s, e) => SelectSchema(TelegramSchemas.ReaderStatusRequest);
             _grid.CellValueChanged += Grid_CellValueChanged;
             _grid.CurrentCellDirtyStateChanged += (s, e) =>
             {
@@ -373,6 +403,8 @@ namespace KFTCTaxCAP.KioskSim.Forms
             _currentValues["902614"] = PresetStore.BuildInitialValues(loaded, TelegramSchemas.CardApproval902614);
             _currentValues[TelegramSchemas.StatusInquiryTransactionType] =
                 PresetStore.BuildInitialValues(loaded, TelegramSchemas.StatusInquiryRequest);
+            _currentValues[TelegramSchemas.ReaderStatusTransactionType] =
+                PresetStore.BuildInitialValues(loaded, TelegramSchemas.ReaderStatusRequest);
         }
 
         /// <summary>전문 버튼을 눌렀을 때: 스키마 전환 + 그리드 재구성 + 미리보기 갱신.</summary>
@@ -395,6 +427,8 @@ namespace KFTCTaxCAP.KioskSim.Forms
             _lblField51Warning.Text = string.Empty;
             _responseTextBox.Text = string.Empty;
             _lblStatusInquiryEnvelope.Text = string.Empty;
+            _lblReaderStatusSummary.Text = string.Empty;
+            _lblReaderStatusSummary.Visible = false;
         }
 
         /// <summary>스키마의 필드 전체를 SPEC 순서(번호 오름차순)로 그리드에 나열한다.</summary>
@@ -748,6 +782,11 @@ namespace KFTCTaxCAP.KioskSim.Forms
             // 전송 시점의 요청 본문을 스냅샷해 둔다(전송 후에도 사용자가 그리드를 계속 편집할 수 있음).
             _lastRequestBody = buffer.ToBytes();
             _lastRequestSchema = _currentSchema;
+            if (_currentSchema.TxType != TelegramSchemas.ReaderStatusTransactionType)
+            {
+                _lastNonReaderStatusBody = _lastRequestBody;
+                _lastNonReaderStatusSchema = _lastRequestSchema;
+            }
 
             byte[] frame = TelegramCodec.Encode(buffer.ToBytes());
             UpdatePreview();
@@ -805,6 +844,7 @@ namespace KFTCTaxCAP.KioskSim.Forms
             _btnSelect800000.Enabled = !sending;
             _btnSelect902614.Enabled = !sending;
             _btnStatusInquiry.Enabled = !sending;
+            _btnReaderStatus.Enabled = !sending;
             if (sending)
             {
                 _lblStatus.ForeColor = Color.DarkBlue;
@@ -827,8 +867,10 @@ namespace KFTCTaxCAP.KioskSim.Forms
                 _lblResponseCode.ForeColor = Color.DarkRed;
 
                 // 응답을 받지 못한 것도 연쇄에서는 "실패"다 — 그 전문에서 온 연쇄 값을 비운다.
-                // (999999 직전 거래 조회는 연쇄와 무관하다.)
-                if (_lastRequestSchema != null && _lastRequestSchema.TxType != TelegramSchemas.StatusInquiryTransactionType)
+                // (999999 직전 거래 조회·999998 리더기 상태 확인은 연쇄와 무관하다.)
+                if (_lastRequestSchema != null
+                    && _lastRequestSchema.TxType != TelegramSchemas.StatusInquiryTransactionType
+                    && _lastRequestSchema.TxType != TelegramSchemas.ReaderStatusTransactionType)
                     ApplyChainFromResponse(_lastRequestSchema.TxType, _lastRequestBody, null);
                 return;
             }
@@ -849,6 +891,13 @@ namespace KFTCTaxCAP.KioskSim.Forms
             if (_lastRequestSchema.TxType == TelegramSchemas.StatusInquiryTransactionType)
             {
                 ShowStatusInquiryResult(result.ResponseBody);
+                return;
+            }
+
+            // "리더기 상태 확인"(999998)은 요청 70 / 응답 128로 길이가 달라 전용 표시로 분기한다. 연쇄 대상이 아니다.
+            if (_lastRequestSchema.TxType == TelegramSchemas.ReaderStatusTransactionType)
+            {
+                ShowReaderStatusResult(_lastRequestBody, result.ResponseBody);
                 return;
             }
 
@@ -1174,6 +1223,11 @@ namespace KFTCTaxCAP.KioskSim.Forms
                 return;
 
             string txType = _currentSchema.TxType;
+
+            // 999998(리더기 상태 확인)은 #3·#4만 채우고 나머지는 space로 보낸다(PRD §19.3) — #8·#9를 건드리지 않는다.
+            if (txType == TelegramSchemas.ReaderStatusTransactionType)
+                return;
+
             if (txType != TelegramSchemas.StatusInquiryTransactionType)
             {
                 string current = (GetGridFieldValue(9) ?? string.Empty).Trim();
@@ -1241,8 +1295,9 @@ namespace KFTCTaxCAP.KioskSim.Forms
         /// </summary>
         private void SelectStatusInquirySchema()
         {
-            _priorTransactionSchema = _lastRequestSchema;
-            _priorTransactionBody = _lastRequestBody;
+            // 999998(리더기 상태 확인)은 직전 거래가 아니다(원캡 직전 거래 저장소에도 기록되지 않음) — 건너뛴다.
+            _priorTransactionSchema = _lastNonReaderStatusSchema;
+            _priorTransactionBody = _lastNonReaderStatusBody;
 
             SelectSchema(TelegramSchemas.StatusInquiryRequest);
 
@@ -1364,6 +1419,47 @@ namespace KFTCTaxCAP.KioskSim.Forms
                     : new TelegramBuffer(originalSchema).ToBytes(); // 스키마가 다른 이례적인 경우엔 빈 요청으로만 비교.
 
             ShowFieldDecomposition(originalSchema, requestForDiff, tail);
+        }
+
+        /// <summary>
+        /// 리더기 상태 확인(999998) 응답을 보여 준다.
+        /// <list type="bullet">
+        /// <item>요약 라벨(<see cref="_lblReaderStatusSummary"/>): PRD §19.7 판정 순서 — <c>#7</c> 해설, 이어서 리더기1·2의
+        ///       상태 코드와 해설(space면 "미사용"). <c>#7</c>이 <c>E</c> 코드면 정보부를 읽지 않는다. 해석은
+        ///       <see cref="ReaderStatusVerdict"/>가 하고 여기서는 표시만 한다.</item>
+        /// <item>필드 분해 그리드: 응답 스키마(128)로 분해한다. 요청은 70바이트뿐이라 정보부의 "값(요청)"은 빈 칸이다
+        ///       (요청 본문 뒤를 space로 채워 128로 맞춘 뒤 기존 <see cref="ShowFieldDecomposition"/>을 재사용).</item>
+        /// <item>응답 길이가 128이 아니면 요약 라벨을 경고색으로 바꾼다(그리드 분해는 <see cref="ShowFieldDecomposition"/>이
+        ///       <c>#7</c>만 읽고 포기한다).</item>
+        /// </list>
+        /// </summary>
+        private void ShowReaderStatusResult(byte[] requestBody, byte[] responseBody)
+        {
+            var verdict = ReaderStatusVerdict.Interpret(responseBody);
+
+            _lblReaderStatusSummary.Text = "[999998 판정] " + string.Join(Environment.NewLine, verdict.Lines);
+            _lblReaderStatusSummary.Visible = true;
+            if (verdict.HasWarning)
+            {
+                _lblReaderStatusSummary.ForeColor = Color.DarkRed;
+                _lblReaderStatusSummary.BackColor = Color.MistyRose;
+            }
+            else
+            {
+                // #7=000이어도 리더기별로 실패가 있으면 주황(통신은 되지만 리더기 상태가 정상이 아님 — PRD §19.5).
+                _lblReaderStatusSummary.ForeColor = verdict.Overall != ReaderStatusOverall.Responded ? Color.DarkRed
+                    : verdict.AnyReaderFailed ? Color.DarkOrange
+                    : Color.DarkGreen;
+                _lblReaderStatusSummary.BackColor = SystemColors.Control;
+            }
+
+            var schema = TelegramSchemas.ReaderStatusResponse;
+            var paddedRequest = new byte[schema.TotalLength];
+            for (int i = 0; i < paddedRequest.Length; i++)
+                paddedRequest[i] = 0x20;
+            Array.Copy(requestBody, paddedRequest, Math.Min(requestBody.Length, paddedRequest.Length));
+
+            ShowFieldDecomposition(schema, paddedRequest, responseBody);
         }
     }
 }

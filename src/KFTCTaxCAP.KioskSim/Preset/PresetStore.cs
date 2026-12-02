@@ -222,6 +222,15 @@ namespace KFTCTaxCAP.KioskSim.Preset
                         default: return string.Empty;
                     }
 
+                // 999998 리더기 상태 확인 — #3·#4만 채우고 나머지는 space(PRD §19.3). #9도 채우지 않는다.
+                case TelegramSchemas.ReaderStatusTransactionType:
+                    switch (fieldNumber)
+                    {
+                        case 3: return "0200";
+                        case 4: return TelegramSchemas.ReaderStatusTransactionType;
+                        default: return string.Empty;
+                    }
+
                 default:
                     return string.Empty;
             }

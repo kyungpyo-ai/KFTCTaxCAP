@@ -1393,7 +1393,7 @@ KioskSim은 서버·VAN 코드를 풀지 못한다.
       `ObservedIdentityStore`에 upsert(값은 로그에 넣지 않음). 로그는 "거래 확정" 한 줄 + 리더기별 상태 코드.
 - [x] **체크포인트 1** (`checkpoint-reviewer`, P53-1~P53-3 직후) — 특히 §7 저장소 미기록, 기존 4전문 응답 바이트 불변, 128바이트 보장
       경로(`000`/`R`/`E03`/`E04`/`E99`)를 diff와 하네스로 직접 확인.
-- [ ] **P53-4 KioskSim·스크립트** — KioskSim에 상태 확인 버튼과 응답 표시(`#7` + 리더기별 상태 코드·해설), `TelegramSchemas.cs`,
+- [x] **P53-4 KioskSim·스크립트** — KioskSim에 상태 확인 버튼과 응답 표시(`#7` + 리더기별 상태 코드·해설), `TelegramSchemas.cs`,
       `tools/spec_client.ps1`, README 갱신. KioskSim은 본 앱 코드를 참조하지 않는 독립 작성 원칙 그대로.
 - [ ] **P53-5 진단 하네스** — `--payment-flow-test`(또는 새 하네스)에 시나리오: 두 대 정상 / `08` / 1대 미사용 / 둘 다 미사용 `E04` /
       설정 화면 `E03` / 응답 없음 `R33` / DLL 실패 / 업무 실패인데 `#7=000` / 한 대 응답·한 대 무응답 `000` / 모두 무응답 `#7=R33` /

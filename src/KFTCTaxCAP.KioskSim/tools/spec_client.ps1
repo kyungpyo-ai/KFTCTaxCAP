@@ -3,13 +3,16 @@
 # 실제 키오스크처럼 501008/800000/902614 고정길이 전문을 127.0.0.1:8002로 보낸다.
 # 원캡이 먼저 실행되어 있어야 한다. 사용 예:
 #   powershell -ExecutionPolicy Bypass -File spec_client.ps1 -TxType 501008
+#   powershell -ExecutionPolicy Bypass -File spec_client.ps1 -TxType 999998   # 리더기 상태 확인(PRD §19)
 #
+# - 999998(리더기 상태 확인)은 공통부 70바이트만 보낸다 — #3=0200, #4=999998, 나머지는 전부 space(#9도 채우지
+#   않는다). 응답은 #7과 관계없이 항상 128바이트(#14~#19 리더기1·2 상태 코드/인증 식별 번호/모듈 ID).
 # - 프레임: [본문 길이 4자리 ASCII][본문]. 인코딩 CP949. 한 요청 = 한 TCP 연결.
 # - 아래 업무 필드 값은 테스트 값이다. 실제 키오스크는 연쇄 필드(902614 #11~#37 대부분, 800000 #15/#16)를
 #   앞 전문(501008/800000) 응답에서 가져와 채운다 — 규칙은 Protocol/TelegramChainMap.cs와 README.md 참고.
 # - 필드 위치·길이는 SPEC(전산설계서 POS-원캡, 2026-10-13판)과 Protocol/TelegramSchemas.cs가 정본이다.
 param(
-    [Parameter(Mandatory=$true)][ValidateSet("501008","800000","902614")][string]$TxType,
+    [Parameter(Mandatory=$true)][ValidateSet("501008","800000","902614","999998")][string]$TxType,
     [string]$MgmtNo = "",
     [int]$TimeoutSec = 180
 )
@@ -17,7 +20,8 @@ param(
 $ErrorActionPreference = "Stop"
 $cp949 = [System.Text.Encoding]::GetEncoding(949)
 
-$totalLen = @{ "501008" = 706; "800000" = 500; "902614" = 1500 }[$TxType]
+$totalLen = @{ "501008" = 706; "800000" = 500; "902614" = 1500; "999998" = 70 }[$TxType]
+$expectedRespLen = @{ "501008" = 706; "800000" = 500; "902614" = 1500; "999998" = 128 }[$TxType]
 
 # 본문 전체를 space로 초기화 (SPEC: 값이 없는 필드는 space로 채워 총 길이로 전문 생성)
 $body = New-Object byte[] $totalLen
@@ -49,14 +53,25 @@ $zeroFields = @{
     # #5 #11 #12 #13 #24 #25 #26 (7개)
     "800000" = @(@(16,3),@(59,2),@(61,7),@(68,2),@(261,12),@(273,12),@(285,4));
     # #5 #13 (2개)
-    "902614" = @(@(16,3),@(68,2))
+    "902614" = @(@(16,3),@(68,2));
+    # 999998은 0 고정 필드가 없다 — 체크 없는 필드는 N이어도 space(PRD §19.3)
+    "999998" = @()
 }
 foreach ($f in $zeroFields[$TxType]) {
     for ($i = 0; $i -lt $f[1]; $i++) { $body[$f[0] + $i] = 0x30 }
 }
 
-if ($MgmtNo -eq "") { $MgmtNo = "0EC0" + (Get-Random -Minimum 10000000 -Maximum 99999999).ToString() }
 $now = Get-Date
+
+if ($TxType -eq "999998") {
+    # ===== 999998 리더기 상태 확인 — 공통부만, #3·#4 외에는 space =====
+    Set-Field -Buffer $body -Pos 6  -Len 4  -Value "0200" -Numeric                # #3 전문 종별 코드(요청)
+    Set-Field -Buffer $body -Pos 10 -Len 6  -Value $TxType -Numeric               # #4 거래 구분 코드
+    if ($MgmtNo -ne "") { Write-Host "[999998] -MgmtNo는 무시합니다(#9는 채우지 않음 — PRD §19.3)" }
+    $MgmtNo = ""
+} else {
+
+if ($MgmtNo -eq "") { $MgmtNo = "0EC0" + (Get-Random -Minimum 10000000 -Maximum 99999999).ToString() }
 
 # ===== 공통부 (3전문 동일 레이아웃) =====
 Set-Field -Buffer $body -Pos 0  -Len 3  -Value "IGN"                              # #1 업무 구분
@@ -114,6 +129,8 @@ switch ($TxType) {
     }
 }
 
+}  # if 999998 else
+
 # ===== 프레임 전송 =====
 $lenBytes = $cp949.GetBytes($totalLen.ToString("D4"))
 $client = New-Object System.Net.Sockets.TcpClient
@@ -158,8 +175,34 @@ try {
     Write-Host ("[{0}] 응답 수신 ({1:N1}초) 본문={2}bytes  #3={3} #6={4} #7=[{5}] #9={6}" -f `
         $TxType, $sw.Elapsed.TotalSeconds, $bodyLen, $respType, $flag, $code, $mgmt)
 
+    if ($TxType -eq "999998") {
+        # PRD §19.7 판정 순서: ① #7이 E면 정보부를 읽지 않는다 ② 000이면 응답한 리더기 있음, R이면 모두 통신 불가
+        # ③ 리더기별 #14/#17이 R00·R08이면 정상, space면 미사용, 그 외 실패.
+        if ($bodyLen -ne $expectedRespLen) {
+            Write-Host ("    [경고] 응답 길이 {0}바이트 — 999998 응답은 항상 {1}바이트여야 한다(예외: 파싱 오류 E40~E43)" -f $bodyLen, $expectedRespLen) -ForegroundColor Red
+        }
+        $c7 = $code.Trim()
+        if ($c7 -eq "000")         { Write-Host "    판정: 응답한 리더기 있음(정상 여부는 리더기별 상태 코드)" }
+        elseif ($c7 -like "E*")    { Write-Host "    판정: 상태 확인을 하지 못함 — 정보부를 읽지 않음" }
+        elseif ($c7 -like "R*")    { Write-Host "    판정: 설정된 리더기 모두와 통신 불가" }
+        else                       { Write-Host "    판정: PRD §19.5에 없는 #7 값" }
+
+        if ($bodyLen -eq $expectedRespLen -and -not ($c7 -like "E*")) {
+            $slots = @(@(1, 14, 70, 73, 89), @(2, 17, 99, 102, 118))
+            foreach ($s in $slots) {
+                $sc  = $cp949.GetString($rb, $s[2], 3)
+                $aid = $cp949.GetString($rb, $s[3], 16).TrimEnd()
+                $mid = $cp949.GetString($rb, $s[4], 10).TrimEnd()
+                if ($sc.Trim() -eq "")                      { $verdict = "미사용" }
+                elseif ($sc -eq "R00" -or $sc -eq "R08")    { $verdict = "정상" }
+                else                                        { $verdict = "실패" }
+                Write-Host ("    리더기{0} #{1}=[{2}] {3}  인증 식별 번호=[{4}] 모듈 ID=[{5}]" -f $s[0], $s[1], $sc, $verdict, $aid, $mid)
+            }
+        }
+    }
+
     # 오류 응답(E41 등)은 공통부 70바이트만 올 수 있다 — 전문별 필드는 본문이 정상 길이일 때만 읽는다.
-    if ($bodyLen -eq $totalLen) {
+    if ($bodyLen -eq $totalLen -and $TxType -ne "999998") {
         if ($TxType -eq "800000") {
             Write-Host ("    #14 마스킹 카드번호=[{0}]" -f $cp949.GetString($rb, 70, 19))
         }

@@ -539,5 +539,116 @@ namespace KFTCTaxCAP.KioskSim.Protocol
         /// </summary>
         public static readonly TelegramSchema StatusInquiryResponseFixedPart =
             new TelegramSchema(StatusInquiryTransactionType, 80, BuildStatusInquiryResponseFixedFields());
+
+        // ------------------------------------------------------------------
+        // 바. 리더기 상태 확인 전문 (999998) — SPEC 반영 초안(PRD §19.8). POS↔원캡 구간 전용이며
+        // KFTCVAN·인터넷지로로 나가지 않는다. 원캡이 리더기 1·2에 상태체크를 보내 결과를 한 응답에 담는다.
+        //
+        // 요청은 공통부(#1~#13)만으로 70바이트, 개별부 없음. 원캡이 실제로 읽는 값은 #4(라우팅) 하나뿐이다.
+        // #9는 999999와 달리 채우지 않는다(찾을 원거래가 없다). SPEC 초안 표의 SET 장소: #0 kiosk, #3 kiosk·원캡,
+        // #4 kiosk, #7 원캡, #14~#19 원캡, 나머지는 체크 없음(→ kiosk가 space로 채움, SPEC p.5). 체크 없는 필드는
+        // 이 시뮬레이터의 분류 규칙(TelegramSetLocation 문서)대로 Kiosk + AlwaysBlank(공백 고정)로 둔다 — N 필드도
+        // 0이 아니라 space다(PRD §19.3 "그 외 space").
+        //
+        // 응답은 #7과 관계없이 항상 128바이트(공통부 70 + 리더기마다 상태 코드 AN3 · 인증 식별 번호 AN16 ·
+        // 모듈 ID AN10). 유일한 예외는 원캡 파싱 단계 오류(E40~E43 — 전문 종류를 확정하기 전이라 128 보장 밖).
+        // 연쇄 대상이 아니다(TelegramChainMap에 없음).
+        // ------------------------------------------------------------------
+
+        /// <summary>#4 거래 구분 코드 — 리더기 상태 확인 전용 코드 <c>999998</c>(PRD §19.2-7).</summary>
+        public const string ReaderStatusTransactionType = "999998";
+
+        /// <summary>응답 정보부 — 리더기1 상태 코드(AN3, POSITION 70).</summary>
+        public const int ReaderStatusReader1CodeFieldNumber = 14;
+        /// <summary>응답 정보부 — 리더기1 리더기 인증 식별 번호(AN16, POSITION 73).</summary>
+        public const int ReaderStatusReader1AuthIdFieldNumber = 15;
+        /// <summary>응답 정보부 — 리더기1 모듈 ID(AN10, POSITION 89).</summary>
+        public const int ReaderStatusReader1ModuleIdFieldNumber = 16;
+        /// <summary>응답 정보부 — 리더기2 상태 코드(AN3, POSITION 99).</summary>
+        public const int ReaderStatusReader2CodeFieldNumber = 17;
+        /// <summary>응답 정보부 — 리더기2 리더기 인증 식별 번호(AN16, POSITION 102).</summary>
+        public const int ReaderStatusReader2AuthIdFieldNumber = 18;
+        /// <summary>응답 정보부 — 리더기2 모듈 ID(AN10, POSITION 118).</summary>
+        public const int ReaderStatusReader2ModuleIdFieldNumber = 19;
+
+        /// <summary>999998 요청 본문 길이(공통부만).</summary>
+        public const int ReaderStatusRequestLength = 70;
+
+        /// <summary>999998 응답 본문 길이 — #7과 관계없이 항상 이 길이(PRD §19.4).</summary>
+        public const int ReaderStatusResponseLength = 128;
+
+        private const string ReaderStatusUncheckedNote =
+            "SPEC 초안 표(PRD §19.8)에 SET 장소 체크가 없다 — kiosk가 space로 채운다(SPEC p.5 \"O 체크 없는 필드는 " +
+            "space\"). 원캡은 읽지 않고 응답에 그대로 돌려준다.";
+
+        private static List<TelegramField> BuildReaderStatusCommonFields()
+        {
+            return new List<TelegramField>
+            {
+                new TelegramField(1, "업무 구분", TelegramRepresentation.A, 3, 0, TelegramSetLocation.Kiosk,
+                    ReaderStatusUncheckedNote, alwaysBlank: true),
+                new TelegramField(2, "요청기관 코드", TelegramRepresentation.N, 3, 3, TelegramSetLocation.Kiosk,
+                    ReaderStatusUncheckedNote, alwaysBlank: true),
+                new TelegramField(3, "전문 종별 코드", TelegramRepresentation.N, 4, 6, TelegramSetLocation.Kiosk,
+                    "SPEC 초안 표: kiosk·원캡 둘 다 체크 — 요청 시 kiosk가 \"0200\", 응답 시 원캡이 \"0210\"으로 채운다."),
+                new TelegramField(4, "거래 구분 코드", TelegramRepresentation.N, 6, 10, TelegramSetLocation.Kiosk,
+                    $"필수 — SPEC 초안 표: kiosk 체크. \"{ReaderStatusTransactionType}\"을 SET한다. 원캡이 실제로 읽는 유일한 값(라우팅)."),
+                new TelegramField(5, "상태 코드", TelegramRepresentation.N, 3, 16, TelegramSetLocation.Kiosk,
+                    ReaderStatusUncheckedNote, alwaysBlank: true),
+                new TelegramField(6, "송·수신 FLAG", TelegramRepresentation.AN, 1, 19, TelegramSetLocation.Kiosk,
+                    ReaderStatusUncheckedNote, alwaysBlank: true),
+                new TelegramField(7, "응답 코드", TelegramRepresentation.AN, 3, 20, TelegramSetLocation.OneCap,
+                    "SPEC 초안 표: 원캡 체크. 요청 시 space. 설정된 리더기 중 1대 이상 응답 → \"000\"(응답 내용이 실패여도), " +
+                    "모두 무응답 → 리더기1 상태 코드(리더기1 미사용이면 리더기2), 상태 확인 불가 → E03/E04/E99(정보부 전부 space)."),
+                new TelegramField(8, "전송 일시", TelegramRepresentation.N, 12, 23, TelegramSetLocation.Kiosk,
+                    ReaderStatusUncheckedNote, alwaysBlank: true),
+                new TelegramField(9, "은행/센터 전문 관리 번호", TelegramRepresentation.AN, 12, 35, TelegramSetLocation.Kiosk,
+                    "채우지 않음 — 원캡이 사용하지 않음(SPEC 초안 □(#9)). 값이 있어도 원캡은 사용하지 않고 응답에 그대로 " +
+                    "돌려준다. 999999와 달리 찾을 원거래가 없다.", alwaysBlank: true),
+                new TelegramField(10, "이용기관/센터 전문 관리 번호", TelegramRepresentation.AN, 12, 47, TelegramSetLocation.Kiosk,
+                    ReaderStatusUncheckedNote, alwaysBlank: true),
+                new TelegramField(11, "이용기관 발행기관 분류코드", TelegramRepresentation.N, 2, 59, TelegramSetLocation.Kiosk,
+                    ReaderStatusUncheckedNote, alwaysBlank: true),
+                new TelegramField(12, "이용기관 지로 번호", TelegramRepresentation.N, 7, 61, TelegramSetLocation.Kiosk,
+                    ReaderStatusUncheckedNote, alwaysBlank: true),
+                new TelegramField(13, "FILLER (응답 코드 구분)", TelegramRepresentation.N, 2, 68, TelegramSetLocation.Kiosk,
+                    ReaderStatusUncheckedNote, alwaysBlank: true),
+            };
+        }
+
+        /// <summary>리더기 상태 확인 요청 전문(999998). 총 길이 70바이트, 개별부 없음.</summary>
+        public static readonly TelegramSchema ReaderStatusRequest =
+            new TelegramSchema(ReaderStatusTransactionType, ReaderStatusRequestLength, BuildReaderStatusCommonFields());
+
+        private static List<TelegramField> BuildReaderStatusResponseFields()
+        {
+            const string codeNote =
+                "SPEC 초안 표: 원캡 체크. R00(정상)·R08(IC 카드 삽입되어 있음)은 정상, 그 외 R 코드는 실패(SPEC 3장 3) " +
+                "리더기 관련 오류), space 3자리는 미사용(리더기 설정의 포트가 미사용).";
+            const string authIdNote =
+                "SPEC 초안 표: 원캡 체크. 리더기가 응답한 경우(상태 코드 R00~R23) 리더기 응답 값 그대로" +
+                "(H/W 모델명 12 + F/W 버전 4). 그 외에는 space.";
+            const string moduleIdNote =
+                "SPEC 초안 표: 원캡 체크. 리더기가 응답한 경우(상태 코드 R00~R23) 리더기 응답 값 그대로. 그 외에는 space.";
+
+            var fields = BuildReaderStatusCommonFields();
+            fields.Add(new TelegramField(ReaderStatusReader1CodeFieldNumber, "리더기1 상태 코드",
+                TelegramRepresentation.AN, 3, 70, TelegramSetLocation.OneCap, codeNote));
+            fields.Add(new TelegramField(ReaderStatusReader1AuthIdFieldNumber, "리더기1 리더기 인증 식별 번호",
+                TelegramRepresentation.AN, 16, 73, TelegramSetLocation.OneCap, authIdNote));
+            fields.Add(new TelegramField(ReaderStatusReader1ModuleIdFieldNumber, "리더기1 모듈 ID",
+                TelegramRepresentation.AN, 10, 89, TelegramSetLocation.OneCap, moduleIdNote));
+            fields.Add(new TelegramField(ReaderStatusReader2CodeFieldNumber, "리더기2 상태 코드",
+                TelegramRepresentation.AN, 3, 99, TelegramSetLocation.OneCap, codeNote));
+            fields.Add(new TelegramField(ReaderStatusReader2AuthIdFieldNumber, "리더기2 리더기 인증 식별 번호",
+                TelegramRepresentation.AN, 16, 102, TelegramSetLocation.OneCap, authIdNote));
+            fields.Add(new TelegramField(ReaderStatusReader2ModuleIdFieldNumber, "리더기2 모듈 ID",
+                TelegramRepresentation.AN, 10, 118, TelegramSetLocation.OneCap, moduleIdNote));
+            return fields;
+        }
+
+        /// <summary>리더기 상태 확인 응답 전문(999998). 총 길이 128바이트(#7과 관계없이 고정).</summary>
+        public static readonly TelegramSchema ReaderStatusResponse =
+            new TelegramSchema(ReaderStatusTransactionType, ReaderStatusResponseLength, BuildReaderStatusResponseFields());
     }
 }
