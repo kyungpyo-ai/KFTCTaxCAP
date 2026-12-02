@@ -25,3 +25,6 @@ rtms_test_*/
 
 # make_installer.ps1 -Dev 산출물(개발용 설치 파일·업데이트 zip, 7차 Phase 47) — delivery\와 섞지 않는다.
 installer/dev_out/
+
+# 배포·제출 산출물 보관 폴더(설치 파일·보안인증 제출본·테스트 묶음) — 저장소에 올리지 않는다(2026-12-02).
+delivery/

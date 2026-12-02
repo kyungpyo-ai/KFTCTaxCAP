@@ -10171,3 +10171,161 @@ internal static class PosResponseCodeCatalog
 
 **검증(메인)**: `dotnet build` 경고 0·오류 0(본 앱·KioskSim). `--field-chain-converter-test` 종합 통과(잔여 납부할 금액·표 대조 포함),
 `--receipt-print-test self` 종합 통과(payment-chain ⑧ 포함), `--payment-flow-test` 209/0. 원캡 중계 경로(`Services/Payment/`·`PosSocketServer`) 변경 없음.
+
+
+---
+
+# Phase 53 — 리더기 상태 확인 전문 `999998` (PRD §19)
+
+> 작성 2026-12-02. 근거: PRD §19(전문 계약 정본)·§6.2(상태체크 성공 판정 `00`/`08`)·§3.4(999999, 독립 경로·응답 조립 패턴),
+> ROADMAP Phase 53, SPEC `spec/국세 베리어프리 키오스크용 전산설계서(POS-원캡)_20261120.pdf` 2장 "마"(p.20~22)·3장 3)(p.26~27),
+> 리더기 SPEC §3.2 `[71]`(`StatusResponseParser`). 메인 세션 = Opus, 구현 위임도 Opus(2026-11-02 규칙).
+
+## 공통 규칙
+
+- **기존 4전문(501008·800000·902614·999999) 응답 바이트 무변경.** 999999의 `E03`/`E99` 70바이트 응답도 그대로(PRD §19.2-10).
+- **§7 직전 거래 저장소(`LastTransactionResponseStore`)에 999998을 쓰지 않는다.** 분기는 `PaymentOrchestrator.ProcessAsync`의 3전문
+  `switch`·저장 코드보다 **앞**에 둔다(999999 `HandleStatusInquiry`와 같은 자리).
+- **`Services/Reader/` 변경은 `IReaderEndpoint`에 메서드 1개 추가뿐**이다(아래 P53-3). 결제 경로의 리더기 인터페이스에 상태체크가
+  없기 때문이다(현재 `RunIntegrityCheckAsync`·`SendCardReadCommandAsync`·`SendInvalidationInit(Async)`만 있음). 구현은 이미 있는
+  `ReaderService.SendStatusCommandAsync`로 위임하고, `ReaderService`·`StatusCommandOutcome`·`StatusResponseParser`는 고치지 않는다.
+  (ROADMAP 핵심 제약의 "고치지 않는다"를 이 범위로 정정해 함께 기록한다.)
+- 전문 코드 리터럴(`"R33"` 등)은 `PosResultCodeMapper` 한 곳에만(P17-4 규칙). 999998 거래구분 리터럴은 새 스키마 상수 한 곳에만.
+- KioskSim은 본 앱을 참조하지 않는다(P19-2) — 스키마·코드표를 독립 작성.
+- 검증 구간: V1(Task마다 메인이 diff 읽기 + 해당 하네스 재실행) → V2 체크포인트 1(새 `checkpoint-reviewer`, 중립 프롬프트) → V3 P53-6.
+- 세션 구간: S1 구현 에이전트 1개가 P53-1~P53-3을 순서대로(같은 스키마·매퍼·처리 클래스를 이어서 다루므로 문맥을 나누면 손해),
+  수정은 같은 에이전트에 SendMessage. S2 P53-4·P53-5는 새 에이전트 1개(KioskSim 독립 작성 원칙상 본 앱 구현 문맥을 넘기지 않는다 —
+  PRD §19만 준다). S3 체크포인트는 새 에이전트.
+
+| Task | 담당 | 모델 | 이유 |
+|---|---|---|---|
+| P53-1 전문 계층 | csharp-wpf-developer | Opus | 스키마·응답 조립 — 명세 완결 |
+| P53-2 응답 코드 | 〃 | Opus | 매퍼·카탈로그·장애 알림 카탈로그 동기화 |
+| P53-3 처리 흐름 | 〃 | Opus | 큐·게이트·폴백 경로, 동시 송신 |
+| 체크포인트 1 | checkpoint-reviewer | Opus | 새 문맥 독립 검증 |
+| P53-4 KioskSim·스크립트 | csharp-wpf-developer(새 에이전트) | Opus | 독립 작성 |
+| P53-5 진단 하네스 | 〃 | Opus | 시나리오 작성 + 회귀 |
+| P53-6 통합 검증 | 직접 | Opus | 실기·로그 확인, 사용자 확인 |
+
+## P53-1. 전문 계층 (`Protocol/Pos/`)
+
+- **`Protocol/Pos/Schemas/ReaderStatusInquirySchema.cs`** (새 파일, `TransactionStatusInquirySchema`와 같은 구성):
+  - `FixedTransactionType = "999998"`.
+  - 요청 스키마 `CreateRequest()` — 공통부 `#1`~`#13`, 70바이트(`PosCommonHeader` 재사용). Owner: `#3` Kiosk|OneCap, `#4` Kiosk,
+    `#7` OneCap, 나머지 Kiosk(echo, `#9` 포함 — 원캡이 읽지 않음).
+  - 응답 스키마 `ResponseSchema`(정적, 128바이트) — 공통부 + `#14` AN3(70) · `#15` AN16(73) · `#16` AN10(89) · `#17` AN3(99) ·
+    `#18` AN16(102) · `#19` AN10(118). 필드 번호 상수(`Reader1StatusCodeFieldNumber` 등)를 둔다. 선언 순서 주의(999999 스키마 주석의
+    정적 초기화 순서 결함 전례).
+- `PosSchemaRegistry.AllSchemas`에 요청 스키마 등록, `ValidateAtStartup`에서 `ReaderStatusInquirySchema.ResponseSchema`도 접근해
+  기동 시 검증.
+- **응답 조립 `ReaderStatusInquiryResponseTelegram`**(`IPosOutboundResponse`, `PosInquiryResponseTelegram.Build` 패턴):
+  - `Build(PosRequestTelegram request, string resultCode, ReaderStatusSlot reader1, ReaderStatusSlot reader2)` — 128바이트 버퍼를 space로
+    채우고 요청 70바이트 복사 → `#3`=`0210`, `#7`, 정보부 기록. `ReaderStatusSlot`은 (상태 코드, 인증 식별 번호, 모듈 ID) 세 문자열의
+    값 객체이고 `Unused`(전부 빈 값) 정적 인스턴스를 둔다. `Protocol` 계층이라 리더기 결과 타입(`StatusCommandOutcome`)을 모른다 —
+    문자열만 받는다.
+  - `BuildFailure(PosRequestTelegram request, string resultCode)` — 정보부 전부 space(`E03`/`E04`/`E99`용).
+  - `BodyForLog`/`ToFrame`/`ClearBody` 등 인터페이스 계약은 `PosInquiryResponseTelegram`과 같게. 요청 복사본은 `SecureClear`.
+  - 정보부에 `0x00`이 들어가지 않는다(빈 값은 space).
+- **Task 테스트**: 빌드 경고 0. 새 자가진단 함수(P53-5에서 하네스에 편입)로 POSITION 연속성·총 128·`Build`/`BuildFailure` 바이트
+  (요청 공통부 echo, `#3`=`0210`, 빈 칸 space) 확인. **메인 확인**: POSITION 표가 PRD §19.4와 같은지.
+
+## P53-2. 응답 코드
+
+- **`PosResultCodeMapper`** (`Services/Payment/`):
+  - `ToReaderStatusCode(StatusCommandOutcome outcome)` → 상태 코드 3자리:
+    `Success`/`BusinessFailure` → `"R" + ResponseCode`(2자리 검증, 기존 `FormatReaderBusinessFailureCode` 재사용 — `R00`/`R08` 포함),
+    `DllCallFailure` → 기존 `DllResultName` 매핑(`R24`~`R29`, 그 밖 `R31`) — **카드리딩용 분기와 같은 표를 공유**하도록 내부 함수로
+    뽑는다(값이 어긋나지 않게), `CommunicationError` → `R30`, `Timeout` → **`R33`**(신규 — `ReaderStatusNoResponseCode` 속성 하나로).
+  - `IsReaderResponded(StatusCommandOutcome)` 성격의 판정(= `Success` 또는 `BusinessFailure`)은 처리 클래스(P53-3)가 `outcome.Kind`로
+    직접 판정해도 된다 — 코드 문자열 앞 글자로 판정하지 않는다.
+  - 카드리딩의 리더기 Timeout은 여전히 `E02`(기존 `ToTelegramCode(CardReadCommandOutcome)`의 예외 throw 유지).
+- **`PosResponseCodeCatalog`**: `R33` = "리더기 응답 없음(시간 초과, 리더기 상태 확인 전문 관련)"(PRD §19.8 문구). 원캡 R 개수 33 → 34.
+- **KioskSim `Protocol/ResponseCodeCatalog.cs`**: 같은 `R33` 문구.
+- **`docs/operations/fault_alert_catalog.md`** — 코드보다 먼저 고친다(CLAUDE.md 3차 범위 규칙): §2.1 표에 `R33` 행(리더기 응답 없음,
+  알림 `Y`, 근거 "999998에서 설정된 리더기 모두 무응답일 때만 `#7`에 실림 — 전원·케이블 이상"), §7 변경 이력에 2026-12-02 행. 판정은
+  기존 `R30`과 같은 즉시 알림이다(새 조건값을 만들지 않음 — 다르게 둘 근거가 없다). 이어서 `Services/Diagnostics/FaultAlertJudge.cs`의
+  코드 분기(`"R30" => AlertDecision.Immediate("리더기 통신 오류")` 옆)에 `"R33" => AlertDecision.Immediate("리더기 응답 없음")`을 넣는다
+  (카탈로그 §4 "새 코드를 추가할 때" 절차). `R33`은 999998 `#7`에만 실리므로 결제 경로 알림 동작은 바뀌지 않는다.
+- **Task 테스트**: `--response-code-test` 갱신 후 PASS — 개수 R 34, `R00`~`R33` 전부 IsKnown, `R33` 문구. 매퍼 단위 확인(Success
+  `00`→`R00`, `08`→`R08`, BusinessFailure `13`→`R13`, DLL `READER_ERR_PORT_OPEN_FAIL`→`R28`, 미지정 DLL→`R31`, CommunicationError→`R30`,
+  Timeout→`R33`). `R33` 리터럴이 매퍼 밖에 없음(Scenario25 방식 grep 검사 추가). **메인 확인**: 카드리딩 매핑 표를 공유로 뽑으면서
+  카드리딩 결과 코드가 바뀌지 않았는지 diff로.
+
+## P53-3. 처리 흐름 (`Services/Payment/`, `Services/Reader/IReaderEndpoint`)
+
+- **`IReaderEndpoint.SendStatusCommandAsync(TimeSpan timeout)` 추가** → `ReaderEndpoint`는 `_reader.SendStatusCommandAsync(timeout)` 위임.
+  구현체 전부 갱신: `FakeReaderEndpoint`(시나리오별 결과를 지정할 수 있게 — 예: `StatusOutcome` 속성/큐, 호출 횟수 `StatusCallCount`),
+  `FakeKeyDownloadReaderEndpoint`·`MemoryResidueSelfHarness` 안의 구현(사용 안 하면 `NotSupportedException`이 아니라 무해한 기본값).
+- **`ReaderStatusInquiryHandler`** (새 파일, `internal sealed`, 인스턴스 필드에 거래 간 가변 상태 없음):
+  - 생성자: `IReadOnlyList<IReaderEndpoint>`(인덱스 0=리더기1, 1=리더기2), `Func<ReaderSettings>`, `ObservedIdentityStore`.
+    `PaymentOrchestrator`가 이미 가진 것을 넘긴다(새 정적 접근 금지).
+  - `HandleAsync(PosRequestTelegram request, string txId)`:
+    1. 설정 읽기 → 포트가 `미사용`(`ComPortFormat.ToPortNumber(port) <= 0`)이 아닌 리더기만 대상(결제 경로 `RunCardTransactionAsync`의
+       후보 결정과 같은 규칙). 대상 0대 → `BuildFailure(E04)`.
+    2. 대상 리더기에 `SendStatusCommandAsync(5초)`를 **동시에**(`Task.WhenAll`). 타임아웃 값은 기존 `IntegrityCommandTimeout`과 같은 5초를
+       공용 상수로(어긋나지 않게).
+    3. 리더기별 슬롯: 대상 아님 → `Unused`; 결과 → 상태 코드 = 매퍼, `Success`/`BusinessFailure`면 인증 식별 번호·모듈 ID 원문, 그 외 빈 값.
+    4. `#7`: 대상 중 하나라도 `Success`/`BusinessFailure`면 `000`, 아니면 리더기1 슬롯 코드(리더기1이 대상 아님이면 리더기2).
+    5. `Success`인 리더기는 `_observedIdentityStore.Upsert(endpoint.ComPortDisplay, ReaderAuthIdKey, readerAuthId)`(값 로그 금지).
+    6. 로그: `FileLogger.Info(Payment, "[ReaderStatusInquiry] 리더기 상태 확인 — 리더기1={code1} 리더기2={code2}", code: #7, txId)` 한 줄 +
+       "거래 확정" 한 줄(`#7`). 상태 코드가 space면 `미사용`으로 적는다. 인증 식별 번호·모듈 ID는 로그에 넣지 않는다.
+  - 예외는 잡지 않고 올린다 → 아래 `E99` 폴백이 128바이트로 응답.
+- **`PaymentOrchestrator.ProcessAsync`**:
+  - 설정 화면 게이트: `request.TransactionTypeCode == ReaderStatusInquirySchema.FixedTransactionType`이면
+    `ReaderStatusInquiryResponseTelegram.BuildFailure(request, E03)`을 반환(로그 줄은 기존과 같게). 반환형이 이미 `IPosOutboundResponse`라 그대로 맞는다.
+  - 999999 분기 바로 아래에 999998 분기 → `_readerStatusInquiryHandler.HandleAsync`. 3전문 `switch`·§7 저장 코드에 닿지 않는다.
+- **`TransactionQueue.WorkerLoop` 예외 폴백**: 999998이면 `ReaderStatusInquiryResponseTelegram.BuildFailure(item.Request, E99)`, 그 밖은 기존
+  `PosResponseTelegram.Failure`. 분기는 거래구분 상수 비교 한 줄로(큐가 전문 형식을 해석하지 않는다는 원칙 — 응답 조립은 Protocol 쪽 메서드에 맡김).
+- `App`의 `PaymentOrchestrator` 생성부는 시그니처가 바뀌면 함께 고친다(핸들러는 오케스트레이터 생성자 안에서 만든다 — 외부 배선 최소).
+- **Task 테스트**: 빌드 경고 0, `--payment-flow-test` 기존 28개 시나리오 전부 PASS(회귀), `--pos-client-test` 기존 시나리오 PASS.
+  **메인 확인**: diff에서 §7 저장 경로 밖 분기인지, 게이트·폴백 외 기존 응답 경로 변경 없음.
+
+## 체크포인트 1 — `checkpoint-reviewer` (P53-1~P53-3 직후)
+
+중립 프롬프트(diff 범위 + 이 절 + PRD §19·§3.4·§6.2 + SPEC PDF 경로). 특히:
+- 응답이 모든 경로(`000`/`R`/`E03`/`E04`/`E99`)에서 128바이트이고 정보부 빈 칸이 space인지(`0x00` 없음).
+- 999998이 §7 저장소에 기록되지 않는지, 999999·3전문 응답 바이트·카드리딩 결과 코드가 그대로인지.
+- `#7` 규칙(응답 1대라도 → `000`, 업무 실패 응답 포함 / 모두 무응답 → 리더기1 코드, 미사용이면 리더기2)과 상태 코드 매핑이 PRD §19.4·§19.5와 같은지.
+- 리더기 동시 송신이 큐 워커 안에서만 일어나는지, 인증 식별 번호가 로그에 남지 않는지, 코드 리터럴 위치 규칙.
+
+## P53-4. KioskSim·스크립트 (`src/KFTCTaxCAP.KioskSim/`)
+
+- `Protocol/TelegramSchemas.cs`: `ReaderStatusRequest`(70, `#4` 필수 `999998`, `#9` 설명 "채우지 않음 — 원캡이 사용하지 않음"),
+  `ReaderStatusResponse`(128, `#14`~`#19`). SET 장소 설명은 PRD §19.8 표와 같게.
+- `Forms/MainForm.cs`: 상단 전문 버튼에 "리더기 상태 확인(999998)" 추가 — 999999 버튼과 같은 방식(스키마 선택 + 그리드). 응답 표시:
+  `#7` 해설 + 리더기1/2 상태 코드와 해설(`ResponseCodeCatalog`), 상태 코드가 space면 "미사용". 연쇄 대상 아님(`TelegramChainMap` 무변경).
+- `tools/spec_client.ps1`: `-TxType`에 `999998` 추가(70바이트 요청, 응답의 `#7`·`#14`·`#17` 출력).
+- README: 999998 절(PRD §19.7 POS 판정 순서 그대로).
+- **Task 테스트**: KioskSim `.sln` 빌드 경고 0, 실행 중인 원캡에 KioskSim·`spec_client.ps1`로 999998 왕복(리더기 없이도 `E04` 또는 `R` 응답 128바이트).
+
+## P53-5. 진단 하네스
+
+- **`--payment-flow-test`(`PaymentFlowTestScenarios`)**에 시나리오 추가(`FakeReaderEndpoint`, 응답 길이 128을 모든 시나리오에서 확인):
+  1. 두 대 정상(`00`/`00`) → `#7=000`, `R00`/`R00`, 인증 식별 번호·모듈 ID 원문, `ObservedIdentityStore` upsert 2건
+  2. 카드 꽂힘(`08`) → `000`, `R08`
+  3. 리더기2 미사용 → `000`, `#17`~`#19` space, 리더기2 호출 0회
+  4. 둘 다 미사용 → `E04`, 정보부 전부 space, 호출 0회
+  5. 설정 화면 열림 → `E03` 128바이트, 리더기 호출 0회
+  6. 리더기1 응답 없음(Timeout)·리더기2 정상 → `000`, `R33`/`R00`
+  7. 업무 실패만(`13`, 리더기2 미사용) → `000`, `R13`, 인증 식별 번호 채워짐
+  8. 두 대 무응답 → `#7=R33`, `R33`/`R33`
+  9. 리더기1 Timeout·리더기2 DLL `PORT_OPEN_FAIL` → `#7=R33`(리더기1 코드), `R33`/`R28`
+  10. 리더기1 미사용·리더기2 통신 오류 → `#7=R30`(리더기2 코드)
+  11. 핸들러 예외(가짜가 throw) → 큐 폴백 `E99` 128바이트(큐를 거치는 형태로 — 기존 `ProcessorException` 계열 시나리오 방식)
+  12. **902614(가짜 승인) → 999998 → 999999(902614의 `#9`) → 999999가 902614 응답을 그대로 돌려줌(§7 미기록 확인)**
+  13. 두 리더기 명령이 동시에 나가는지(가짜 지연 각 3초 → 전체 5초 미만)
+- `R33`·`999998` 리터럴 위치 grep 검사(P53-2)도 이 하네스에 넣는다.
+- **`--pos-client-test`(`PosClientTestScenarios`)**: Scenario10 — 실제 `App.Orchestrator`에 소켓으로 999998을 보내 128바이트 응답과
+  `#7`·`#14`·`#17`을 로그로 남긴다(판정은 길이·형식만 자동, 값은 사람이 로그로 — 실제 리더기 연결 상태에 따라 다르므로).
+- **Task 테스트**: 새 시나리오 전부 PASS + 기존 전부 PASS. `--response-code-test` PASS.
+
+## P53-6. 통합 검증 (메인 + 사용자)
+
+- 실기(리더기 연결): KioskSim·`spec_client.ps1`·`--pos-client-test`로 999998 — ① 정상(`R00`, 인증 식별 번호가 리더기 설정 화면
+  상태체크 결과와 같은지) ② IC 카드 꽂은 채(`R08`) ③ 케이블 뺀 채(`R33` 또는 DLL 코드 — 실제 어느 코드가 나오는지 기록) ④ 리더기 설정
+  화면을 연 채(`E03`).
+- 결제 중 999998: 902614 진행 중에 보내면 그 거래가 끝난 뒤 응답하는지, 이어서 999999가 902614 응답을 돌려주는지.
+- 로그 파일(`KFTCTaxCAP{yyMMdd}.log`)에서 리더기별 코드 줄·거래 확정 줄 확인, 인증 식별 번호 미기록 확인.
+- 회귀: `--payment-flow-test`, `--pos-client-test`, `--pos-client-resilience-test`, `--response-code-test`, `--log-file-reader-test`.
+  관리자 권한으로 실행 중인 앱 처리는 메모리 규칙대로(세션 확인 없이 종료 금지).
+- 결과를 이 문서 "Phase 53 결과"와 ROADMAP 체크박스에 기록. SPEC "바" 절 반영·POS 통보는 사용자와 따로 정한다.

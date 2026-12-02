@@ -1365,7 +1365,8 @@ KioskSim은 서버·VAN 코드를 풀지 못한다.
   Phase에서 가장 위험한 회귀라 P53-5에 전용 시나리오를 둔다.
 - 결제 알림창·무결성 체크·카드리딩·VAN 호출·키오스크 ID 검사(`E06`)를 거치지 않는다. 999999와 같이 독립 경로다.
 - 리더기 명령은 기존 `TransactionQueue` 워커 안에서만 보낸다(결제와 겹치지 않음). `ReaderSerial.dll` 연동 코드(`Services/Reader/`)는
-  기존 `IReaderEndpoint.SendStatusCommandAsync`·`StatusCommandOutcome`·`StatusResponseParser`를 그대로 쓰고 고치지 않는다.
+  기존 `ReaderService.SendStatusCommandAsync`·`StatusCommandOutcome`·`StatusResponseParser`를 그대로 쓰고 고치지 않는다. 바뀌는 것은
+  결제 경로 인터페이스 `IReaderEndpoint`에 `SendStatusCommandAsync` 1개를 더하는 것뿐이다(지금은 상태체크가 없음 — development_plan P53-3).
 
 ### 확정 사항 (2026-12-02 사용자 확정, PRD §19.2)
 
