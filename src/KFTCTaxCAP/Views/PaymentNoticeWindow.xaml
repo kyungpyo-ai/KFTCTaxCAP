@@ -143,6 +143,13 @@
             <!-- ===== 문구 크로스페이드 레이어 ===== -->
             <StackPanel x:Name="TextPanelA" Canvas.Left="0" Canvas.Top="38" Width="750" Opacity="1"
                         HorizontalAlignment="Center">
+                <!-- 2026-12-02 보안인증 수정사항 3: 응답코드 12(IC 카드를 MS로 긁음) 재요청 상태에서만 보이는 경고 배지 -->
+                <Border x:Name="TextABadge" HorizontalAlignment="Center" Visibility="Collapsed"
+                        Background="#FDECEC" BorderBrush="#F5B5B5" BorderThickness="1" CornerRadius="14"
+                        Padding="14,4,16,5" Margin="0,0,0,10">
+                    <TextBlock FontFamily="{StaticResource PretendardFontFamily}" FontSize="17" FontWeight="Bold"
+                               Foreground="#D93025" Text="⚠  IC 우선 거래"/>
+                </Border>
                 <TextBlock x:Name="TextAKr1" HorizontalAlignment="Center" TextAlignment="Center"
                            FontFamily="{StaticResource PretendardFontFamily}" FontSize="27" FontWeight="Bold"
                            Foreground="{StaticResource TitleTextBrush}"/>
@@ -160,6 +167,13 @@
 
             <StackPanel x:Name="TextPanelB" Canvas.Left="0" Canvas.Top="38" Width="750" Opacity="0"
                         HorizontalAlignment="Center">
+                <!-- 2026-12-02 보안인증 수정사항 3: 응답코드 12(IC 카드를 MS로 긁음) 재요청 상태에서만 보이는 경고 배지 -->
+                <Border x:Name="TextBBadge" HorizontalAlignment="Center" Visibility="Collapsed"
+                        Background="#FDECEC" BorderBrush="#F5B5B5" BorderThickness="1" CornerRadius="14"
+                        Padding="14,4,16,5" Margin="0,0,0,10">
+                    <TextBlock FontFamily="{StaticResource PretendardFontFamily}" FontSize="17" FontWeight="Bold"
+                               Foreground="#D93025" Text="⚠  IC 우선 거래"/>
+                </Border>
                 <TextBlock x:Name="TextBKr1" HorizontalAlignment="Center" TextAlignment="Center"
                            FontFamily="{StaticResource PretendardFontFamily}" FontSize="27" FontWeight="Bold"
                            Foreground="{StaticResource TitleTextBrush}"/>

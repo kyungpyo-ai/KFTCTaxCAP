@@ -467,8 +467,10 @@ public partial class App : Application
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--notice-card-test")
         {
             // 개발용(2026-11-11): 카드 요청(IC) 상태로 고정해 띄운다 — 맨 앞 유지·결제 화면 잠금 확인용. `lock`이면 차단막까지.
-            var vm = new PaymentNoticeViewModel { State = PaymentNoticeState.IcCardRequest };
-            var window = new PaymentNoticeWindow(vm) { LockScreen = args.Length > 1 && args[1].ToLowerInvariant() == "lock" };
+            // `retry`면 응답코드 12 뒤 IC 재삽입 안내 상태(2026-12-02 보안인증 수정사항 3).
+            bool retry = System.Linq.Enumerable.Any(System.Linq.Enumerable.Skip(args, 1), a => a.ToLowerInvariant() == "retry");
+            var vm = new PaymentNoticeViewModel { State = retry ? PaymentNoticeState.IcRetryCardRequest : PaymentNoticeState.IcCardRequest };
+            var window = new PaymentNoticeWindow(vm) { LockScreen = System.Linq.Enumerable.Any(System.Linq.Enumerable.Skip(args, 1), a => a.ToLowerInvariant() == "lock") };
             MainWindow = window;
             vm.Canceled += (_, _) => window.Close();
             window.Show();

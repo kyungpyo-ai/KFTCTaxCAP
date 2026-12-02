@@ -70,6 +70,10 @@ public partial class PaymentNoticeWindow : Window
     private const double DefaultTextTop = 38;
     private const double PinEntryTextTop = 100;
 
+    // 2026-12-02 보안인증 수정사항 3 — IC 재삽입 안내(응답코드 12) 상태는 문구 위에 경고 배지가 한 줄 더 붙으므로
+    // 문구 묶음을 위로 올리고(영문은 한 줄로 줄였다) 카드 그림과 겹치지 않게 한다.
+    private const double IcRetryTextTop = 18;
+
     private readonly PaymentNoticeViewModel _viewModel;
     private readonly PaymentNoticeKeyboardHook _keyboardHook;
     private EventHandler? _dispatcherShutdownHandler;
@@ -86,6 +90,7 @@ public partial class PaymentNoticeWindow : Window
     // IC/MS 중 어느 쪽 채널을 보여줄지 직전 카드 상태로 판단해야 한다. 기본값은 IC(가장 흔한 경로).
     private PaymentNoticeState _lastCardState = PaymentNoticeState.IcCardRequest;
 
+
     /// <summary>
     /// 결제 화면 잠금(가맹점 설정 <c>KEYIN_DIM</c>) — true면 알림창이 떠 있는 동안 바깥 클릭 차단막을 깐다(<see cref="PaymentNoticeTopmostGuard"/>).
     /// <see cref="Window.Show"/> 전에 정한다. 맨 앞 유지 자체는 이 값과 무관하게 항상 동작한다.
@@ -100,12 +105,13 @@ public partial class PaymentNoticeWindow : Window
         int stateIndex = 0;
         timer.Tick += (_, _) =>
         {
-            stateIndex = (stateIndex + 1) % 4;
+            stateIndex = (stateIndex + 1) % 5;
             _viewModel.State = stateIndex switch
             {
                 0 => PaymentNoticeState.IcCardRequest,
                 1 => PaymentNoticeState.FallbackCardRequest,
-                2 => PaymentNoticeState.PinEntry,
+                2 => PaymentNoticeState.IcRetryCardRequest, // 2026-12-02 보안인증 수정사항 3(응답코드 12)
+                3 => PaymentNoticeState.PinEntry,
                 _ => PaymentNoticeState.VanProcessing,
             };
         };
@@ -363,8 +369,8 @@ public partial class PaymentNoticeWindow : Window
             SetOpacity(ReaderImage, 1);
             SetOpacity(ProcessingRing, 1);
 
-            ApplyText(TextAKr1, TextAKr2, TextAEn1, TextAEn2, state);
-            Canvas.SetTop(TextPanelA, state == PaymentNoticeState.PinEntry ? PinEntryTextTop : DefaultTextTop);
+            ApplyText(TextABadge, TextAKr1, TextAKr2, TextAEn1, TextAEn2, state);
+            Canvas.SetTop(TextPanelA, TextTopFor(state));
             TextPanelA.Opacity = 1;
             TextPanelB.Opacity = 0;
             _isTextAFront = true;
@@ -430,13 +436,13 @@ public partial class PaymentNoticeWindow : Window
         _isTextAFront = !_isTextAFront;
         if (ReferenceEquals(backText, TextPanelA))
         {
-            ApplyText(TextAKr1, TextAKr2, TextAEn1, TextAEn2, state);
+            ApplyText(TextABadge, TextAKr1, TextAKr2, TextAEn1, TextAEn2, state);
         }
         else
         {
-            ApplyText(TextBKr1, TextBKr2, TextBEn1, TextBEn2, state);
+            ApplyText(TextBBadge, TextBKr1, TextBKr2, TextBEn1, TextBEn2, state);
         }
-        Canvas.SetTop(backText, isPin ? PinEntryTextTop : DefaultTextTop);
+        Canvas.SetTop(backText, TextTopFor(state));
 
         // 이전 상태의 효과 정리 후 새 상태 구성(구성 함수들이 각 요소의 표시·재생을 맡는다).
         ProcessingIndicator.Stop();
@@ -507,7 +513,7 @@ public partial class PaymentNoticeWindow : Window
     {
         StopCard();
 
-        if (state == PaymentNoticeState.IcCardRequest || state == PaymentNoticeState.FallbackCardRequest)
+        if (IsIcCardState(state) || state == PaymentNoticeState.FallbackCardRequest)
         {
             // ApplyState에서 슬롯 빛 흐름(IC/MS)을 결정할 때 참고할 "직전 카드 상태"를 기록한다.
             _lastCardState = state;
@@ -528,7 +534,7 @@ public partial class PaymentNoticeWindow : Window
 
         double cardAspect = source is null ? 1.0 : (double)source.PixelHeight / source.PixelWidth;
 
-        if (state == PaymentNoticeState.IcCardRequest)
+        if (IsIcCardState(state))
         {
             CardImage.Width = CardIcDisplayWidth;
             CardImage.Height = CardIcDisplayWidth * cardAspect;
@@ -549,6 +555,27 @@ public partial class PaymentNoticeWindow : Window
             PlayMsCardAnimation();
         }
     }
+
+    private static double TextTopFor(PaymentNoticeState state) => state switch
+    {
+        PaymentNoticeState.PinEntry => PinEntryTextTop,
+        PaymentNoticeState.IcRetryCardRequest => IcRetryTextTop,
+        _ => DefaultTextTop,
+    };
+
+    private static readonly SolidColorBrush PhaseCautionBrush = Frozen(Color.FromRgb(0xC7, 0x77, 0x00));
+    private static readonly SolidColorBrush IcRetryCautionBrush = Frozen(Color.FromRgb(0xD9, 0x30, 0x25));
+
+    private static SolidColorBrush Frozen(Color color)
+    {
+        var brush = new SolidColorBrush(color);
+        brush.Freeze();
+        return brush;
+    }
+
+    /// <summary>IC 카드 그림·화살표(아래로 튀는)를 쓰는 상태 — IC 요청과 응답코드 12 재요청(문구만 다름).</summary>
+    private static bool IsIcCardState(PaymentNoticeState state) =>
+        state == PaymentNoticeState.IcCardRequest || state == PaymentNoticeState.IcRetryCardRequest;
 
     private void StopCard()
     {
@@ -601,6 +628,7 @@ public partial class PaymentNoticeWindow : Window
         ProcessingRing.Visibility = Visibility.Collapsed;
         SignalWaveIndicator.Stop();
         SignalWaveIndicator.Visibility = Visibility.Collapsed;
+
         ArrowImage.Visibility = Visibility.Visible;
 
         var arrowSource = PaymentNoticeBackgroundSource.GetArrowSource(state);
@@ -619,7 +647,7 @@ public partial class PaymentNoticeWindow : Window
 
         double aspect = arrowSource is null ? 1 : (double)arrowSource.PixelHeight / arrowSource.PixelWidth;
 
-        if (state == PaymentNoticeState.IcCardRequest)
+        if (IsIcCardState(state))
         {
             double displayWidth = ArrowIcDisplayWidth;
             ArrowImage.Width = displayWidth;
@@ -655,8 +683,13 @@ public partial class PaymentNoticeWindow : Window
         element.BeginAnimation(UIElement.OpacityProperty, anim);
     }
 
-    private static void ApplyText(TextBlock kr1, TextBlock kr2, TextBlock en1, TextBlock en2, PaymentNoticeState state)
+    private static void ApplyText(Border badge, TextBlock kr1, TextBlock kr2, TextBlock en1, TextBlock en2, PaymentNoticeState state)
     {
+        // 2026-12-02 보안인증 수정사항 3 — IC 재삽입 안내만 경고 배지를 켜고 주의 문구를 빨간색으로 바꾼다(그 외는 Phase 42 주황).
+        bool isIcRetry = state == PaymentNoticeState.IcRetryCardRequest;
+        badge.Visibility = isIcRetry ? Visibility.Visible : Visibility.Collapsed;
+        kr2.Foreground = isIcRetry ? IcRetryCautionBrush : PhaseCautionBrush;
+
         var (kr1Text, kr2Text, en1Text, en2Text) = state switch
         {
             PaymentNoticeState.IcCardRequest => (
@@ -664,6 +697,12 @@ public partial class PaymentNoticeWindow : Window
                 "결제가 완료될 때까지 카드를 빼지 마십시오.",
                 "Please Insert the card to the IC card reader.",
                 "Do not remove the card until the payment is completed"),
+            // 2026-12-02 보안인증 수정사항 3 — 리더기 응답코드 12(IC 카드를 MS로 긁음) 뒤 IC 재요청. 행동 중심 문구(사용자 확정). MS 자체가 불가한 카드가 아니라 IC 우선 — MS는 FALLBACK(07) 뒤에만 허용.
+            PaymentNoticeState.IcRetryCardRequest => (
+                "그림과 같이 IC 카드를 넣어주세요.",
+                "IC칩이 있는 카드는 긁지 말고 넣어주세요.",
+                "Chip card: please insert, do not swipe.",
+                (string?)null),
             PaymentNoticeState.FallbackCardRequest => (
                 "그림과 같이 카드를 긁어주세요.",
                 (string?)null,

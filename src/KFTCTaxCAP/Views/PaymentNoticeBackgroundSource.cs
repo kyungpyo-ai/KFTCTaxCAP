@@ -100,6 +100,7 @@ internal static class PaymentNoticeBackgroundSource
     public static BitmapImage? GetCardSource(PaymentNoticeState state) => state switch
     {
         PaymentNoticeState.IcCardRequest => IcCardBitmap,
+        PaymentNoticeState.IcRetryCardRequest => IcCardBitmap, // 응답코드 12 재요청 — IC와 같은 그림(문구만 다름)
         PaymentNoticeState.FallbackCardRequest => MsCardBitmap,
         PaymentNoticeState.VanProcessing => null,
         PaymentNoticeState.PinEntry => null,
@@ -114,6 +115,7 @@ internal static class PaymentNoticeBackgroundSource
     public static BitmapImage? GetArrowSource(PaymentNoticeState state) => state switch
     {
         PaymentNoticeState.IcCardRequest => ArrowIcBitmap,
+        PaymentNoticeState.IcRetryCardRequest => ArrowIcBitmap,
         PaymentNoticeState.FallbackCardRequest => UseArrowMsAsset ? ArrowMsBitmap : ArrowIcBitmap,
         PaymentNoticeState.VanProcessing => null,
         PaymentNoticeState.PinEntry => null,

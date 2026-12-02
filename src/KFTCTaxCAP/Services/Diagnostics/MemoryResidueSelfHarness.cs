@@ -986,6 +986,7 @@ internal static class MemoryResidueSelfHarness
                 {
                     case PaymentNoticeState.IcCardRequest:
                     case PaymentNoticeState.FallbackCardRequest:
+                    case PaymentNoticeState.IcRetryCardRequest:
                         _cardRequested = true;
                         break;
                     case PaymentNoticeState.PinEntry:

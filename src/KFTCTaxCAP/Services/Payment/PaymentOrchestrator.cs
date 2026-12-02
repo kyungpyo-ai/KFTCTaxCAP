@@ -987,7 +987,9 @@ internal sealed class PaymentOrchestrator
 
                 case ReaderCommandOutcomeKind.BusinessFailure when outcome.IsRetryCode12:
                     deadline.Extend(UserInputStepExtension);
-                    FileLogger.Info(LogCategory.Payment, $"[PaymentOrchestrator] 응답코드 12 — 재요청(채택된 그 리더기에만, 거래구분 유지), 데드라인 {UserInputStepExtension.TotalSeconds:F0}초 연장", code: null, txId);
+                    FileLogger.Info(LogCategory.Payment, $"[PaymentOrchestrator] 응답코드 12(IC 카드를 MS로 긁음 — IC 우선) — IC 재삽입 안내 후 재요청(채택된 그 리더기에만, 거래구분 유지), 데드라인 {UserInputStepExtension.TotalSeconds:F0}초 연장", code: null, txId);
+                    // 2026-12-02 보안인증 수정사항 3 — 07이 MS 화면으로 바꾸는 것처럼 12는 IC 재삽입 안내 화면으로 바꾼다(PRD §4.5).
+                    _presenter.ChangeState(PaymentNoticeState.IcRetryCardRequest);
                     roundParticipants = new[] { winner };
                     continue;
 

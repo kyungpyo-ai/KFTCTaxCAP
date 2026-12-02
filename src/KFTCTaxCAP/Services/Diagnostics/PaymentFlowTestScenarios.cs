@@ -39,6 +39,7 @@ internal static class PaymentFlowTestScenarios
 
             await Scenario1_NoticeInquiryRelaysWithoutReader().ConfigureAwait(false);
             await Scenario2_CardInfoInquiryFillsMaskedCardNumber().ConfigureAwait(false);
+            await Scenario2b_ResponseCode12ShowsIcRetryNotice().ConfigureAwait(false);
             await Scenario3_CardApprovalFillsSevenFields().ConfigureAwait(false);
             await Scenario4_SetupGateBlocksAllThreeTelegrams().ConfigureAwait(false);
             await Scenario5_UnknownWccSurfacesAsInternalError().ConfigureAwait(false);
@@ -343,6 +344,28 @@ internal static class PaymentFlowTestScenarios
     /// <summary>800000 — 카드리딩 성공 후 #14 마스킹 카드번호(AN19, SPEC 20260930)가 리더기 카드번호의 선두
     /// 숫자·'*' 구간으로 왼쪽 정렬 + 공백 채움되는지(Phase 36 P36-2). 구분자 없는 픽스처 / 구분자(D) 포함
     /// 픽스처 / 추출 결과 8자 미만(방어 경로) 세 가지를 본다.</summary>
+    /// <summary>2026-12-02 보안인증 수정사항 3 — 리더기 응답코드 12(IC 카드를 MS로 긁음)면 결제 알림창을 IC 재삽입 안내
+    /// (<see cref="PaymentNoticeState.IcRetryCardRequest"/>)로 바꾸고, 응답한 리더기에만 거래구분 ARQo로 재요청한다.</summary>
+    private static async Task Scenario2b_ResponseCode12ShowsIcRetryNotice()
+    {
+        var orchestrator = BuildOrchestrator(out var r1, out var r2, out var presenter, out var gate, out var vanRelay, out var lastTransactionResponseStore);
+        r1.EnqueueCardReadOutcome(CardReadCommandOutcome.BusinessFailure("12"));
+        r1.EnqueueCardReadOutcome(SuccessOutcome(cardNumber: "9412345678901234"));
+
+        var request = BuildRequest("800000", new Dictionary<int, string> { [15] = "1000" });
+        PosResponseTelegram response = (PosResponseTelegram)await orchestrator.ProcessAsync(request).ConfigureAwait(false);
+
+        int retryIndex = presenter.History.IndexOf($"ChangeState:{PaymentNoticeState.IcRetryCardRequest}");
+        int processingIndex = presenter.History.IndexOf($"ChangeState:{PaymentNoticeState.VanProcessing}");
+        Check("응답코드 12: 재요청 뒤 성공(#7=000)", response.Telegram.Read(7) == "000");
+        Check("응답코드 12: 알림창이 IC 재삽입 안내로 바뀜", retryIndex >= 0);
+        Check("응답코드 12: IC 재삽입 안내가 처리 중 화면보다 먼저", retryIndex >= 0 && processingIndex > retryIndex);
+        Check("응답코드 12: MS 화면으로는 바뀌지 않음", !presenter.History.Contains($"ChangeState:{PaymentNoticeState.FallbackCardRequest}"));
+        Check("응답코드 12: 응답한 리더기에 2번 요청(재요청 1회)", r1.CardReadCallCount == 2);
+        Check("응답코드 12: 재요청 거래구분 = ARQo(IC 유지)",
+            r1.LastCardReadRequest?.TransactionTypeCode == TransactionInfoRequestBuilder.TransactionTypeIc);
+    }
+
     private static async Task Scenario2_CardInfoInquiryFillsMaskedCardNumber()
     {
         // (a) 구분자 없는 16자리 — 그대로 16자 + 공백 3.

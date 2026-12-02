@@ -85,6 +85,7 @@ internal sealed class MemoryResidueNoticePresenterProbe : IPaymentNoticePresente
             {
                 case PaymentNoticeState.IcCardRequest:
                 case PaymentNoticeState.FallbackCardRequest:
+                case PaymentNoticeState.IcRetryCardRequest:
                     _cardRequested = true;
                     break;
                 case PaymentNoticeState.PinEntry:
