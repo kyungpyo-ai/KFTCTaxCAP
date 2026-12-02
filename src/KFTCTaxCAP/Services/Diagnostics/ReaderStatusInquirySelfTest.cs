@@ -13,8 +13,10 @@ internal delegate void SelfCheck(string name, bool ok, string? detail = null);
 
 /// <summary>
 /// Phase 53(docs/payment_relay/development_plan.md P53-1/P53-2) 자가진단 — 리더기 상태 확인 전문 <c>999998</c>의
-/// 스키마·응답 조립 바이트(P53-1)를 소켓·리더기 없이 확인한다. 지금은 <see cref="ResponseCodeSelfTest"/>(<c>--response-code-test</c>)가
-/// 호출하고, P53-5에서 <c>--payment-flow-test</c> 하네스로 편입할 예정이다. 판정·로그는 호출자의 <c>check</c> 델리게이트가 맡는다.
+/// 스키마·응답 조립 바이트(P53-1)를 소켓·리더기 없이 확인한다. P53-5부터 호출처가 나뉜다 — <see cref="RunTelegramChecks"/>·
+/// <see cref="RunLiteralLocationChecks"/>는 <c>--payment-flow-test</c>(<c>PaymentFlowTestScenarios.ReaderStatus.cs</c>),
+/// <see cref="RunMapperChecks"/>는 응답 코드 표와 함께 <see cref="ResponseCodeSelfTest"/>(<c>--response-code-test</c>). 각 함수는 한 하네스에서만
+/// 불린다(중복 실행 없음). 판정·로그는 호출자의 <c>check</c> 델리게이트가 맡는다.
 /// </summary>
 internal static class ReaderStatusInquirySelfTest
 {
@@ -100,7 +102,7 @@ internal static class ReaderStatusInquirySelfTest
         string paymentDir = System.IO.Path.Combine(projectDir, "Services", "Payment");
         if (!System.IO.Directory.Exists(paymentDir))
         {
-            FileLogger.Info("[reader-status-selftest][SKIP] 리터럴 위치 검사 — 소스 디렉터리를 찾을 수 없어 건너뜀");
+            FileLogger.Info("[payment-flow-test][SKIP] 리터럴 위치 검사 — 소스 디렉터리를 찾을 수 없어 건너뜀");
             return;
         }
 

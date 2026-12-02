@@ -37,6 +37,7 @@ internal static class PosClientTestScenarios
             Scenario7_ServerClosesIdleConnectionAfterResponse();
             Scenario8_TooShortFrameReceivesE42();
             Scenario9_PosClientRoundTrip();
+            Scenario10_ReaderStatusInquiryRoundTrip();
             FileLogger.Info("[pos-client-test] 전체 완료 — 로그 파일에서 [TransactionQueue] 처리 시작/종료 순서와 각 시나리오 결과를 대조할 것");
         }
         catch (Exception ex)
@@ -367,6 +368,88 @@ internal static class PosClientTestScenarios
         }
     }
 
+    /// <summary>
+    /// Phase 53 P53-5(PRD.md §19) — 실제 <c>App.Orchestrator</c>에 999998(리더기 상태 확인)을 보내 응답을 받는다. 값은 실제 리더기
+    /// 연결 상태에 따라 달라지므로 자동 판정은 <b>길이·형식만</b>(128바이트, <c>#3</c>=<c>0210</c>, <c>#4</c>=999998, 상태 코드
+    /// <c>#14</c>/<c>#17</c>이 R+숫자 2자리 또는 space 3자리, <c>#7</c>이 3자리, <c>0x00</c> 없음) 하고, <c>#7</c>·<c>#14</c>·<c>#17</c> 값은 사람이
+    /// 로그로 본다(정상 R00 / 카드 꽂힘 R08 / 케이블 빠짐 R33·DLL 코드 / 설정 화면 E03 / 둘 다 미사용 E04). 인증 식별 번호·모듈 ID는
+    /// 로그에 남기지 않는다(§19.6 — 관측값 원칙).
+    /// </summary>
+    private static void Scenario10_ReaderStatusInquiryRoundTrip()
+    {
+        FileLogger.Info("[pos-client-test][10] 시작 — 999998(리더기 상태 확인) 왕복, 128바이트·형식 자동 판정 + #7·#14·#17 값 기록(P53-5)");
+
+        try
+        {
+            using var client = new TcpClient();
+            client.Connect(IPAddress.Loopback, Port);
+            using var stream = client.GetStream();
+
+            // #9는 채우지 않는다(§19.3) — WriteRequestFrame에 빈 관리번호를 넘긴다.
+            WriteRequestFrame(stream, ReaderStatusInquirySchema.FixedTransactionType, string.Empty);
+
+            // 리더기 2대 동시 상태체크는 최악 약 5초 + 진행 중 거래 대기 — 넉넉히 15초.
+            byte[]? body = ReadResponseFrameBytes(stream, TimeSpan.FromSeconds(15));
+            if (body == null)
+            {
+                FileLogger.Error(LogCategory.App, "[pos-client-test][10] ★ 실패: 15초 안에 응답을 받지 못함");
+                return;
+            }
+
+            var problems = new List<string>();
+            if (body.Length != ReaderStatusInquirySchema.ResponseSchema.TotalLength)
+                problems.Add($"길이 {body.Length}(기대 {ReaderStatusInquirySchema.ResponseSchema.TotalLength})");
+            if (Array.IndexOf(body, (byte)0) >= 0)
+                problems.Add("0x00 포함");
+
+            string resultCode = "(길이 부족)";
+            string reader1Code = "(길이 부족)";
+            string reader2Code = "(길이 부족)";
+            if (body.Length >= ReaderStatusInquirySchema.ResponseSchema.TotalLength)
+            {
+                string messageType = SliceField(body, 3);
+                string transactionType = SliceField(body, 4);
+                resultCode = SliceField(body, 7);
+                reader1Code = SliceField(body, ReaderStatusInquirySchema.Reader1StatusCodeFieldNumber);
+                reader2Code = SliceField(body, ReaderStatusInquirySchema.Reader2StatusCodeFieldNumber);
+
+                if (messageType != "0210")
+                    problems.Add($"#3=\"{messageType}\"(기대 0210)");
+                if (transactionType != ReaderStatusInquirySchema.FixedTransactionType)
+                    problems.Add($"#4=\"{transactionType}\"");
+                if (!System.Text.RegularExpressions.Regex.IsMatch(resultCode, "^[0-9A-Z]{3}$"))
+                    problems.Add($"#7=\"{resultCode}\" 형식 아님");
+                if (!IsReaderStatusCodeFormat(reader1Code))
+                    problems.Add($"#14=\"{reader1Code}\" 형식 아님(R+2자리 또는 space)");
+                if (!IsReaderStatusCodeFormat(reader2Code))
+                    problems.Add($"#17=\"{reader2Code}\" 형식 아님(R+2자리 또는 space)");
+            }
+
+            string values = $"#7=\"{resultCode}\" #14=\"{Display(reader1Code)}\" #17=\"{Display(reader2Code)}\" 길이={body.Length}";
+            if (problems.Count == 0)
+                FileLogger.Info($"[pos-client-test][10] 완료 — 형식 통과: {values} (값은 실제 리더기 상태와 대조할 것)");
+            else
+                FileLogger.Error(LogCategory.App, $"[pos-client-test][10] ★ 형식 실패: {string.Join(", ", problems)} / {values}");
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Error(LogCategory.App, $"[pos-client-test][10] ★ 999998 왕복 실패: {ex.GetType().Name}: {ex.Message}");
+        }
+
+        static string Display(string code) => code.Trim().Length == 0 ? "미사용(space)" : code;
+    }
+
+    /// <summary>999998 응답 필드 원문(패딩 포함) — POSITION·길이는 응답 스키마에서 읽는다.</summary>
+    private static string SliceField(byte[] body, int fieldNumber)
+    {
+        PosField field = ReaderStatusInquirySchema.ResponseSchema[fieldNumber];
+        return PosMessageEncoding.Value.GetString(body, field.Position, field.Length);
+    }
+
+    /// <summary>상태 코드 형식(PRD §19.4) — "R"+숫자 2자리 또는 space 3자리(미사용).</summary>
+    private static bool IsReaderStatusCodeFormat(string code) =>
+        code == "   " || System.Text.RegularExpressions.Regex.IsMatch(code, "^R[0-9]{2}$");
+
     /// <summary>P22-8(PRD.md §1.5 금지 항목 — "전문 본문 전체") 대응: 응답 원문을 로그에 그대로
     /// 찍지 않고 길이만 남긴다. 501008은 카드 데이터를 담지 않는 전문이라 보안 위반은 아니었지만,
     /// 이 하네스가 실제 <c>FileLogger</c> 파이프라인(프로덕션 로그 파일)을 그대로 쓰기 때문에
@@ -450,6 +533,34 @@ internal static class PosClientTestScenarios
         catch (IOException)
         {
             return null; // 타임아웃/연결 단절
+        }
+    }
+
+    /// <summary><see cref="ReadResponseFrame"/>의 바이트 판(999998 형식 판정에서 0x00 여부를 원문 바이트로 보기 위해).</summary>
+    private static byte[]? ReadResponseFrameBytes(NetworkStream stream, TimeSpan timeout)
+    {
+        var framer = new PosMessageFramer();
+        var buffer = new byte[4096];
+        stream.ReadTimeout = (int)timeout.TotalMilliseconds;
+
+        try
+        {
+            while (true)
+            {
+                int read = stream.Read(buffer, 0, buffer.Length);
+                if (read == 0)
+                    return null;
+
+                var chunk = new byte[read];
+                Buffer.BlockCopy(buffer, 0, chunk, 0, read);
+                var frames = framer.Append(chunk);
+                if (frames.Count > 0)
+                    return frames[0];
+            }
+        }
+        catch (IOException)
+        {
+            return null;
         }
     }
 

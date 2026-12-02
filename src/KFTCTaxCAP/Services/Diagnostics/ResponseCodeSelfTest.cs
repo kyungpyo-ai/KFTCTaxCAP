@@ -72,14 +72,13 @@ internal static class ResponseCodeSelfTest
         Check(name, string.Equals(expected, actual, StringComparison.Ordinal), $"기대=\"{expected}\" 실제=\"{actual}\"");
 
     // ------------------------------------------------------------------
-    // Phase 53 — 999998(리더기 상태 확인) 전문 계층 자가진단. P53-5에서 --payment-flow-test로 옮길 예정이라
-    // 본문은 ReaderStatusInquirySelfTest에 두고 여기서는 판정 델리게이트만 넘긴다.
+    // Phase 53 — 999998(리더기 상태 확인) 상태 코드 매퍼(P53-2: ToReaderStatusCode·카드리딩 매핑 회귀). 응답 코드 표와 같은
+    // 관심사라 여기에 남긴다. 전문 계층(스키마·Build/BuildFailure, P53-1)과 리터럴 위치 검사(P53-2)는 P53-5에서
+    // --payment-flow-test(PaymentFlowTestScenarios.ReaderStatus.cs)로 옮겼다 — 두 하네스가 같은 검사를 중복 실행하지 않는다.
     // ------------------------------------------------------------------
     private static void RunReaderStatusInquiry()
     {
-        ReaderStatusInquirySelfTest.RunTelegramChecks(Check);
         ReaderStatusInquirySelfTest.RunMapperChecks(Check);
-        ReaderStatusInquirySelfTest.RunLiteralLocationChecks(Check);
     }
 
     // ------------------------------------------------------------------

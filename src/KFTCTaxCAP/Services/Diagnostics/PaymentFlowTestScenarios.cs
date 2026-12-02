@@ -26,7 +26,7 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// 경합 시나리오(취소/Timeout 9종 등)의 전면 재구성은 P17-7 몫으로 남아 있다(development_plan.md
 /// Phase 17 남은 작업 참고) — 이 파일은 그 전 단계의 가벼운 스모크 검증이다.
 /// </summary>
-internal static class PaymentFlowTestScenarios
+internal static partial class PaymentFlowTestScenarios
 {
     private static int _passCount;
     private static int _failCount;
@@ -67,6 +67,7 @@ internal static class PaymentFlowTestScenarios
             Scenario26_MaskedCardNumberExtractorBoundaries();
             await Scenario27_DualReaderSendFailureDoesNotDefeatHealthyReader().ConfigureAwait(false);
             Scenario28_SetupGateReservedBeforeProcessingCheck();
+            await RunReaderStatusInquiryScenarios().ConfigureAwait(false); // Phase 53 P53-5 — 999998
 
             FileLogger.Info($"[payment-flow-test] 완료 — 통과 {_passCount}건, 실패 {_failCount}건");
         }
@@ -137,14 +138,25 @@ internal static class PaymentFlowTestScenarios
         // 개선권장 5(CP2) — 기본값을 설정값과 일치하는 "정상 운영 상태"로 바꿨다(위 주석 참고). 이
         // 검증을 신경 쓰지 않는 기존 시나리오(3, 5~13)는 BuildRequest의 자동 채움과 짝을 이뤄 그대로
         // 통과한다.
-        string kioskId = ConfiguredKioskId)
+        string kioskId = ConfiguredKioskId) =>
+        BuildOrchestrator(out reader1, out reader2, out presenter, out gate, out vanRelay, out lastTransactionResponseStore, out _,
+            port1, port2, kioskId);
+
+    /// <summary>Phase 53 P53-5 — 위와 같고 임시 DB 경로도 내보낸다(999998 시나리오가 <c>observed_identity</c> 행을 직접 세기 위해).</summary>
+    private static PaymentOrchestrator BuildOrchestrator(
+        out FakeReaderEndpoint reader1, out FakeReaderEndpoint reader2,
+        out FakePaymentNoticePresenter presenter, out FakeSetupScreenGate gate,
+        out CapturingVanRelayService vanRelay,
+        out LastTransactionResponseStore lastTransactionResponseStore,
+        out string dbPath,
+        string port1, string port2, string kioskId = ConfiguredKioskId)
     {
         reader1 = new FakeReaderEndpoint("COM 05");
         reader2 = new FakeReaderEndpoint("COM 03");
         presenter = new FakePaymentNoticePresenter();
         gate = new FakeSetupScreenGate();
         vanRelay = new CapturingVanRelayService();
-        string dbPath = Path.Combine(Path.GetTempPath(), $"p17-test-{Guid.NewGuid():N}.db");
+        dbPath = Path.Combine(Path.GetTempPath(), $"p17-test-{Guid.NewGuid():N}.db");
         var integrityStore = new IntegrityCheckStore(dbPath);
         // P22-7 — 같은 파일을 가리키게 한다(프로덕션과 동일한 전제, App.xaml.cs 참고).
         var observedIdentityStore = new ObservedIdentityStore(dbPath);
