@@ -42,10 +42,17 @@ public sealed class ReceiptPrintService
             // PRD §7.2 — 설정값은 매 출력 직전에 읽는다(캐시 금지). 이 메서드 밖(필드)에 저장하지 않는다.
             ShopSettings settings = _loadSettings();
 
+            // 2026-12-02 보안인증 수정사항 2 — 할부 거래(902614 #34가 02 이상)는 전표 인쇄 사용 설정과 관계없이
+            // 설정된 포트·속도로 출력한다. 포트가 비었거나 잘못됐으면 기존과 같은 실패 경고(InvalidPort)로 끝난다.
             if (!settings.SlipPrintEnabled)
             {
-                FileLogger.Info(LogCategory.Printer, "[ReceiptPrintService] 전표 인쇄 사용 안 함 — 출력 생략");
-                return ReceiptPrintOutcome.Skipped();
+                if (!IsInstallment(receipt.InstallmentMonths))
+                {
+                    FileLogger.Info(LogCategory.Printer, "[ReceiptPrintService] 전표 인쇄 사용 안 함 — 출력 생략");
+                    return ReceiptPrintOutcome.Skipped();
+                }
+
+                FileLogger.Info(LogCategory.Printer, "[ReceiptPrintService] 전표 인쇄 사용 안 함이지만 할부 거래 — 강제 출력");
             }
 
             var connection = new PrinterConnection(settings.PrinterPort, settings.PrinterSpeed);
@@ -79,6 +86,35 @@ public sealed class ReceiptPrintService
         {
             return LogUnexpected(label, ex);
         }
+    }
+
+    /// <summary>
+    /// 할부 거래인가(보안인증 수정사항 2, 2026-12-02 사용자 확정) — 902614 <c>#34</c> 할부 개월 수가 숫자이고
+    /// <c>02</c>~<c>59</c>(카드 할부) 또는 <c>62</c> 이상(포인트 할부)이면 할부. 포인트 결제는 <c>#34</c>에 할부 개월 + 60을
+    /// 넣는다(2026-12-02 포인트 결제 SPEC 확인 — <c>60</c>·<c>61</c> 포인트 일시불, <c>62</c> 포인트 2개월). <c>00</c>·<c>01</c>·
+    /// <c>60</c>·<c>61</c>(일시불)·공백·<c>null</c>·숫자 아님은 할부가 아니다. 전표 표기(<c>ReceiptValueFormatter.Installment</c>)의
+    /// "N개월"/"포인트 N개월"과 같은 기준이다.
+    /// </summary>
+    /// <summary>포인트 결제는 902614 <c>#34</c>에 할부 개월 + 60(<c>ReceiptValueFormatter</c>와 같은 값).</summary>
+    private const int PointInstallmentOffset = 60;
+
+    internal static bool IsInstallment(string? installmentMonths)
+    {
+        string trimmed = installmentMonths?.Trim() ?? string.Empty;
+        if (trimmed.Length == 0)
+            return false;
+
+        foreach (char c in trimmed)
+        {
+            if (c < '0' || c > '9')
+                return false;
+        }
+
+        if (!int.TryParse(trimmed, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out int months))
+            return false;
+
+        int baseMonths = months >= PointInstallmentOffset ? months - PointInstallmentOffset : months;
+        return baseMonths >= 2;
     }
 
     /// <summary>자동 출력·재출력 공통부 — 조립 → 인코딩 → 출력 → 실패 로그(S12). 로그에는 결과·사유만 남긴다.</summary>

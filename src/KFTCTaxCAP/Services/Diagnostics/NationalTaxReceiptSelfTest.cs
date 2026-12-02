@@ -302,6 +302,7 @@ internal static class NationalTaxReceiptSelfTest
         bool ok = true;
 
         ok &= RunServiceSkippedWhenDisabledCase();
+        ok &= RunServiceInstallmentForcedCases();
         ok &= RunServiceFailedOnPrinterFailureCase();
         ok &= RunServicePayloadMatchesComposerCase();
         ok &= RunServiceExceptionSafetyCases();
@@ -329,6 +330,55 @@ internal static class NationalTaxReceiptSelfTest
 
         LogServiceCheck("설정 OFF → Skipped", ok,
             $"Status={outcome.Status}, CallCount={fakePrinter.CallCount}");
+
+        return ok;
+    }
+
+    /// <summary>보안인증 수정사항 2(2026-12-02) — 설정 OFF여도 할부(#34 ≥ 02)면 설정된 포트·속도로 출력, 일시불·공백은
+    /// 생략. 포인트 결제(+60): 60·61 일시불 → 생략, 62 이상 할부 → 출력. 포트가 비었으면 InvalidPort 실패. <see cref="ReceiptPrintService.IsInstallment"/> 경계도 본다.</summary>
+    private static bool RunServiceInstallmentForcedCases()
+    {
+        bool ok = true;
+
+        foreach (string months in new[] { "02", "03", "12", "24", "59", "62", "63", "84" })
+        {
+            var fakePrinter = new FakeReceiptPrinter(PrintResult.Success());
+            var service = new ReceiptPrintService(() => BuildSettings(slipPrintEnabled: false, printerPort: "7", printerSpeed: 9600), fakePrinter);
+            NationalTaxReceipt receipt = BuildFullSampleReceipt();
+            receipt.InstallmentMonths = months;
+            ReceiptPrintOutcome outcome = service.PrintAsync(receipt, CancellationToken.None).GetAwaiter().GetResult();
+            bool caseOk = outcome.Status == ReceiptPrintStatus.Printed && fakePrinter.CallCount == 1
+                          && fakePrinter.LastConnection?.PortNumberText == "7" && fakePrinter.LastConnection?.BaudRate == 9600;
+            LogServiceCheck($"설정 OFF + 할부 {months} → 설정 포트·속도로 강제 출력", caseOk,
+                $"Status={outcome.Status}, CallCount={fakePrinter.CallCount}, Port={fakePrinter.LastConnection?.PortNumberText}, Speed={fakePrinter.LastConnection?.BaudRate}");
+            ok &= caseOk;
+        }
+
+        foreach (string? months in new[] { "00", "01", "60", "61", "  ", null, "C3" })
+        {
+            var fakePrinter = new FakeReceiptPrinter(PrintResult.Success());
+            var service = new ReceiptPrintService(() => BuildSettings(slipPrintEnabled: false), fakePrinter);
+            NationalTaxReceipt receipt = BuildFullSampleReceipt();
+            receipt.InstallmentMonths = months;
+            ReceiptPrintOutcome outcome = service.PrintAsync(receipt, CancellationToken.None).GetAwaiter().GetResult();
+            bool caseOk = outcome.Status == ReceiptPrintStatus.Skipped && fakePrinter.CallCount == 0;
+            LogServiceCheck($"설정 OFF + 할부값 '{months ?? "null"}'(할부 아님) → Skipped", caseOk,
+                $"Status={outcome.Status}, CallCount={fakePrinter.CallCount}");
+            ok &= caseOk;
+        }
+
+        {
+            // 실제 SerialReceiptPrinter가 아닌 Fake라 포트 검증 결과를 흉내 낸다 — 서비스가 실패를 Failed로 넘기는지만 본다.
+            var fakePrinter = new FakeReceiptPrinter(PrintResult.Fail(PrintFailureReason.InvalidPort));
+            var service = new ReceiptPrintService(() => BuildSettings(slipPrintEnabled: false, printerPort: ""), fakePrinter);
+            NationalTaxReceipt receipt = BuildFullSampleReceipt();
+            receipt.InstallmentMonths = "03";
+            ReceiptPrintOutcome outcome = service.PrintAsync(receipt, CancellationToken.None).GetAwaiter().GetResult();
+            bool caseOk = outcome.Status == ReceiptPrintStatus.Failed && fakePrinter.CallCount == 1;
+            LogServiceCheck("설정 OFF + 할부 03 + 포트 없음 → Failed(경고창 경로)", caseOk,
+                $"Status={outcome.Status}, Failure={outcome.Failure}, CallCount={fakePrinter.CallCount}");
+            ok &= caseOk;
+        }
 
         return ok;
     }
