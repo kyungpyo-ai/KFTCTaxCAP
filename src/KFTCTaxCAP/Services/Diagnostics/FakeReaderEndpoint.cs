@@ -155,4 +155,46 @@ internal sealed class FakeReaderEndpoint : IReaderEndpoint
 
         return Task.FromResult(InitCommandOutcome.Success("00"));
     }
+
+    // ===================== Phase 53(P53-3) — 999998 상태 확인 =====================
+
+    /// <summary><see cref="SendStatusCommandAsync"/>가 돌려줄 결과. 기본값은 정상 응답(<c>00</c>) — 시나리오마다 바꿔 끼운다
+    /// (업무 실패 <c>13</c>, DLL 실패, Timeout, 통신 오류 등). 인증 식별 번호·모듈 ID는 실제 0x71처럼 정확히 16/10자다(999998 응답
+    /// 필드 길이 그대로 — 더 길면 응답 조립이 길이 초과 예외를 낸다).</summary>
+    internal StatusCommandOutcome StatusOutcome { get; set; } = StatusCommandOutcome.Success("00", "FAKE-READER00001", "FAK1Y6####");
+
+    /// <summary>응답 전 지연(동시 송신 확인용 — 두 대에 각각 지연을 줘서 전체 시간이 합이 아니라 최댓값인지 본다).</summary>
+    internal TimeSpan StatusDelay { get; set; } = TimeSpan.Zero;
+
+    /// <summary>지정하면 <see cref="SendStatusCommandAsync"/>가 이 예외를 던진다(처리 클래스 예외 → 큐 <c>E99</c> 폴백 시나리오).</summary>
+    internal Exception? StatusException { get; set; }
+
+    /// <summary><see cref="SendStatusCommandAsync"/> 호출 횟수 — 미사용 리더기·<c>E03</c>·<c>E04</c>에서 0회인지 확인하는 용도.</summary>
+    internal int StatusCallCount { get; private set; }
+
+    /// <summary>가장 최근 <see cref="SendStatusCommandAsync"/> 호출의 <c>timeout</c> 인자(5초 상수가 실제로 전달되는지 확인).</summary>
+    internal TimeSpan LastStatusTimeout { get; private set; }
+
+    public async Task<StatusCommandOutcome> SendStatusCommandAsync(TimeSpan timeout)
+    {
+        StatusCommandOutcome outcome;
+        TimeSpan delay;
+        Exception? exception;
+        lock (_lock)
+        {
+            StatusCallCount++;
+            LastStatusTimeout = timeout;
+            outcome = StatusOutcome;
+            delay = StatusDelay;
+            exception = StatusException;
+        }
+
+        if (delay > TimeSpan.Zero)
+            await Task.Delay(delay).ConfigureAwait(false);
+
+        if (exception != null)
+            throw exception;
+
+        return outcome;
+    }
 }

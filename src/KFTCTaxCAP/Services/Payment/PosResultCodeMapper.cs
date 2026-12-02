@@ -75,19 +75,8 @@ internal static class PosResultCodeMapper
         // ReaderSerialNative.ReaderResultToString이 만든 이름이다).
         // 2026-09-14: R0x(리더기 업무 응답코드, SPEC상 R00~R23)와 값이 겹쳐 24부터 재배치했다
         // (development_plan.md P27-9 (a-0), fault_alert_catalog.md §7).
-        ReaderCommandOutcomeKind.DllCallFailure => outcome.DllResultName switch
-        {
-            "READER_ERR_PORT_NOT_OPEN" => "R24",
-            "READER_ERR_SEND_FAIL" => "R25",
-            "READER_ERR_BUSY" => "R26",
-            "READER_ERR_PORT_NOT_FOUND" => "R27",
-            "READER_ERR_PORT_OPEN_FAIL" => "R28",
-            "READER_ERR_COMMAND_NOT_ALLOWED" => "R29",
-            _ => "R31", // PORT_CONFIG_FAIL/PORT_CLOSING/PORT_ALREADY_OPEN/INVALID_LENGTH/BUFFER_OVERFLOW/
-                        // INTERNAL/INVALID_ARGUMENT/MAX_READER_COUNT/INVALID_READER_ID/PINPAD_NOT_SUPPORTED
-                        // 등 — 결제 흐름 중 실제로 관찰된 적 없는 종류의 catch-all(development_plan.md
-                        // P17-4 참고, 필요해지면 개별 코드로 쪼갠다).
-        },
+        // Phase 53(P53-2) — 표 자체는 999998 상태 코드와 공유하려고 MapReaderDllResultName으로 옮겼다(값 무변경).
+        ReaderCommandOutcomeKind.DllCallFailure => MapReaderDllResultName(outcome.DllResultName),
 
         // R32는 "예비"가 아니라 아래 ReaderBroadcastNoWinnerCode/ReaderNoCardDataDefensiveCode 두 방어적
         // 상황을 위해 남겨 뒀다(원래 계획엔 "예비"로 적었으나 P17-5 구현 중 실제 쓸 곳이 생겨 정정).
@@ -131,6 +120,53 @@ internal static class PosResultCodeMapper
     /// <summary>07/12 응답이 반복돼 최대 재요청 횟수(<c>MaxCardReadRounds</c>)를 넘긴 경우 — 마지막
     /// 라운드의 outcome이 루프 지역 변수라 여기까지 살아남지 않는다.</summary>
     internal static string ReaderRetryLimitExceededCode => "R32";
+
+    /// <summary>
+    /// 리더기 DLL 연동 실패(<c>R24</c>~<c>R29</c>, 그 밖 <c>R31</c>) 표 — 카드리딩(<see cref="ToTelegramCode(CardReadCommandOutcome)"/>)과
+    /// 999998 상태 코드(<see cref="ToReaderStatusCode"/>)가 <b>같은 표를 쓴다</b>(Phase 53 P53-2 — 두 곳에 따로 두면 값이 어긋날 수 있다).
+    /// <paramref name="dllResultName"/>은 <c>ReaderSerialNative.ReaderResultToString</c>이 만든 이름이다(Interop.ReaderResult를 이
+    /// 계층에서 직접 참조하지 않기 위해 이름 문자열로 분기한다).
+    /// </summary>
+    private static string MapReaderDllResultName(string dllResultName) => dllResultName switch
+    {
+        "READER_ERR_PORT_NOT_OPEN" => "R24",
+        "READER_ERR_SEND_FAIL" => "R25",
+        "READER_ERR_BUSY" => "R26",
+        "READER_ERR_PORT_NOT_FOUND" => "R27",
+        "READER_ERR_PORT_OPEN_FAIL" => "R28",
+        "READER_ERR_COMMAND_NOT_ALLOWED" => "R29",
+        _ => "R31", // PORT_CONFIG_FAIL/PORT_CLOSING/PORT_ALREADY_OPEN/INVALID_LENGTH/BUFFER_OVERFLOW/
+                    // INTERNAL/INVALID_ARGUMENT/MAX_READER_COUNT/INVALID_READER_ID/PINPAD_NOT_SUPPORTED
+                    // 등 — 결제 흐름 중 실제로 관찰된 적 없는 종류의 catch-all(development_plan.md
+                    // P17-4 참고, 필요해지면 개별 코드로 쪼갠다).
+    };
+
+    /// <summary>
+    /// 999998(리더기 상태 확인) 정보부 상태 코드(<c>#14</c>/<c>#17</c>, PRD.md §19.4) — Phase 53 P53-2.
+    /// <list type="bullet">
+    /// <item><c>Success</c>/<c>BusinessFailure</c> → <c>"R"</c> + 리더기 응답코드 2자리(<c>R00</c>/<c>R08</c> 포함 — 0x71은 응답코드와 무관하게
+    ///   인증 식별 번호·모듈 ID가 함께 온다).</item>
+    /// <item><c>DllCallFailure</c> → 카드리딩과 같은 표(<see cref="MapReaderDllResultName"/>, <c>R24</c>~<c>R29</c>/<c>R31</c>).</item>
+    /// <item><c>CommunicationError</c> → <c>R30</c>(수신 오류 이벤트, 또는 0x71 데이터 28바이트 미만).</item>
+    /// <item><c>Timeout</c> → <see cref="ReaderStatusNoResponseCode"/>(<c>R33</c>). 카드리딩의 리더기 Timeout은 여전히 <c>E02</c>다
+    ///   (<see cref="ToTelegramCode(CardReadCommandOutcome)"/>의 예외 유지) — 상태 확인에는 카드 입력 단계가 없어 거래 전체 Timeout과
+    ///   맞출 이유가 없다(§19.4).</item>
+    /// </list>
+    /// 미사용 리더기(space)는 이 매핑의 대상이 아니다 — 처리 클래스가 <c>ReaderStatusSlot.Unused</c>로 직접 둔다.
+    /// </summary>
+    internal static string ToReaderStatusCode(StatusCommandOutcome outcome) => outcome.Kind switch
+    {
+        ReaderCommandOutcomeKind.Success => FormatReaderBusinessFailureCode(outcome.ResponseCode),
+        ReaderCommandOutcomeKind.BusinessFailure => FormatReaderBusinessFailureCode(outcome.ResponseCode),
+        ReaderCommandOutcomeKind.DllCallFailure => MapReaderDllResultName(outcome.DllResultName),
+        ReaderCommandOutcomeKind.CommunicationError => "R30",
+        ReaderCommandOutcomeKind.Timeout => ReaderStatusNoResponseCode,
+        _ => throw new ArgumentOutOfRangeException(nameof(outcome), outcome.Kind, "매핑되지 않은 ReaderCommandOutcomeKind"),
+    };
+
+    /// <summary>999998 — 리더기 응답 없음(시간 초과, PRD.md §19.2-6). DLL이 타임아웃을 보고했거나 앱이 기다리다 포기한 경우.
+    /// <b><c>"R33"</c> 리터럴은 이 한 곳에만 둔다</b>(P17-4/P53 규칙). 999998에서만 나온다.</summary>
+    internal static string ReaderStatusNoResponseCode => "R33";
 
     private static string FormatReaderBusinessFailureCode(string readerResponseCode)
     {

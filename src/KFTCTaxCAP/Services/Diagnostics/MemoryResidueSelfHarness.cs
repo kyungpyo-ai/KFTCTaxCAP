@@ -920,6 +920,9 @@ internal static class MemoryResidueSelfHarness
         public int SendInvalidationInit() => _inner.SendInvalidationInit();
 
         public Task<InitCommandOutcome> SendInvalidationInitAsync(TimeSpan timeout) => _inner.SendInvalidationInitAsync(timeout);
+
+        // Phase 53(P53-3) — 이 하네스는 999998을 보내지 않는다. 그대로 넘긴다(FakeReaderEndpoint 기본값 = 정상 응답).
+        public Task<StatusCommandOutcome> SendStatusCommandAsync(TimeSpan timeout) => _inner.SendStatusCommandAsync(timeout);
     }
 
     // ================================================================ 알림창 바깥 데코레이터 — 하네스 신호·독립 양성

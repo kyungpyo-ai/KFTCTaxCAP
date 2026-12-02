@@ -185,7 +185,7 @@ internal static class FaultAlertJudge
     }
 
     /// <summary>카탈로그 §2.1/§2.2/§2.3의 판정표. <c>R00</c>~<c>R23</c>은 문자열 파싱으로 범위를
-    /// 확인한다(a-0 재배치 후 <c>R24</c>~<c>R32</c>는 이 범위 밖이라 개별 <c>Y</c> 행으로만 매칭된다).</summary>
+    /// 확인한다(a-0 재배치 후 <c>R24</c>~<c>R33</c>은 이 범위 밖이라 개별 <c>Y</c> 행으로만 매칭된다).</summary>
     private static AlertDecision Classify(string code) => code switch
     {
         // §2.1 거래 경로 — N
@@ -207,6 +207,8 @@ internal static class FaultAlertJudge
         "R30" => AlertDecision.Immediate("리더기 통신 오류"),
         "R31" => AlertDecision.Immediate("그 외 리더기 DLL 실패"),
         "R32" => AlertDecision.Immediate("방어적 실패(승자 없음 등)"),
+        // Phase 53(카탈로그 §2.1 2026-12-02) — 999998 #7에만 실린다(설정된 리더기 모두 무응답). R30과 같은 즉시 알림.
+        "R33" => AlertDecision.Immediate("리더기 응답 없음"),
 
         // §2.1 — Y (VAN)
         "D01" => AlertDecision.Immediate("VAN DLL 로드 실패"),

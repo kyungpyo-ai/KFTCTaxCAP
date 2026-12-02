@@ -52,5 +52,12 @@ namespace KFTCTaxCAP.Services.Reader
         /// "다음 거래의 0x2B 시작"이 리더기 포트에서 서로 겹치지 않는다.
         /// </summary>
         Task<InitCommandOutcome> SendInvalidationInitAsync(TimeSpan timeout);
+
+        /// <summary>
+        /// Phase 53(P53-3, PRD.md §19.6) — 0x61(상태체크) 전송 → 0x71 응답 대기를 단독으로 수행한다(무결성 0x62 없이).
+        /// 999998(리더기 상태 확인 전문)이 쓴다. 운영 구현은 <see cref="ReaderService.SendStatusCommandAsync"/>에 그대로 위임한다
+        /// (리더기 설정 화면 "상태체크"와 같은 경로·같은 결과 분류).
+        /// </summary>
+        Task<StatusCommandOutcome> SendStatusCommandAsync(TimeSpan timeout);
     }
 }

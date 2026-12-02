@@ -61,5 +61,8 @@ namespace KFTCTaxCAP.Services.Reader
         public int SendInvalidationInit() => _reader.SendInvalidationInit();
 
         public Task<InitCommandOutcome> SendInvalidationInitAsync(TimeSpan timeout) => _reader.SendInitCommandAsync(timeout);
+
+        /// <summary>Phase 53(P53-3) — 999998 상태 확인. <see cref="ReaderService.SendStatusCommandAsync"/> 위임(로직 없음).</summary>
+        public Task<StatusCommandOutcome> SendStatusCommandAsync(TimeSpan timeout) => _reader.SendStatusCommandAsync(timeout);
     }
 }

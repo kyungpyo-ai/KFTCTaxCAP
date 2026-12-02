@@ -41,6 +41,7 @@ internal static class ResponseCodeSelfTest
             RunLog();
             RunViewModel();
             RunInternetGiroProcessing();
+            RunReaderStatusInquiry();
         }
         catch (Exception ex)
         {
@@ -71,6 +72,17 @@ internal static class ResponseCodeSelfTest
         Check(name, string.Equals(expected, actual, StringComparison.Ordinal), $"기대=\"{expected}\" 실제=\"{actual}\"");
 
     // ------------------------------------------------------------------
+    // Phase 53 — 999998(리더기 상태 확인) 전문 계층 자가진단. P53-5에서 --payment-flow-test로 옮길 예정이라
+    // 본문은 ReaderStatusInquirySelfTest에 두고 여기서는 판정 델리게이트만 넘긴다.
+    // ------------------------------------------------------------------
+    private static void RunReaderStatusInquiry()
+    {
+        ReaderStatusInquirySelfTest.RunTelegramChecks(Check);
+        ReaderStatusInquirySelfTest.RunMapperChecks(Check);
+        ReaderStatusInquirySelfTest.RunLiteralLocationChecks(Check);
+    }
+
+    // ------------------------------------------------------------------
     // 1. 개수
     // ------------------------------------------------------------------
     private static void RunCounts()
@@ -80,12 +92,12 @@ internal static class ResponseCodeSelfTest
         Check("개수 인터넷지로 32", PosResponseCodeCatalog.InternetGiroCount == 32, PosResponseCodeCatalog.InternetGiroCount.ToString());
         Check("개수 중계 3", PosResponseCodeCatalog.KftcVanRelayCount == 3, PosResponseCodeCatalog.KftcVanRelayCount.ToString());
         Check("개수 원캡 E 12", PosResponseCodeCatalog.OneCapCount == 12, PosResponseCodeCatalog.OneCapCount.ToString());
-        Check("개수 원캡 R 33", PosResponseCodeCatalog.OneCapReaderCount == 33, PosResponseCodeCatalog.OneCapReaderCount.ToString());
+        Check("개수 원캡 R 34", PosResponseCodeCatalog.OneCapReaderCount == 34, PosResponseCodeCatalog.OneCapReaderCount.ToString());
         Check("개수 원캡 D 2", PosResponseCodeCatalog.OneCapVanDllCount == 2, PosResponseCodeCatalog.OneCapVanDllCount.ToString());
         Check("개수 #27 고정 20", PosResponseCodeCatalog.CardInfoDetailFixedCount == 20, PosResponseCodeCatalog.CardInfoDetailFixedCount.ToString());
 
-        bool allReader = Enumerable.Range(0, 33).All(i => PosResponseCodeCatalog.Describe("R" + i.ToString("00")).IsKnown);
-        Check("R00~R32 전부 IsKnown", allReader);
+        bool allReader = Enumerable.Range(0, 34).All(i => PosResponseCodeCatalog.Describe("R" + i.ToString("00")).IsKnown);
+        Check("R00~R33 전부 IsKnown", allReader);
         Check("#27 접두 M22+2자·M23+2자",
             PosResponseCodeCatalog.DescribeCardInfoDetail("M22AB") != null && PosResponseCodeCatalog.DescribeCardInfoDetail("M23AB") != null);
         Check("별첨1 Count == 474 == Entries.Count",
@@ -111,6 +123,7 @@ internal static class ResponseCodeSelfTest
         CheckEq("E03", "설정 화면 사용 중", PosResponseCodeCatalog.Describe("E03").Description);
         CheckEq("R02", "Reader Error(카드 리딩 도중 제거)", PosResponseCodeCatalog.Describe("R02").Description);
         CheckEq("R32", "리더기 실패 원인을 특정할 수 없는 경우", PosResponseCodeCatalog.Describe("R32").Description);
+        CheckEq("R33(Phase 53)", "리더기 응답 없음(시간 초과, 리더기 상태 확인 전문 관련)", PosResponseCodeCatalog.Describe("R33").Description);
         CheckEq("D02", "VAN DLL 호출 자체 실패(서버 거절과는 다른, 통신 실패)", PosResponseCodeCatalog.Describe("D02").Description);
         CheckEq("#27 PAY502", "납부가능 일자 아님", PosResponseCodeCatalog.DescribeCardInfoDetail("PAY502"));
         CheckEq("#27 M2207", "국세 자진납부 입력 항목 관련 오류", PosResponseCodeCatalog.DescribeCardInfoDetail("M2207"));

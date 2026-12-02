@@ -144,6 +144,7 @@ namespace KFTCTaxCAP.KioskSim.Protocol
             ["R30"] = "리더기 응답 수신 중 통신 오류",
             ["R31"] = "그 외 리더기 DLL 연동 오류(위 항목에 해당하지 않는 경우)",
             ["R32"] = "리더기 실패 원인을 특정할 수 없는 경우",
+            ["R33"] = "리더기 응답 없음(시간 초과, 리더기 상태 확인 전문 관련)",
         };
 
         private static readonly Dictionary<string, string> OneCapVanDllTable = new Dictionary<string, string>(StringComparer.Ordinal)

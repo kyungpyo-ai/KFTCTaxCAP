@@ -1379,19 +1379,19 @@ KioskSim은 서버·VAN 코드를 풀지 못한다.
 
 ### 작업 항목
 
-- [ ] **P53-1 전문 계층 (Protocol)** — `Protocol/Pos/Schemas/ReaderStatusInquirySchema.cs`(요청 70·응답 128 스키마, POSITION
+- [x] **P53-1 전문 계층 (Protocol)** — `Protocol/Pos/Schemas/ReaderStatusInquirySchema.cs`(요청 70·응답 128 스키마, POSITION
       70/73/89/99/102/118), `PosSchemaRegistry` 등록, `ValidateAtStartup`에서 응답 스키마도 기동 시 검증. 응답 조립은
       `PosInquiryResponseTelegram.Build`처럼 요청 70바이트를 복사한 뒤 정보부를 덮어쓰는 `IPosOutboundResponse` 구현(정보부 기본값 space,
       `0x00` 금지).
-- [ ] **P53-2 응답 코드** — `PosResultCodeMapper`에 `StatusCommandOutcome` → 상태 코드 매핑(성공/업무 실패 `R`+2자리, DLL 실패 기존
+- [x] **P53-2 응답 코드** — `PosResultCodeMapper`에 `StatusCommandOutcome` → 상태 코드 매핑(성공/업무 실패 `R`+2자리, DLL 실패 기존
       `R24`~`R31`, 통신 오류 `R30`, 시간 초과 `R33`)과 `#7` 대표 코드 규칙. `R33` 리터럴은 매퍼 한 곳에만. 해설 카탈로그 두 곳
       (`PosResponseCodeCatalog`, KioskSim `ResponseCodeCatalog`)에 `R33` 추가, `docs/operations/fault_alert_catalog.md`에 `R33` 등록
       (카탈로그를 먼저 고친다 — CLAUDE.md 3차 범위 규칙). 자가진단 `--response-code-test` 갱신.
-- [ ] **P53-3 처리 흐름 (Services/Payment)** — `ReaderStatusInquiryHandler`(포트가 `미사용`이 아닌 리더기에 `0x61` 동시 송신, 타임아웃
+- [x] **P53-3 처리 흐름 (Services/Payment)** — `ReaderStatusInquiryHandler`(포트가 `미사용`이 아닌 리더기에 `0x61` 동시 송신, 타임아웃
       5초, 둘 다 미사용이면 `E04`), `PaymentOrchestrator.ProcessAsync`에 999999 옆 분기(§7 저장 경로 밖). 설정 화면 게이트(`E03`)와
       `TransactionQueue` 예외 폴백(`E99`)이 999998이면 128바이트 응답을 만들게 한다. 정상 응답 리더기의 인증 식별 번호는
       `ObservedIdentityStore`에 upsert(값은 로그에 넣지 않음). 로그는 "거래 확정" 한 줄 + 리더기별 상태 코드.
-- [ ] **체크포인트 1** (`checkpoint-reviewer`, P53-1~P53-3 직후) — 특히 §7 저장소 미기록, 기존 4전문 응답 바이트 불변, 128바이트 보장
+- [x] **체크포인트 1** (`checkpoint-reviewer`, P53-1~P53-3 직후) — 특히 §7 저장소 미기록, 기존 4전문 응답 바이트 불변, 128바이트 보장
       경로(`000`/`R`/`E03`/`E04`/`E99`)를 diff와 하네스로 직접 확인.
 - [ ] **P53-4 KioskSim·스크립트** — KioskSim에 상태 확인 버튼과 응답 표시(`#7` + 리더기별 상태 코드·해설), `TelegramSchemas.cs`,
       `tools/spec_client.ps1`, README 갱신. KioskSim은 본 앱 코드를 참조하지 않는 독립 작성 원칙 그대로.

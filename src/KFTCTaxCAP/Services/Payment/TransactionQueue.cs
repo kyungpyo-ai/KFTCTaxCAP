@@ -3,6 +3,7 @@ using System.Collections.Concurrent;
 using System.Threading;
 using System.Threading.Tasks;
 using KFTCTaxCAP.Protocol.Pos;
+using KFTCTaxCAP.Protocol.Pos.Schemas;
 using KFTCTaxCAP.Services.Diagnostics;
 
 namespace KFTCTaxCAP.Services.Payment;
@@ -81,8 +82,12 @@ internal sealed class TransactionQueue
                 FileLogger.Error(LogCategory.Payment, $"[TransactionQueue] 처리 중 예외 전문={txType}: {ex}");
                 // 결과코드 리터럴을 직접 쓰지 않고 PosResultCodeMapper를 거친다(P15-3/P17-4 — Flow/큐
                 // 어디에도 전문 코드 문자열이 등장하지 않아야 한다).
-                IPosOutboundResponse fallback = PosResponseTelegram.Failure(
-                    item.Request, PosResultCodeMapper.ToTelegramCode(PosPaymentResultCode.InternalError));
+                string internalErrorCode = PosResultCodeMapper.ToTelegramCode(PosPaymentResultCode.InternalError);
+                // Phase 53(PRD.md §19.5) — 999998은 E99도 128바이트(정보부 전부 space)로 응답한다. 큐는 전문 형식을 해석하지 않고
+                // 거래구분 상수 비교 한 줄로 응답 조립 메서드만 고른다(조립은 Protocol 쪽이 맡는다). 그 밖의 전문은 기존 그대로다.
+                IPosOutboundResponse fallback = item.Request.TransactionTypeCode == ReaderStatusInquirySchema.FixedTransactionType
+                    ? ReaderStatusInquiryResponseTelegram.BuildFailure(item.Request, internalErrorCode)
+                    : PosResponseTelegram.Failure(item.Request, internalErrorCode);
                 InvokeCompletedSafely(item, fallback);
             }
             finally

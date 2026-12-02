@@ -29,6 +29,10 @@ internal static class PosSchemaRegistry
         CardInfoInquirySchema.Create(),
         CardApprovalSchema.Create(),
         TransactionStatusInquirySchema.CreateRequest(),
+
+        // Phase 53 P53-1(PRD.md §19) — 리더기 상태 확인 요청(70바이트). 응답(128바이트)은 999999처럼 레지스트리에
+        // 넣지 않고 ReaderStatusInquirySchema.ResponseSchema를 직접 참조한다(아래 ValidateAtStartup에서 기동 검증).
+        ReaderStatusInquirySchema.CreateRequest(),
     };
 
     private static readonly Dictionary<string, PosTelegramSchema> ByTransactionType = BuildByTransactionType();
@@ -74,6 +78,9 @@ internal static class PosSchemaRegistry
         // PosTelegramSchema 생성자의 자체 검증)를 여기서 강제로 앞당긴다 — 그러지 않으면 이 스키마의
         // POSITION/길이 오류가 첫 상태조회 요청이 들어올 때까지 드러나지 않는다.
         _ = TransactionStatusInquirySchema.ResponseFixedPartSchema;
+
+        // Phase 53 P53-1 — 같은 이유로 999998 응답 스키마(128바이트)의 정적 초기화(자체 검증)를 기동 시점으로 앞당긴다.
+        _ = ReaderStatusInquirySchema.ResponseSchema;
 
         foreach (PosTelegramSchema schema in ByTransactionType.Values)
         {

@@ -59,6 +59,10 @@ internal sealed class PaymentOrchestrator
     // ReaderSetupViewModel의 명령 타임아웃과 동일한 값을 쓴다(같은 0x61/0x62 시퀀스 공유).
     private static readonly TimeSpan IntegrityCommandTimeout = TimeSpan.FromSeconds(5);
 
+    /// <summary>Phase 53(P53-3, PRD.md §19.6) — 999998 상태 확인(0x61)의 명령 타임아웃. 리더기 설정 화면·결제 전 무결성 체크와 같은
+    /// 0x61 명령이라 <see cref="IntegrityCommandTimeout"/>을 그대로 쓴다(값이 어긋나지 않게 별도 숫자를 두지 않는다).</summary>
+    internal static TimeSpan ReaderStatusCommandTimeout => IntegrityCommandTimeout;
+
     /// <summary>2026-09-17 사용자 지적으로 신설 — 0x60(초기화) 무효화 전송의 응답 대기 상한.
     /// <see cref="IntegrityCommandTimeout"/>과 같은 값을 쓴다(0x60/0x61/0x62 모두 데이터 없이 짧게
     /// 왕복하는 리더기 명령이라는 점이 같다). <see cref="FireInterruptCleanupAsync"/>와 카드 리딩
@@ -97,6 +101,10 @@ internal sealed class PaymentOrchestrator
     private readonly IPaymentNoticePresenter _presenter;
     private readonly ISetupScreenGate _setupScreenGate;
     private readonly IVanRelayService _vanRelay;
+
+    /// <summary>Phase 53(P53-3) — 999998(리더기 상태 확인) 처리. 생성자 안에서 이 클래스가 이미 가진 리더기 목록·설정 읽기·관측값
+    /// 저장소로 만든다(외부 배선 최소 — <c>App</c> 생성부 무변경).</summary>
+    private readonly ReaderStatusInquiryHandler _readerStatusInquiryHandler;
 
     /// <summary>Phase 23(docs/operations/development_plan.md P23-6/P23-7) — 카드입력 타임아웃과
     /// 키오스크 고유번호(§2.3.1) 둘 다 이 델리게이트로 매 거래마다 새로 읽는다(캐시 금지, PRD.md
@@ -140,6 +148,7 @@ internal sealed class PaymentOrchestrator
         _loadShopSettings = loadShopSettings ?? new ShopSettingsService().Load;
         _loadInitialCardReadDeadline = initialCardReadDeadline
             ?? (shopSettings => TimeSpan.FromSeconds(shopSettings.CardReadTimeoutSeconds));
+        _readerStatusInquiryHandler = new ReaderStatusInquiryHandler(_readerEndpoints, _loadSettings, _observedIdentityStore);
     }
 
     /// <summary><see cref="TransactionQueue"/>의 워커 스레드에서 호출된다. 전문 종별로 분기한다
@@ -156,6 +165,12 @@ internal sealed class PaymentOrchestrator
             // 정보 중복이라 이 구조화 버전으로 대체했다).
             string gateRejectCode = PosResultCodeMapper.ToTelegramCode(PosPaymentResultCode.SetupScreenInProgress);
             FileLogger.Warn(LogCategory.Payment, "[PaymentOrchestrator] 거래 확정 — 설정 화면 점유로 거부", gateRejectCode, txId);
+
+            // Phase 53(PRD.md §19.5) — 999998은 E03이어도 128바이트(정보부 전부 space)로 응답한다. 그 밖의 전문(999999 포함)은
+            // 기존 실패 응답 그대로다(§19.2-10).
+            if (request.TransactionTypeCode == ReaderStatusInquirySchema.FixedTransactionType)
+                return ReaderStatusInquiryResponseTelegram.BuildFailure(request, gateRejectCode);
+
             return PosResponseTelegram.Failure(request, gateRejectCode);
         }
 
@@ -168,6 +183,26 @@ internal sealed class PaymentOrchestrator
         if (request.TransactionTypeCode == TransactionStatusInquirySchema.FixedTransactionType)
         {
             return HandleStatusInquiry(request, txId);
+        }
+
+        // ===== Phase 53(PRD.md §19.6) — 리더기 상태 확인(999998)도 999999처럼 독립 경로 =====
+        // 결제 알림창·무결성 체크·카드리딩·VAN·키오스크 ID 검사를 거치지 않고, 아래 3전문 switch·§7 저장 코드에도 닿지 않는다
+        // (§7에 저장하면 바로 뒤의 999999가 직전 결제 대신 이 응답을 돌려준다). 처리 중 예외는 로그 한 줄만 남기고 그대로 던진다 —
+        // TransactionQueue 폴백이 999998이면 128바이트 E99로 응답한다(아래 3전문 catch와 같은 방식).
+        if (request.TransactionTypeCode == ReaderStatusInquirySchema.FixedTransactionType)
+        {
+            try
+            {
+                return await _readerStatusInquiryHandler.HandleAsync(request, txId).ConfigureAwait(false);
+            }
+            catch (Exception)
+            {
+                FileLogger.Error(
+                    LogCategory.Payment,
+                    "[PaymentOrchestrator] 거래 확정 — 내부 오류(InternalError)",
+                    PosResultCodeMapper.ToTelegramCode(PosPaymentResultCode.InternalError), txId);
+                throw;
+            }
         }
 
         try
