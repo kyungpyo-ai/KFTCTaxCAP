@@ -382,7 +382,7 @@ public sealed class SerialReceiptPrinter : IReceiptPrinter
     /// 취급한다(2026-09-30 CP1 리뷰 L-5 — 이전 버전은 <c>NumberStyles.Integer</c>를 써서 " 5"·"+5" 같은
     /// 값도 조용히 통과시켰다).
     /// </summary>
-    private static int ParsePortNumber(string? text)
+    internal static int ParsePortNumber(string? text)
     {
         if (string.IsNullOrEmpty(text))
         {

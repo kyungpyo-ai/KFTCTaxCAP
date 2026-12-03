@@ -367,15 +367,17 @@ internal static class NationalTaxReceiptSelfTest
             ok &= caseOk;
         }
 
+        // 2026-12-03 사용자 확정 — 강제 출력인데 포트·속도가 지정돼 있지 않으면 경고창 없이 INFO 한 줄 + Skipped(프린터 미호출).
+        foreach ((string Port, int Speed) bad in new[] { ("", 9600), ("abc", 9600), ("0", 9600), ("256", 9600), ("7", 0) })
         {
-            // 실제 SerialReceiptPrinter가 아닌 Fake라 포트 검증 결과를 흉내 낸다 — 서비스가 실패를 Failed로 넘기는지만 본다.
-            var fakePrinter = new FakeReceiptPrinter(PrintResult.Fail(PrintFailureReason.InvalidPort));
-            var service = new ReceiptPrintService(() => BuildSettings(slipPrintEnabled: false, printerPort: ""), fakePrinter);
+            var fakePrinter = new FakeReceiptPrinter(PrintResult.Success());
+            var service = new ReceiptPrintService(
+                () => BuildSettings(slipPrintEnabled: false, printerPort: bad.Port, printerSpeed: bad.Speed), fakePrinter);
             NationalTaxReceipt receipt = BuildFullSampleReceipt();
             receipt.InstallmentMonths = "03";
             ReceiptPrintOutcome outcome = service.PrintAsync(receipt, CancellationToken.None).GetAwaiter().GetResult();
-            bool caseOk = outcome.Status == ReceiptPrintStatus.Failed && fakePrinter.CallCount == 1;
-            LogServiceCheck("설정 OFF + 할부 03 + 포트 없음 → Failed(경고창 경로)", caseOk,
+            bool caseOk = outcome.Status == ReceiptPrintStatus.Skipped && fakePrinter.CallCount == 0;
+            LogServiceCheck($"설정 OFF + 할부 03 + 포트 '{bad.Port}'·속도 {bad.Speed} → Skipped(경고창 없음)", caseOk,
                 $"Status={outcome.Status}, Failure={outcome.Failure}, CallCount={fakePrinter.CallCount}");
             ok &= caseOk;
         }

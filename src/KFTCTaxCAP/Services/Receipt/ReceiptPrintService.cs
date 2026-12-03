@@ -43,12 +43,20 @@ public sealed class ReceiptPrintService
             ShopSettings settings = _loadSettings();
 
             // 2026-12-02 보안인증 수정사항 2 — 할부 거래(902614 #34가 02 이상)는 전표 인쇄 사용 설정과 관계없이
-            // 설정된 포트·속도로 출력한다. 포트가 비었거나 잘못됐으면 기존과 같은 실패 경고(InvalidPort)로 끝난다.
+            // 설정된 포트·속도로 출력한다. 2026-12-03 사용자 확정 — 이 강제 출력에서 포트·속도가 지정돼 있지 않으면
+            // 경고창·WARN/S12 없이 INFO 로그 한 줄만 남기고 건너뛴다(사용자가 출력을 켜 두지 않은 상태라 장애가 아니다).
             if (!settings.SlipPrintEnabled)
             {
                 if (!IsInstallment(receipt.InstallmentMonths))
                 {
                     FileLogger.Info(LogCategory.Printer, "[ReceiptPrintService] 전표 인쇄 사용 안 함 — 출력 생략");
+                    return ReceiptPrintOutcome.Skipped();
+                }
+
+                int portNumber = SerialReceiptPrinter.ParsePortNumber(settings.PrinterPort);
+                if (portNumber < 1 || portNumber > 255 || settings.PrinterSpeed <= 0)
+                {
+                    FileLogger.Info(LogCategory.Printer, "[ReceiptPrintService] 할부 거래 강제 출력 생략 — 프린터 포트·속도 미지정");
                     return ReceiptPrintOutcome.Skipped();
                 }
 
