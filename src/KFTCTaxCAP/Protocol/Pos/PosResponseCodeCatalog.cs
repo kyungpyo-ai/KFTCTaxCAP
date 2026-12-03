@@ -160,7 +160,7 @@ internal static class PosResponseCodeCatalog
     };
 
     // R00~R23: 리더기 업무 응답코드(docs/reader_dll/API명세서.md §9, 기존 LogCodeCatalog 문구 그대로).
-    // R24~R32: SPEC 3장 3) 문구. R33: PRD.md §19.8(999998 리더기 상태 확인 전문, Phase 53 — SPEC 반영 대기).
+    // R24~R33: SPEC 3장 2) 문구(20261203판 — 3장 2)·3) 순서가 바뀌기 전에는 3장 3)). R33은 999998 리더기 상태 확인 전문(Phase 53, PRD §19)과 함께 SPEC에 들어갔다.
     private static readonly Dictionary<string, string> OneCapReaderTable = new(StringComparer.Ordinal)
     {
         ["R00"] = "리더기 상태 정상",

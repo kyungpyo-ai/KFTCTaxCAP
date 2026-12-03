@@ -103,7 +103,7 @@ internal static class CardApprovalSchema
             // 주석 상단의 옛 override 서사("표는 kiosk, 설명절과 상충해 원캡으로 확정")가 더는 정확하지
             // 않다 — 이제 표·설명절이 둘 다 원캡을 가리킨다. 동작(C)은 그대로 유지.
             new(51, "암호화된 비밀번호 정보", PosFieldType.ANS, 100, 612, C),
-            new(52, "선불카드 잔액", PosFieldType.AN, 12, 712, I),
+            new(52, "선불카드/포인트 잔액", PosFieldType.AN, 12, 712, I),
             new(53, "EMV DATA", PosFieldType.ANS, 604, 724, I | C),
             new(54, "예비 정보 FIELD", PosFieldType.AN, 172, 1328, PosFieldOwner.None),
         };
