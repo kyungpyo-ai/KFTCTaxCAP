@@ -54,15 +54,18 @@ KFTCTaxCAP 키오스크 시뮬레이터 ($date, 소스 커밋 $rev)
   - 바로 실행할 수 있는 시뮬레이터입니다(.NET Framework 4.8 필요, Windows 10 이상은 기본 설치됨).
   - KFTCTaxCAP(원캡)이 같은 PC에서 먼저 실행되어 있어야 합니다(127.0.0.1:8002).
   - .exe.config 파일을 같은 폴더에 함께 두세요.
+  - 화면 높이 800 이하(예: 1024×768)에서는 작은 화면용 배치(컴팩트)로 뜹니다. 큰 화면에서 강제하려면 --compact 인자.
+  - 902614 #42 키오스크 고유번호(#36은 앞 10자리)는 원캡 가맹점 설정 값(레지스트리)을 기본으로 채웁니다.
 
 소스\
   - 시뮬레이터 전체 소스(Visual Studio에서 KFTCTaxCAP.KioskSim.sln을 열면 바로 빌드됩니다).
   - 먼저 README.md를 읽어 주세요 — 통신 프레임, 전문 간 필드 연쇄, 직전 거래 조회(999999),
-    0 고정 필드 규칙이 정리되어 있습니다.
+    리더기 상태 확인(999998), 0 고정 필드 규칙이 정리되어 있습니다.
   - 연쇄 필드 요약표: 연쇄 필드 정리.txt
   - PowerShell 최소 예제: tools\spec_client.ps1
 
-기준 SPEC: 국세 베리어프리 키오스크용 전산설계서(POS-원캡) 2026-10-13판
+기준 SPEC: 국세 베리어프리 키오스크용 전산설계서(POS-원캡) 2026-11-20판
+(리더기 상태 확인 999998은 SPEC 반영 전 — README의 999998 절을 따릅니다)
 소스의 필드 정의는 참고용 사본이며, SPEC 원문과 다르면 SPEC을 우선합니다.
 "@
     [IO.File]::WriteAllText((Join-Path $stage "읽어주세요.txt"), ($readme -replace "`r?`n", "`r`n"), (New-Object Text.UTF8Encoding $true))
