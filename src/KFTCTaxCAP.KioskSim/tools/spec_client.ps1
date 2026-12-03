@@ -98,6 +98,11 @@ switch ($TxType) {
         Set-Field -Buffer $body -Pos 104 -Len 2  -Value "10"                      # #16 납세자 유형 (501008 응답 #55)
     }
     "902614" {
+        # #42·#36은 원캡 가맹점 설정 레지스트리 KIOSK_ID에서(없으면 테스트 값) — 다르면 원캡이 E06으로 거부한다(2026-12-03)
+        $kioskId = $null
+        try { $kioskId = (Get-ItemProperty -Path "HKCU:\Software\KFTC_VAN\KFTCTaxCAP\TCP" -Name KIOSK_ID -ErrorAction Stop).KIOSK_ID } catch { }
+        if ([string]::IsNullOrWhiteSpace($kioskId)) { $kioskId = "123456789001" } else { $kioskId = $kioskId.Trim() }
+        $taxOffice = if ($kioskId.Length -gt 10) { $kioskId.Substring(0, 10) } else { $kioskId }
         Set-Field -Buffer $body -Pos 70  -Len 13 -Value "8001011234567"           # #14 주민등록번호
         Set-Field -Buffer $body -Pos 83  -Len 19 -Value "1234567890123456789"     # #15 전자납부번호
         Set-Field -Buffer $body -Pos 102 -Len 3  -Value "001"                     # #16 납부 순번
@@ -119,11 +124,11 @@ switch ($TxType) {
         Set-Field -Buffer $body -Pos 278 -Len 2  -Value "01" -Numeric             # #33 카드사 코드
         Set-Field -Buffer $body -Pos 280 -Len 2  -Value "00" -Numeric             # #34 할부 개월 수(일시불)
         Set-Field -Buffer $body -Pos 282 -Len 14 -Value "01012345678"             # #35 연락 전화 번호
-        Set-Field -Buffer $body -Pos 296 -Len 13 -Value "1234567890"              # #36 수취 세무서 사업자등록번호(#42 앞 10자리)
+        Set-Field -Buffer $body -Pos 296 -Len 13 -Value $taxOffice                 # #36 수취 세무서 사업자등록번호(#42 앞 10자리)
         Set-Field -Buffer $body -Pos 309 -Len 10 -Value "홍길동"                    # #37 납부자 성명(AHNS)
         Set-Field -Buffer $body -Pos 332 -Len 1  -Value "O"                       # #39 납부 이용 시스템(고정 "O")
         Set-Field -Buffer $body -Pos 334 -Len 1  -Value "Q"                       # #41 납부 형태 구분(베리어프리 조회납부)
-        Set-Field -Buffer $body -Pos 335 -Len 20 -Value "123456789001"            # #42 키오스크 고유번호(세무서 사업자번호 10 + 일련번호 2)
+        Set-Field -Buffer $body -Pos 335 -Len 20 -Value $kioskId                   # #42 키오스크 고유번호(세무서 사업자번호 10 + 일련번호 2)
         Set-Field -Buffer $body -Pos 610 -Len 1  -Value "0"                       # #49 납부카드 구분(개인카드)
         # #43~#46, #48, #50, #51, #53은 원캡이 카드 리딩·PIN 입력으로 채운다 — 공백으로 둔다
     }

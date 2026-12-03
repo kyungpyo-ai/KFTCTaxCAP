@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Text;
 using KFTCTaxCAP.KioskSim.Protocol;
+using Microsoft.Win32;
 
 namespace KFTCTaxCAP.KioskSim.Preset
 {
@@ -132,7 +133,8 @@ namespace KFTCTaxCAP.KioskSim.Preset
                 var byNumber = new Dictionary<int, string>();
                 foreach (var fieldEntry in txEntry.Value)
                 {
-                    if (!TelegramChainMap.IsChainTarget(txEntry.Key, fieldEntry.Key) && !IsPerSendField(fieldEntry.Key))
+                    if (!TelegramChainMap.IsChainTarget(txEntry.Key, fieldEntry.Key) && !IsPerSendField(fieldEntry.Key)
+                        && !IsRegistryDefaultField(txEntry.Key, fieldEntry.Key))
                         byNumber[fieldEntry.Key] = fieldEntry.Value;
                 }
                 toSave[txEntry.Key] = byNumber;
@@ -206,10 +208,10 @@ namespace KFTCTaxCAP.KioskSim.Preset
                         // 옴, Protocol/TelegramChainMap.cs) — 기본값 없음(빈 칸으로 시작).
                         case 32: return DateTime.Now.ToString("yyyyMMdd");
                         case 35: return "01012345678"; // 연락 전화 번호 — 실제로는 납부자가 입력하는 값(테스트 값)
-                        case 36: return "1234567890";  // 수취 세무서 사업자등록번호(테스트 값) — #42 앞 10자리와 같게(SPEC p.18~19)
+                        case 36: return ReceivingTaxOfficeDefault(); // 수취 세무서 사업자등록번호 — #42 앞 10자리(SPEC p.18~19)
                         case 39: return "O";
                         case 41: return "Q";
-                        case 42: return "123456789001"; // 키오스크 고유번호(테스트 값) — 세무서 사업자번호 10 + 일련번호 2(SPEC p.19)
+                        case 42: return KioskIdDefault(); // 키오스크 고유번호 — 원캡 레지스트리 KIOSK_ID, 없으면 테스트 값(SPEC p.19)
                         case 49: return "0";
                         default: return string.Empty;
                     }
@@ -246,7 +248,7 @@ namespace KFTCTaxCAP.KioskSim.Preset
             if (TelegramChainMap.IsChainTarget(txType, fieldNumber))
                 return string.Empty;
 
-            if (IsPerSendField(fieldNumber))
+            if (IsPerSendField(fieldNumber) || IsRegistryDefaultField(txType, fieldNumber))
                 return GetCodeDefault(txType, fieldNumber);
 
             string? fromFile = loaded?.TryGet(txType, fieldNumber);
@@ -259,6 +261,48 @@ namespace KFTCTaxCAP.KioskSim.Preset
         /// 서버가 중복 요청으로 보고 이전 응답을 돌려준다(MainForm.RefreshPerSendCommonFields 참고).
         /// </summary>
         public static bool IsPerSendField(int fieldNumber) => fieldNumber == 8 || fieldNumber == 9;
+
+        /// <summary>
+        /// 2026-12-03 — 902614 #42 키오스크 고유번호·#36 수취 세무서 사업자등록번호는 원캡 가맹점 설정 레지스트리
+        /// (<see cref="KioskIdRegistryKey"/>의 <c>KIOSK_ID</c>)에서 기본값을 가져온다(우선순위: 레지스트리 &gt; 테스트 값).
+        /// 원캡은 #42가 이 값과 다르면 E06으로 거부하므로, 가맹점 설정을 바꾸면 다음 실행부터 바로 따라가도록
+        /// 프리셋에 저장하지 않고 예전 프리셋 파일 값도 읽지 않는다. 화면에서 직접 고쳐 보내는 것(E06 시험)은 그대로 된다.
+        /// </summary>
+        public static bool IsRegistryDefaultField(string txType, int fieldNumber)
+            => txType == "902614" && (fieldNumber == 36 || fieldNumber == 42);
+
+        /// <summary>원캡(KFTCTaxCAP) 가맹점 설정이 키오스크 고유번호를 저장하는 키(HKCU).</summary>
+        public const string KioskIdRegistryKey = @"Software\KFTC_VAN\KFTCTaxCAP\TCP";
+
+        private const string TestKioskId = "123456789001";       // 세무서 사업자번호 10 + 일련번호 2(테스트 값)
+        private const string TestReceivingTaxOffice = "1234567890"; // TestKioskId 앞 10자리
+
+        /// <summary>레지스트리 KIOSK_ID(앞뒤 공백 제거). 키가 없거나 비었거나 읽지 못하면 null.</summary>
+        public static string? ReadRegistryKioskId()
+        {
+            try
+            {
+                using (var key = Registry.CurrentUser.OpenSubKey(KioskIdRegistryKey))
+                {
+                    string? value = (key?.GetValue("KIOSK_ID") as string)?.Trim();
+                    return string.IsNullOrEmpty(value) ? null : value;
+                }
+            }
+            catch (Exception)
+            {
+                return null; // 권한·형식 문제 등 — 테스트 값으로 대신한다.
+            }
+        }
+
+        private static string KioskIdDefault() => ReadRegistryKioskId() ?? TestKioskId;
+
+        private static string ReceivingTaxOfficeDefault()
+        {
+            string? kioskId = ReadRegistryKioskId();
+            if (kioskId == null)
+                return TestReceivingTaxOffice;
+            return kioskId.Length > 10 ? kioskId.Substring(0, 10) : kioskId;
+        }
 
         /// <summary>
         /// 스키마의 kiosk 편집 가능 필드 전체에 대해 <see cref="Resolve"/>를 적용한 초기 맵을 만든다.
