@@ -11,8 +11,9 @@ using KFTCTaxCAP.KioskSim.Protocol;
 namespace KFTCTaxCAP.KioskSim.Forms
 {
     /// <summary>
-    /// 메인 화면. 위쪽에 전문 선택 버튼(501008/800000/902614/999999/999998), 가운데에 필드별 입력 그리드,
-    /// 아래쪽에 raw 미리보기·전송 버튼·응답 필드 분해 그리드를 둔다.
+    /// 메인 화면. 위쪽에 전문 선택 버튼(501008/800000/902614/999999/999998), 그 아래를 좌우로 나눠
+    /// 왼쪽에 요청(필드별 입력 그리드·raw 미리보기·전송 버튼·상태), 오른쪽에 응답(#7 해설·판정·응답 필드 분해
+    /// 그리드·응답 raw)을 둔다. 주 모니터 높이가 800 이하이거나 <c>--compact</c>로 띄우면 창·글자를 줄인 컴팩트 모드다.
     ///
     /// 이 클래스는 연동 샘플로도 쓰인다(README.md 참고) — 코드를 읽는 사람이 SPEC을
     /// 몰라도 "필드 계약(누가 무엇을 채우는가)"을 알 수 있게 그리드/주석을 짰다.
@@ -149,13 +150,40 @@ namespace KFTCTaxCAP.KioskSim.Forms
             }
         }
 
-        public MainForm()
+        /// <summary>
+        /// 컴팩트 모드로 바꾸는 주 모니터 해상도 높이 기준(이하이면 컴팩트). KFTCTaxCAP 본체의
+        /// <c>CompactHeightThreshold</c>(800)와 같은 값이다 — 1024×768 같은 작은 화면에서 창이 잘리지 않게 한다.
+        /// </summary>
+        private const int CompactHeightThreshold = 800;
+
+        /// <summary>이 실행이 컴팩트 모드인지(작은 화면이거나 <c>--compact</c> 인자).</summary>
+        private readonly bool _compact;
+
+        public MainForm() : this(false)
         {
-            Text = "KFTCTaxCAP 키오스크 시뮬레이터";
-            Width = 1360;
-            Height = 980;
+        }
+
+        /// <param name="forceCompact">true면 화면 크기와 무관하게 컴팩트 모드로 띄운다(명령줄 <c>--compact</c>).</param>
+        public MainForm(bool forceCompact)
+        {
+            _compact = forceCompact || Screen.PrimaryScreen.Bounds.Height <= CompactHeightThreshold;
+
+            // ---- 모드별 크기 수치 ----
+            // 일반: 1360×980(작업 영역보다 크면 작업 영역에 맞춤). 컴팩트: 1000×700(1024×768 화면의 작업 영역 약 1024×728 안).
+            float fontSize = _compact ? 8.5F : 9F;
+            int formWidth = _compact ? 1000 : 1360;
+            int formHeight = _compact ? 700 : 980;
+            int topButtonHeight = _compact ? 38 : 40;
+            int actionButtonHeight = _compact ? 26 : 28;
+            int pad = _compact ? 4 : 8;
+
+            Text = "KFTCTaxCAP 키오스크 시뮬레이터" + (_compact ? " (컴팩트)" : string.Empty);
+            Font = new Font("맑은 고딕", fontSize);
+            Rectangle workArea = Screen.PrimaryScreen.WorkingArea;
+            Width = Math.Min(formWidth, workArea.Width);
+            Height = Math.Min(formHeight, workArea.Height);
+            MinimumSize = new Size(Math.Min(960, workArea.Width), Math.Min(640, workArea.Height));
             StartPosition = FormStartPosition.CenterScreen;
-            Font = new Font("맑은 고딕", 9F);
 
             // ---- 시작 시 프리셋 로드(없으면 코드 기본값) ----
             var loaded = PresetStore.Load();
@@ -168,20 +196,40 @@ namespace KFTCTaxCAP.KioskSim.Forms
             }
 
             // ---- 화면 구성 ----
-            var topPanel = new Panel { Dock = DockStyle.Top, Height = 56, Padding = new Padding(8) };
-            _btnSelect501008 = new Button { Text = "501008\n국고 상세 고지내역 조회", Width = 220, Height = 40, Left = 8, Top = 8 };
-            _btnSelect800000 = new Button { Text = "800000\n카드 정보 조회", Width = 220, Height = 40, Left = 236, Top = 8 };
-            _btnSelect902614 = new Button { Text = "902614\n국고 신용카드 승인요청", Width = 220, Height = 40, Left = 464, Top = 8 };
-            _btnStatusInquiry = new Button { Text = "직전 거래\n상태 조회(999999)", Width = 150, Height = 40, Left = 692, Top = 8 };
-            _btnReaderStatus = new Button { Text = "리더기\n상태 확인(999998)", Width = 150, Height = 40, Left = 850, Top = 8 };
+            // 배치(결제창처럼 좌우 나란히):
+            //   맨 위   : 전문 선택 버튼 줄 + "선택된 전문"
+            //   왼쪽    : 요청 필드 그리드(대부분) / 보낼 전문 raw 미리보기 + 버튼 줄 + 상태 줄
+            //   오른쪽  : 응답 결과 라벨들(#7 해설, 999998 판정, #51, 999999 봉투) / 응답 필드 분해 그리드(대부분) / 응답 raw
+            //   가운데와 좌우 안쪽(그리드 ↔ raw)은 끌어서 조절하는 분할선(SplitContainer).
+            var topPanel = new Panel { Dock = DockStyle.Top, Height = topButtonHeight + pad * 2, Padding = new Padding(pad) };
+            int[] topButtonWidths = _compact ? new[] { 170, 140, 170, 125, 125 } : new[] { 220, 220, 220, 150, 150 };
+            int topGap = _compact ? 6 : 8;
+            int x = pad;
+            Button MakeTopButton(string text, int index)
+            {
+                var b = new Button { Text = text, Width = topButtonWidths[index], Height = topButtonHeight, Left = x, Top = pad };
+                x += b.Width + topGap;
+                return b;
+            }
+            _btnSelect501008 = MakeTopButton("501008\n국고 상세 고지내역 조회", 0);
+            _btnSelect800000 = MakeTopButton("800000\n카드 정보 조회", 1);
+            _btnSelect902614 = MakeTopButton("902614\n국고 신용카드 승인요청", 2);
+            _btnStatusInquiry = MakeTopButton("직전 거래\n상태 조회(999999)", 3);
+            _btnReaderStatus = MakeTopButton("리더기\n상태 확인(999998)", 4);
             _lblSelectedSchema = new Label
             {
                 Text = "선택된 전문: 없음",
-                Left = 1010,
-                Top = 18,
-                Width = 330,
-                Font = new Font("맑은 고딕", 10F, FontStyle.Bold),
+                Left = x + 2,
+                Top = pad,
+                Height = topButtonHeight,
+                Width = 120,
+                TextAlign = ContentAlignment.MiddleLeft,
+                Font = new Font("맑은 고딕", fontSize + 1F, FontStyle.Bold),
             };
+            // 버튼 오른쪽 남는 폭을 전부 쓴다(좁으면 두 줄로 접힌다). Anchor는 패널이 Dock으로 넓어지기 전 기본 폭 기준으로
+            // 계산돼 라벨이 창 밖으로 넘치므로, 패널 크기가 바뀔 때 직접 맞춘다.
+            topPanel.Resize += (s, e) =>
+                _lblSelectedSchema.Width = Math.Max(120, topPanel.ClientSize.Width - _lblSelectedSchema.Left - pad);
             topPanel.Controls.Add(_btnSelect501008);
             topPanel.Controls.Add(_btnSelect800000);
             topPanel.Controls.Add(_btnSelect902614);
@@ -189,145 +237,37 @@ namespace KFTCTaxCAP.KioskSim.Forms
             topPanel.Controls.Add(_btnReaderStatus);
             topPanel.Controls.Add(_lblSelectedSchema);
 
-            var bottomPanel = new Panel { Dock = DockStyle.Bottom, Height = 560, Padding = new Padding(8) };
+            // 한 줄 라벨 높이(글꼴 기준). #7 줄은 좌우 배치로 폭이 좁아져 긴 해설이 두 줄로 접히므로 두 줄 높이를 준다(상태 줄은 세 줄).
+            int lineHeight = TextRenderer.MeasureText("가", Font).Height;
+            int oneLine = lineHeight + 4;
+            int twoLines = lineHeight * 2 + 4;
+            var boldFont = new Font("맑은 고딕", fontSize, FontStyle.Bold);
+            var monoFont = new Font("Consolas", fontSize);
 
-            var previewLabel = new Label { Text = "보낼 전문 raw ASCII 미리보기(CP949 디코딩):", Dock = DockStyle.Top, Height = 18 };
-            _previewTextBox = new TextBox
+            // 가운데 좌우 분할선(왼쪽 요청 / 오른쪽 응답).
+            var mainSplit = new SplitContainer
             {
-                Multiline = true,
-                ReadOnly = true,
-                ScrollBars = ScrollBars.Both,
-                WordWrap = false,
-                Dock = DockStyle.Top,
-                Height = 90,
-                Font = new Font("Consolas", 9F),
-                BackColor = Color.WhiteSmoke,
+                Dock = DockStyle.Fill,
+                Orientation = Orientation.Vertical,
+                SplitterWidth = 6,
+                Padding = new Padding(pad, 0, pad, pad),
             };
 
-            var buttonRow = new FlowLayoutPanel { Dock = DockStyle.Top, Height = 36, FlowDirection = FlowDirection.LeftToRight };
-            _btnRefreshPreview = new Button { Text = "미리보기 갱신", Width = 110 };
-            _btnSend = new Button { Text = "전송", Width = 110, Enabled = false };
-            _btnSavePreset = new Button { Text = "현재 값을 프리셋으로 저장", Width = 180 };
-            buttonRow.Controls.Add(_btnRefreshPreview);
-            buttonRow.Controls.Add(_btnSend);
-            buttonRow.Controls.Add(_btnSavePreset);
-
-            _lblStatus = new Label { Text = "대기 중.", Dock = DockStyle.Top, Height = 20, ForeColor = Color.DarkBlue };
-
-            var responseLabel = new Label { Text = "응답 결과:", Dock = DockStyle.Top, Height = 18, Font = new Font("맑은 고딕", 9F, FontStyle.Bold) };
-            _lblResponseCode = new Label
-            {
-                Text = "#7 응답 코드: (아직 응답 없음)",
-                Dock = DockStyle.Top,
-                Height = 20,
-                ForeColor = Color.Black,
-            };
-            _lblField51Warning = new Label
-            {
-                // 902614가 아닌 전문일 때는 해당 없음으로 비워 둔다 — ShowFieldDecomposition이 채운다.
-                Text = string.Empty,
-                Dock = DockStyle.Top,
-                Height = 20,
-                ForeColor = Color.DarkGreen,
-                Font = new Font("맑은 고딕", 9F, FontStyle.Bold),
-            };
-
-            _lblStatusInquiryEnvelope = new Label
-            {
-                Text = string.Empty,
-                Dock = DockStyle.Top,
-                Height = 20,
-                ForeColor = Color.DarkSlateBlue,
-                Font = new Font("맑은 고딕", 9F, FontStyle.Bold),
-            };
-
-            _lblReaderStatusSummary = new Label
-            {
-                Text = string.Empty,
-                Dock = DockStyle.Top,
-                Height = 58, // #7 줄 + 리더기1 줄 + 리더기2 줄
-                ForeColor = Color.DarkSlateBlue,
-                Font = new Font("맑은 고딕", 9F, FontStyle.Bold),
-                Visible = false,
-            };
-
-            var responseGridLabel = new Label
-            {
-                Text = "응답 필드 분해(값(요청) vs 값(응답), 달라진 셀은 노란색으로 강조):",
-                Dock = DockStyle.Top,
-                Height = 18,
-            };
-
-            // 필드 분해 그리드(위, 남는 공간의 대부분)와 raw ASCII 미리보기(아래, 고정 높이)를
-            // 위아래로 나눈다 — SplitContainer 하나가 이 bottomPanel의 유일한 Fill 대상이 된다.
-            var responseSplit = new SplitContainer
+            // ================= 왼쪽: 요청 =================
+            var requestSplit = new SplitContainer
             {
                 Dock = DockStyle.Fill,
                 Orientation = Orientation.Horizontal,
                 SplitterWidth = 6,
+                FixedPanel = FixedPanel.Panel2, // 창 높이가 바뀌면 그리드 쪽이 늘고 줄어든다.
             };
 
-            _responseGrid = new DataGridView
+            var requestGridLabel = new Label
             {
-                Dock = DockStyle.Fill,
-                AllowUserToAddRows = false,
-                AllowUserToDeleteRows = false,
-                AllowUserToResizeRows = false,
-                ReadOnly = true,
-                RowHeadersVisible = false,
-                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
-                SelectionMode = DataGridViewSelectionMode.CellSelect,
-                EditMode = DataGridViewEditMode.EditProgrammatically,
-            };
-            _responseGrid.Columns.Add("respColNumber", "#번호");
-            _responseGrid.Columns.Add("respColName", "필드명");
-            _responseGrid.Columns.Add("respColSetLocation", "SET 장소");
-            _responseGrid.Columns.Add("respColRequestValue", "값(요청)");
-            _responseGrid.Columns.Add("respColResponseValue", "값(응답)");
-            _responseGrid.Columns[RespColNumber].Width = 55;
-            _responseGrid.Columns[RespColName].Width = 260;
-            _responseGrid.Columns[RespColSetLocation].Width = 150;
-            _responseGrid.Columns[RespColRequestValue].Width = 300;
-            _responseGrid.Columns[RespColResponseValue].Width = 300;
-            _responseGrid.Columns[RespColResponseValue].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
-
-            var rawResponseLabel = new Label { Text = "응답 본문 raw ASCII(CP949 디코딩):", Dock = DockStyle.Top, Height = 18 };
-            _responseTextBox = new TextBox
-            {
-                Multiline = true,
-                ReadOnly = true,
-                ScrollBars = ScrollBars.Both,
-                WordWrap = false,
-                Dock = DockStyle.Fill,
-                Font = new Font("Consolas", 9F),
-                BackColor = Color.WhiteSmoke,
-            };
-
-            responseSplit.Panel1.Controls.Add(_responseGrid);
-            responseSplit.Panel1.Controls.Add(responseGridLabel);
-            responseSplit.Panel2.Controls.Add(_responseTextBox);
-            responseSplit.Panel2.Controls.Add(rawResponseLabel);
-
-            // Dock 순서 주의: 나중에 추가한 컨트롤일수록 레이아웃에서 우선 배치된다.
-            // responseSplit(Fill)을 가장 먼저 추가해 나머지 Top-docked 컨트롤들이 위쪽부터
-            // 자리를 잡고, 그 뒤 responseSplit이 남은 공간을 채우게 한다.
-            bottomPanel.Controls.Add(responseSplit);
-            bottomPanel.Controls.Add(_lblField51Warning);
-            bottomPanel.Controls.Add(_lblReaderStatusSummary);
-            bottomPanel.Controls.Add(_lblResponseCode);
-            bottomPanel.Controls.Add(_lblStatusInquiryEnvelope);
-            bottomPanel.Controls.Add(responseLabel);
-            bottomPanel.Controls.Add(_lblStatus);
-            bottomPanel.Controls.Add(buttonRow);
-            bottomPanel.Controls.Add(_previewTextBox);
-            bottomPanel.Controls.Add(previewLabel);
-
-            // SplitContainer 초기 SplitterDistance는 핸들 생성(레이아웃 확정) 후에 설정해야
-            // "SplitterDistance가 허용 범위를 벗어났다" 예외를 피할 수 있다.
-            responseSplit.HandleCreated += (s, e) =>
-            {
-                if (responseSplit.Height > 220)
-                    responseSplit.SplitterDistance = responseSplit.Height - 160;
+                Text = "요청 필드(SET 장소가 kiosk인 흰색·하늘색 칸만 편집):",
+                Dock = DockStyle.Top,
+                Height = oneLine,
+                Font = boldFont,
             };
 
             _grid = new DataGridView
@@ -349,14 +289,33 @@ namespace KFTCTaxCAP.KioskSim.Forms
             _grid.Columns.Add("colSetLocation", "SET 장소");
             _grid.Columns.Add("colValue", "값");
 
-            _grid.Columns[ColNumber].Width = 55;
-            _grid.Columns[ColName].Width = 260;
-            _grid.Columns[ColRepresentation].Width = 60;
-            _grid.Columns[ColLength].Width = 55;
-            _grid.Columns[ColPosition].Width = 70;
-            _grid.Columns[ColSetLocation].Width = 210; // 연쇄 필드는 "kiosk ← 800000 요청 #15"처럼 출처를 보여준다.
-            _grid.Columns[ColValue].Width = 280;
+            // #번호·표현·길이·POSITION·SET 장소는 내용 폭에 맞추고(SET 장소의 연쇄 출처 문구 "kiosk ← 800000 요청 #15"가
+            // 잘리지 않게), 필드명과 값이 남는 폭을 4:6으로 나눈다(값 열이 더 넓다). 필드명이 잘리면 셀 툴팁으로 전체가 보인다.
+            // 패널이 아주 좁으면 두 열이 최소 폭을 지키고 가로 스크롤이 생긴다.
+            foreach (DataGridViewColumn col in _grid.Columns)
+            {
+                col.AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
+                col.MinimumWidth = 30;
+            }
+            _grid.Columns[ColName].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            _grid.Columns[ColName].FillWeight = 40;
+            _grid.Columns[ColName].MinimumWidth = _compact ? 90 : 110;
             _grid.Columns[ColValue].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+            _grid.Columns[ColValue].FillWeight = 60;
+            _grid.Columns[ColValue].MinimumWidth = _compact ? 110 : 140;
+            if (_compact)
+            {
+                // 컴팩트(왼쪽 칸 약 540px)에서는 값 열이 화면 안에 보이도록, 머리글이 폭을 정하는 열의 머리글을 줄이고
+                // SET 장소도 남는 폭을 나눠 쓰게 한다(잘린 문구는 셀 툴팁으로 전체가 보인다). 비율 필드명:SET:값 = 30:35:45.
+                _grid.Columns[ColNumber].HeaderText = "#";
+                _grid.Columns[ColPosition].HeaderText = "POS";
+                _grid.Columns[ColName].FillWeight = 30;
+                _grid.Columns[ColSetLocation].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+                _grid.Columns[ColSetLocation].FillWeight = 35;
+                _grid.Columns[ColSetLocation].MinimumWidth = 80;
+                _grid.Columns[ColValue].FillWeight = 45;
+                _grid.Columns[ColValue].MinimumWidth = 100;
+            }
 
             foreach (DataGridViewColumn col in _grid.Columns)
             {
@@ -364,11 +323,184 @@ namespace KFTCTaxCAP.KioskSim.Forms
                     col.ReadOnly = true; // 값 열 외에는 항상 읽기 전용(SET 장소와 무관하게 표시 전용).
             }
 
-            // 순서: Fill(그리드)을 먼저 추가하고 Top/Bottom을 나중에 추가해야 Top/Bottom이
-            // 자기 영역을 먼저 차지하고 그리드가 남는 공간을 채운다(위 bottomPanel과 동일한 이유).
-            Controls.Add(_grid);
-            Controls.Add(bottomPanel);
+            var previewLabel = new Label { Text = "보낼 전문 raw ASCII 미리보기(CP949 디코딩):", Dock = DockStyle.Top, Height = oneLine };
+            _previewTextBox = new TextBox
+            {
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Both,
+                WordWrap = false,
+                Dock = DockStyle.Fill,
+                Font = monoFont,
+                BackColor = Color.WhiteSmoke,
+            };
+
+            var buttonRow = new FlowLayoutPanel
+            {
+                Dock = DockStyle.Bottom,
+                Height = actionButtonHeight + 8,
+                FlowDirection = FlowDirection.LeftToRight,
+                WrapContents = false,
+            };
+            _btnRefreshPreview = new Button { Text = "미리보기 갱신", Width = 110, Height = actionButtonHeight };
+            _btnSend = new Button { Text = "전송", Width = 110, Height = actionButtonHeight, Enabled = false };
+            _btnSavePreset = new Button { Text = "현재 값을 프리셋으로 저장", Width = 180, Height = actionButtonHeight };
+            buttonRow.Controls.Add(_btnRefreshPreview);
+            buttonRow.Controls.Add(_btnSend);
+            buttonRow.Controls.Add(_btnSavePreset);
+
+            // 폭이 좁아 긴 결과 문구(연결 실패 사유 등)가 접혀도 보이게 세 줄 높이(연결 실패 + 비어 있는 연쇄 필드 안내까지).
+            _lblStatus = new Label { Text = "대기 중.", Dock = DockStyle.Bottom, Height = lineHeight * 3 + 4, ForeColor = Color.DarkBlue };
+
+            // Dock 순서 주의: 나중에 추가한 컨트롤일수록 레이아웃에서 우선 배치된다 —
+            // Fill(그리드/텍스트 상자)을 먼저 추가하고 Top/Bottom을 나중에 추가해야 Fill이 남는 공간을 채운다.
+            requestSplit.Panel1.Controls.Add(_grid);
+            requestSplit.Panel1.Controls.Add(requestGridLabel);
+            requestSplit.Panel2.Controls.Add(_previewTextBox);
+            requestSplit.Panel2.Controls.Add(previewLabel);
+            requestSplit.Panel2.Controls.Add(buttonRow);
+            requestSplit.Panel2.Controls.Add(_lblStatus);
+            mainSplit.Panel1.Controls.Add(requestSplit);
+
+            // ================= 오른쪽: 응답 =================
+            var responseLabel = new Label { Text = "응답 결과:", Dock = DockStyle.Top, Height = oneLine, Font = boldFont };
+            _lblResponseCode = new Label
+            {
+                Text = "#7 응답 코드: (아직 응답 없음)",
+                Dock = DockStyle.Top,
+                Height = twoLines, // 해설이 길면 두 줄로 접힌다.
+                ForeColor = Color.Black,
+            };
+            _lblField51Warning = new Label
+            {
+                // 902614가 아닌 전문일 때는 해당 없음으로 비워 둔다 — ShowFieldDecomposition이 채운다.
+                Text = string.Empty,
+                Dock = DockStyle.Top,
+                Height = oneLine,
+                ForeColor = Color.DarkGreen,
+                Font = boldFont,
+            };
+
+            _lblStatusInquiryEnvelope = new Label
+            {
+                Text = string.Empty,
+                Dock = DockStyle.Top,
+                Height = oneLine,
+                ForeColor = Color.DarkSlateBlue,
+                Font = boldFont,
+            };
+
+            _lblReaderStatusSummary = new Label
+            {
+                Text = string.Empty,
+                Dock = DockStyle.Top,
+                Height = lineHeight * 3 + 6, // #7 줄 + 리더기1 줄 + 리더기2 줄
+                ForeColor = Color.DarkSlateBlue,
+                Font = boldFont,
+                Visible = false,
+            };
+
+            var responseGridLabel = new Label
+            {
+                Text = "응답 필드 분해(값(요청) vs 값(응답), 달라진 셀은 노란색으로 강조):",
+                Dock = DockStyle.Top,
+                Height = oneLine,
+            };
+
+            // 응답 필드 분해 그리드(위, 남는 공간의 대부분)와 응답 raw(아래, 작게)를 위아래로 나눈다.
+            var responseSplit = new SplitContainer
+            {
+                Dock = DockStyle.Fill,
+                Orientation = Orientation.Horizontal,
+                SplitterWidth = 6,
+                FixedPanel = FixedPanel.Panel2,
+            };
+
+            _responseGrid = new DataGridView
+            {
+                Dock = DockStyle.Fill,
+                AllowUserToAddRows = false,
+                AllowUserToDeleteRows = false,
+                AllowUserToResizeRows = false,
+                ReadOnly = true,
+                RowHeadersVisible = false,
+                AutoSizeColumnsMode = DataGridViewAutoSizeColumnsMode.None,
+                SelectionMode = DataGridViewSelectionMode.CellSelect,
+                EditMode = DataGridViewEditMode.EditProgrammatically,
+            };
+            _responseGrid.Columns.Add("respColNumber", "#번호");
+            _responseGrid.Columns.Add("respColName", "필드명");
+            _responseGrid.Columns.Add("respColSetLocation", "SET 장소");
+            _responseGrid.Columns.Add("respColRequestValue", "값(요청)");
+            _responseGrid.Columns.Add("respColResponseValue", "값(응답)");
+            if (_compact)
+                _responseGrid.Columns[RespColNumber].HeaderText = "#";
+            // #번호·SET 장소는 내용 폭에 맞추고(SET 장소가 잘리지 않게), 필드명·값(요청)·값(응답)이 남는 폭을 3:3.5:3.5로 나눈다.
+            foreach (DataGridViewColumn col in _responseGrid.Columns)
+            {
+                col.AutoSizeMode = DataGridViewAutoSizeColumnMode.AllCells;
+                col.MinimumWidth = 30;
+            }
+            foreach (int fillCol in new[] { RespColName, RespColRequestValue, RespColResponseValue })
+            {
+                _responseGrid.Columns[fillCol].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+                _responseGrid.Columns[fillCol].FillWeight = fillCol == RespColName ? 30 : 35;
+                _responseGrid.Columns[fillCol].MinimumWidth = _compact ? 60 : 100;
+            }
+            if (_compact)
+            {
+                // 컴팩트(오른쪽 칸 약 430px)에서는 SET 장소도 남는 폭을 나눠 쓴다(잘린 문구는 셀 툴팁). 네 열 같은 비율.
+                _responseGrid.Columns[RespColSetLocation].AutoSizeMode = DataGridViewAutoSizeColumnMode.Fill;
+                _responseGrid.Columns[RespColSetLocation].MinimumWidth = 60;
+                foreach (int fillCol in new[] { RespColName, RespColSetLocation, RespColRequestValue, RespColResponseValue })
+                    _responseGrid.Columns[fillCol].FillWeight = 25;
+            }
+
+            var rawResponseLabel = new Label { Text = "응답 본문 raw ASCII(CP949 디코딩):", Dock = DockStyle.Top, Height = oneLine };
+            _responseTextBox = new TextBox
+            {
+                Multiline = true,
+                ReadOnly = true,
+                ScrollBars = ScrollBars.Both,
+                WordWrap = false,
+                Dock = DockStyle.Fill,
+                Font = monoFont,
+                BackColor = Color.WhiteSmoke,
+            };
+
+            responseSplit.Panel1.Controls.Add(_responseGrid);
+            responseSplit.Panel1.Controls.Add(responseGridLabel);
+            responseSplit.Panel2.Controls.Add(_responseTextBox);
+            responseSplit.Panel2.Controls.Add(rawResponseLabel);
+
+            // 위에서부터 응답 결과 → 999999 봉투 → #7 → 999998 판정 → #51 → (그리드/raw 분할) 순서.
+            mainSplit.Panel2.Controls.Add(responseSplit);
+            mainSplit.Panel2.Controls.Add(_lblField51Warning);
+            mainSplit.Panel2.Controls.Add(_lblReaderStatusSummary);
+            mainSplit.Panel2.Controls.Add(_lblResponseCode);
+            mainSplit.Panel2.Controls.Add(_lblStatusInquiryEnvelope);
+            mainSplit.Panel2.Controls.Add(responseLabel);
+
+            Controls.Add(mainSplit);
             Controls.Add(topPanel);
+
+            // 오른쪽 응답 칸은 폭이 좁아 #7 해설·999998 판정 문구가 접힌다 — 접힌 줄 수만큼 라벨 높이를 늘려 잘리지 않게 한다.
+            FitLabelHeightToText(_lblResponseCode, twoLines);
+            FitLabelHeightToText(_lblReaderStatusSummary, lineHeight * 3 + 6);
+
+            // SplitContainer의 SplitterDistance·최소 크기는 레이아웃(창 크기)이 확정된 뒤에 설정해야
+            // "허용 범위를 벗어났다" 예외를 피할 수 있다 — 폼 Load에서 한 번 설정한다.
+            //   가운데: 왼쪽 55% / 오른쪽 45%(요청 표가 열이 7개라 조금 더 넓게).아래쪽 raw 영역: 요청 쪽은 raw 2~3줄 + 버튼 줄 + 상태 두 줄, 응답 쪽은 raw 3~4줄.
+            int requestBottomHeight = oneLine + lineHeight * 3 + SystemInformation.HorizontalScrollBarHeight + 6
+                                      + buttonRow.Height + _lblStatus.Height;
+            int responseBottomHeight = oneLine + lineHeight * 4 + SystemInformation.HorizontalScrollBarHeight + 6;
+            this.Load += (s, e) =>
+            {
+                PerformLayout();
+                SetSplitter(mainSplit, mainSplit.Width * 55 / 100, 360);
+                SetSplitter(requestSplit, requestSplit.Height - requestBottomHeight - requestSplit.SplitterWidth, 80);
+                SetSplitter(responseSplit, responseSplit.Height - responseBottomHeight - responseSplit.SplitterWidth, 60);
+            };
 
             // ---- 이벤트 연결 ----
             _btnSelect501008.Click += (s, e) => SelectSchema(TelegramSchemas.Notice501008);
@@ -393,6 +525,45 @@ namespace KFTCTaxCAP.KioskSim.Forms
             _grid.CellEndEdit += Grid_CellEndEdit;
             _grid.CellParsing += Grid_CellParsing;
             _grid.DataError += Grid_DataError;
+        }
+
+        /// <summary>
+        /// 라벨 문구가 폭에 맞춰 접힌 높이만큼 라벨 높이를 맞춘다(최소 <paramref name="minHeight"/>).
+        /// 문구가 바뀌거나 폭이 바뀔 때마다 다시 잰다 — 표시 전용 처리이며 문구 자체는 건드리지 않는다.
+        /// </summary>
+        private static void FitLabelHeightToText(Label label, int minHeight)
+        {
+            void Fit()
+            {
+                int width = label.ClientSize.Width - label.Padding.Horizontal;
+                if (width <= 0)
+                    return;
+                Size measured = TextRenderer.MeasureText(label.Text, label.Font, new Size(width, 0),
+                    TextFormatFlags.WordBreak | TextFormatFlags.TextBoxControl);
+                int wanted = Math.Max(minHeight, measured.Height + label.Padding.Vertical + 4);
+                if (label.Height != wanted)
+                    label.Height = wanted;
+            }
+
+            label.Height = minHeight;
+            label.TextChanged += (s, e) => Fit();
+            label.SizeChanged += (s, e) => Fit();
+        }
+
+        /// <summary>
+        /// 분할선 위치를 정한다. 양쪽 최소 크기(<paramref name="minSize"/>, 공간이 모자라면 줄인다)를 먼저 걸고,
+        /// 원하는 위치를 허용 범위 안으로 잘라 넣는다(범위를 벗어나면 SplitContainer가 예외를 던진다).
+        /// </summary>
+        private static void SetSplitter(SplitContainer split, int distance, int minSize)
+        {
+            int total = split.Orientation == Orientation.Vertical ? split.Width : split.Height;
+            int usable = total - split.SplitterWidth;
+            if (usable <= 2)
+                return;
+            int min = Math.Max(1, Math.Min(minSize, usable / 2 - 1));
+            split.Panel1MinSize = min;
+            split.Panel2MinSize = min;
+            split.SplitterDistance = Math.Max(min, Math.Min(distance, usable - min));
         }
 
         /// <summary>세 전문 전부의 kiosk 편집 가능 필드 값을 프리셋/코드 기본값으로 초기화한다.</summary>
@@ -835,7 +1006,7 @@ namespace KFTCTaxCAP.KioskSim.Forms
         /// 버튼 활성/비활성만 담당한다. <c>sending=false</c>일 때 상태 라벨을 "대기 중."으로
         /// 덮어쓰지 않는다 — <see cref="OnSendClickAsync"/>가 직전에 <see cref="ShowResult"/>로
         /// 남긴 실패 원인 메시지(연결 거부/타임아웃 등)가 finally 블록에서 지워지면 안 되기 때문이다
-        /// (<see cref="ShowResult"/>는 응답 본문이 없을 때 "위 상태 메시지 참고"라고 안내한다).
+        /// (<see cref="ShowResult"/>는 응답 본문이 없을 때 "왼쪽 아래 상태 메시지 참고"라고 안내한다).
         /// </summary>
         private void SetSendingState(bool sending, string txType)
         {
@@ -863,7 +1034,7 @@ namespace KFTCTaxCAP.KioskSim.Forms
                 // 전송(프레이밍) 자체가 실패한 경우 — 응답 본문이 없으므로 필드 분해/코드 해설도 없다.
                 // 이 실패는 TelegramCodec/OneCapClient 계층 문제이지, SPEC #7 응답 코드 체계와는 다른 층이다.
                 ClearResponseDisplay();
-                _lblResponseCode.Text = "#7 응답 코드: (응답 본문 없음 — 전송/수신 자체가 실패했다. 위 상태 메시지 참고)";
+                _lblResponseCode.Text = "#7 응답 코드: (응답 본문 없음 — 전송/수신 자체가 실패했다. 왼쪽 아래 상태 메시지 참고)";
                 _lblResponseCode.ForeColor = Color.DarkRed;
 
                 // 응답을 받지 못한 것도 연쇄에서는 "실패"다 — 그 전문에서 온 연쇄 값을 비운다.
