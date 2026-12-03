@@ -357,7 +357,7 @@ internal static partial class PaymentFlowTestScenarios
     /// 숫자·'*' 구간으로 왼쪽 정렬 + 공백 채움되는지(Phase 36 P36-2). 구분자 없는 픽스처 / 구분자(D) 포함
     /// 픽스처 / 추출 결과 8자 미만(방어 경로) 세 가지를 본다.</summary>
     /// <summary>2026-12-02 보안인증 수정사항 3 — 리더기 응답코드 12(IC 카드를 MS로 긁음)면 결제 알림창을 IC 재삽입 안내
-    /// (<see cref="PaymentNoticeState.IcRetryCardRequest"/>)로 바꾸고, 응답한 리더기에만 거래구분 ARQo로 재요청한다.</summary>
+    /// (<see cref="PaymentNoticeState.IcRetryCardRequest"/>)로 바꾸고, 응답한 리더기에만 거래구분 A로 재요청한다.</summary>
     private static async Task Scenario2b_ResponseCode12ShowsIcRetryNotice()
     {
         var orchestrator = BuildOrchestrator(out var r1, out var r2, out var presenter, out var gate, out var vanRelay, out var lastTransactionResponseStore);
@@ -374,7 +374,7 @@ internal static partial class PaymentFlowTestScenarios
         Check("응답코드 12: IC 재삽입 안내가 처리 중 화면보다 먼저", retryIndex >= 0 && processingIndex > retryIndex);
         Check("응답코드 12: MS 화면으로는 바뀌지 않음", !presenter.History.Contains($"ChangeState:{PaymentNoticeState.FallbackCardRequest}"));
         Check("응답코드 12: 응답한 리더기에 2번 요청(재요청 1회)", r1.CardReadCallCount == 2);
-        Check("응답코드 12: 재요청 거래구분 = ARQo(IC 유지)",
+        Check("응답코드 12: 재요청 거래구분 = A(IC 유지)",
             r1.LastCardReadRequest?.TransactionTypeCode == TransactionInfoRequestBuilder.TransactionTypeIc);
     }
 

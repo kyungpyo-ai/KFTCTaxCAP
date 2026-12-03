@@ -20,7 +20,7 @@ namespace KFTCTaxCAP.Protocol.Reader
         internal string AidIndex { get; }
 
         /// <summary>
-        /// 거래구분(길이 2 + 가변). PRD §4.3 IC 정상 요청은 "ARQo", §4.4 FALLBACK 재요청은 "F"
+        /// 거래구분(길이 2 + 가변). PRD §4.3 IC 정상 요청은 "A", §4.4 FALLBACK 재요청은 "F"
         /// (development_plan.md P10-2). 이 값 자체가 payload이며, 길이 프리픽스는 Builder가 CP949
         /// byte 길이로부터 자동 계산한다.
         /// </summary>

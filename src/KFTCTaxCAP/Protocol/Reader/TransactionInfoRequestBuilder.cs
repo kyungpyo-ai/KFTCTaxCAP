@@ -14,17 +14,17 @@ namespace KFTCTaxCAP.Protocol.Reader
     internal static class TransactionInfoRequestBuilder
     {
         // ===================== 거래구분 상수 (PRD §4.3/§4.4) =====================
-        internal const string TransactionTypeIc = "ARQo";
+        internal const string TransactionTypeIc = "A";
         internal const string TransactionTypeFallback = "F";
 
-        // RF 거래 순서: 거래구분에 'R'이 없으면 "00"(SPEC §3.39). ARQo/F 모두 이 프로젝트에서는
+        // RF 거래 순서: 거래구분에 'R'이 없으면 "00"(SPEC §3.39). A/F 모두 이 프로젝트에서는
         // 고정값으로 둔다 — CommandFieldSpecs.cs의 TRANSACTION_INFO_REQUEST 기본값과 동일하게
         // "00"을 LENGTH_PREFIXED payload로 그대로 사용한다(참조 구현을 따름, 새로 설계하지 않음).
         private const string RfTransactionSequenceDefault = "00";
 
-        // RF 리딩 방식: vendor 샘플의 TRANSACTION_INFO_REQUEST 기본값("3")을 그대로 쓴다(PRD §4.3
+        // RF 리딩 방식: vendor 샘플의 TRANSACTION_INFO_REQUEST 기본값("3")에서 "0"(RF 비활성)으로 바꿔 쓴다(2026-12-03 — 해당 가맹점은 RF 활성화 금지)(PRD §4.3
         // "나머지 요청 필드는 리더기 샘플 소스를 참고한다" 지시).
-        private const string RfReadingMethodDefault = "3";
+        private const string RfReadingMethodDefault = "0";
 
         internal static byte[] Build(TransactionInfoRequest request)
         {
@@ -39,7 +39,7 @@ namespace KFTCTaxCAP.Protocol.Reader
             // 3. AID 인덱스 X(1)
             buffer.AddRange(ReaderFieldEncoding.PadFixedFieldBytes(request.AidIndex, 1, ReaderFieldPad.RightSpace));
 
-            // 4. 거래구분 (길이 2 + 가변) — "ARQo"(4자)/"F"(1자) 모두 이 한 경로로 처리된다(P10-2
+            // 4. 거래구분 (길이 2 + 가변) — "A"/"F"(각 1자) 모두 이 한 경로로 처리된다(P10-2
             // 완료 조건: 양쪽에서 길이 접두가 올바를 것).
             buffer.AddRange(ReaderFieldEncoding.BuildLengthPrefixedFieldBytes(request.TransactionTypeCode, 2));
 
@@ -68,7 +68,7 @@ namespace KFTCTaxCAP.Protocol.Reader
             return buffer.ToArray();
         }
 
-        /// <summary>PRD §4.3 IC 정상 요청 — 거래구분 "ARQo". 거래 일시/금액은 POS 전문 미확정
+        /// <summary>PRD §4.3 IC 정상 요청 — 거래구분 "A". 거래 일시/금액은 POS 전문 미확정
         /// (PRD §10)이라 호출자가 임시 값을 넘긴다 — TransactionInfoRequest 각 필드 주석의 TODO
         /// 참고.</summary>
         internal static TransactionInfoRequest CreateIcRequest(
