@@ -28,7 +28,7 @@ namespace KFTCTaxCAP.Services.Storage;
 public sealed class IntegrityCheckStore
 {
     /// <summary>PRD §2.1 — POS 식별번호는 설정 항목이 아니라 코드에 하드코딩된 상수다.</summary>
-    public const string PosId = "##KFTCTAXCAPZ001";
+    public const string PosId = "KFTC-IG-ICC0CN01";
 
     /// <summary>
     /// 저장 형식 "yyyy-MM-dd HH:mm:ss.fff"(로컬 시각) — 문자열 그대로 사전식 정렬해도 시간순

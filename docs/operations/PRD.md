@@ -432,7 +432,7 @@ POS 쪽에서 들어와도 같은 번호로 원캡 로그를 찾을 수 있기 �
   저장 지점만 연결하면 된다.
 - 리더기 2대 구성이면 포트별로 각각 저장한다(모델이 다를 수 있다).
 
-> `IntegrityCheckStore.PosId`(`"##KFTCTAXCAPZ001"`)는 **모든 단말이 공유하는 하드코딩 상수**라
+> `IntegrityCheckStore.PosId`(`"KFTC-IG-ICC0CN01"`)는 **모든 단말이 공유하는 하드코딩 상수**라
 > 식별에 쓸 수 없다. 신원 키로 착각하지 않는다.
 
 **저장 위치**: 기존 SQLite(`%LOCALAPPDATA%\KFTCTaxCAP\`, `IntegrityCheckStore`와 같은 DB)에

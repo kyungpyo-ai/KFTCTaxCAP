@@ -621,10 +621,10 @@ internal sealed class PaymentOrchestrator
 
     /// <summary>
     /// 보안단말기 인증번호(#43)의 프로그램 식별자 절반(16자, 여신협회 등록값). SPEC 확정 전까지
-    /// <c>##KFTCTAXCAPZ001</c>을 쓴다(2026-12-03 변경, 이전 <c>##KFTCTAXCAP1001</c>(2026-10-02)·<c>KFTCTAXGIROCAP01</c>(2026-08-26 P17-6)) — 이 상수
+    /// <c>KFTC-IG-ICC0CN01</c>을 쓴다(2026-12-04 변경, 이전 <c>##KFTCTAXCAPZ001</c>(2026-12-03)·<c>##KFTCTAXCAP1001</c>(2026-10-02)·<c>KFTCTAXGIROCAP01</c>(2026-08-26 P17-6)) — 이 상수
     /// 하나만 바꾸면 되도록 이 자리에만 둔다.
     /// </summary>
-    internal const string ProgramIdentifier = "##KFTCTAXCAPZ001";
+    internal const string ProgramIdentifier = "KFTC-IG-ICC0CN01";
 
     /// <summary>
     /// 800000/902614가 공유하는 전체 흐름: 무결성 선행 → 알림창 IC → 카드리딩 라운드 →
