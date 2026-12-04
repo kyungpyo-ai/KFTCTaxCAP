@@ -1,0 +1,14 @@
+KFTCTaxCAP 1.0.0 보안인증 제출본(delivery\보안인증\1.0.0_20261201) PDB — 2026-12-04 결정적 빌드로 재생성(Phase 59 P59-4b)
+소스: 제출본 소스 폴더(커밋 ccce37a + KioskSim 제외 3곳)
+빌드: dotnet build KFTCTaxCAP.sln -c Release -p:KftcDistribution=true -p:KftcUpdateDisabled=false -p:SourceRevisionId=ccce37a -p:PathMap=<소스>\=<원래 빌드 경로>\ (SDK 9.0.201)
+원래 빌드 경로: C:\Users\kftc\AppData\Local\Temp\claude\3ff79f24d492c718\4a67006a-a668-48b6-8ad6-b55fd81a808e\scratchpad\cert_build5\buildcopy
+검증: 재빌드 exe SHA-256이 제출본 실행파일과 같음(KFTCTaxCAP.exe e21a1c0a…, KFTCTaxCAP.Updater.exe 6ee8ca30…)
+ReaderSerial.dll(11-17, PDB age 32)은 짝 PDB 없음
+
+SHA-256:
+e21a1c0ac430a8bbe256e425828a46f6442a119c234e3cf592899f00a6eac6a4  KFTCTaxCAP.exe
+37b9036fab8a5ea5c0c054a9eafbfab9a7f3201581d8af628258bd0b43d8ac0f  KFTCTaxCAP.pdb
+6ee8ca30e98bf177a4611a5d91f28adb98750233a6a61b12970fcc68734fe4bc  KFTCTaxCAP.Updater.exe
+5a98fa7369319b0a276549cc7e62f9a5a3a728a5343b55398d0b975595aa58ea  KFTCTaxCAP.Updater.pdb
+0cb4b56f5e9686bd9f8cc9b2f4f61f9973b51ba64f150272980ca439aa7ff1f9  KFTC_GIRO.dll
+9a3300e8beef30fb4cdb241281ba9088a205706e67fbeca8bd57dcc492cc0cd2  ReaderSerial.dll

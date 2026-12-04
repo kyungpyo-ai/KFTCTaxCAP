@@ -27,4 +27,6 @@ rtms_test_*/
 installer/dev_out/
 
 # 배포·제출 산출물 보관 폴더(설치 파일·보안인증 제출본·테스트 묶음) — 저장소에 올리지 않는다(2026-12-02).
-delivery/
+delivery/*
+# 단, 배포 버전별 PDB 보관(scripts/make_installer.ps1 → delivery\symbols\<버전>\)은 올린다 — 저장소를 잃어도 배포본 덤프를 소스 줄로 읽기 위해(Phase 59, 2026-12-04 사용자 확정).
+!delivery/symbols/
