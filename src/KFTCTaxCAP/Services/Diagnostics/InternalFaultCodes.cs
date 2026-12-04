@@ -8,7 +8,7 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// 전문에 실리지 않는다(§1.12.2 #2). 같은 클래스에 섞으면 그 계약이 흐려진다.
 ///
 /// 호출부에 <c>"S01"</c> 같은 리터럴을 흩지 않기 위해 이 한 지점에 모은다. 다음 번호는
-/// <c>S13</c>이다(§2.2, §4 — S12는 전표 출력 실패, docs/receipt_print Phase 34).
+/// <c>S14</c>이다(§2.2, §4 — S12는 전표 출력 실패, docs/receipt_print Phase 34. S13은 이전 실행 비정상 종료, Phase 59).
 /// </summary>
 internal static class InternalFaultCodes
 {
@@ -53,4 +53,11 @@ internal static class InternalFaultCodes
     /// <c>FaultAlertJudge</c> 수정 없이 <c>N</c>이 된다.
     /// </summary>
     internal const string ReceiptPrintFailure = "S12";
+
+    /// <summary>
+    /// 이전 실행 비정상 종료(docs/operations/PRD.md §7.4, Phase 59) — 다음 기동 때 백그라운드 판정으로 남긴다.
+    /// 판정 줄은 네 판정 모두 이 코드(충돌·원인 기록 없음 <c>ERROR</c>, 시스템 비정상 종료 <c>WARN</c>, 세션 종료 중 <c>INFO</c>)이고,
+    /// <b><c>FaultAlertJudge.OnCodeObserved</c>는 충돌·원인 기록 없음에서만 부른다</b>(<c>fault_alert_catalog.md</c> §2.2 비고).
+    /// </summary>
+    internal const string AbnormalExit = "S13";
 }

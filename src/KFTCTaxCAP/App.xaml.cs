@@ -75,6 +75,12 @@ public partial class App : Application
     private Mutex? _singleInstanceMutex;
 
     /// <summary>
+    /// 실행 중 표시 파일(docs/operations/PRD.md §7.4.1, Phase 59). 단일 인스턴스를 확보한 정식 인스턴스만 만든다 — 하네스 인자 실행·중복 인스턴스는
+    /// null이라 표시 파일을 건드리지 않는다(development_plan "실수가 나기 쉬운 곳" ②). <see cref="OnExit"/>가 지운다.
+    /// </summary>
+    private AbnormalExitMarkerFile? _abnormalExitMarker;
+
+    /// <summary>
     /// PC 시작 자동 실행 표시 인자(PRD_WPF.md 3.2, 2026-10-16). 설치 파일이 작업 스케줄러에 붙인다.
     /// 이 인자로 기동하면 홈 화면을 띄우지 않고 트레이 아이콘만 표시한다.
     /// </summary>
@@ -214,6 +220,9 @@ public partial class App : Application
         // Phase 49(P49-2, 계약 C13): 로딩창 exe가 넘긴 "화면 준비" 이벤트 이름 — 기동 직후 읽고 이 프로세스 환경에서 바로 지운다(이 앱이 띄우는
         // 자식 프로세스 — 다음 업데이트의 로딩창 exe 등 — 가 지난 이름을 물려받지 않게). 진단 인자가 아니므로 배포본도 읽는다. Set은 화면 준비 뒤.
         _appReadyEventName = Services.Update.AppReadySignal.TakeFromEnvironment();
+
+        // Phase 59(PRD §7.4): 실행 중 표시 파일 — 정식 인스턴스(단일 인스턴스 확보)만. 이전 것을 먼저 읽고 새로 쓴다. 판정은 백그라운드 1회.
+        StartAbnormalExitMonitoring();
 
 #if KFTC_DISTRIBUTION
         if (ignoredArgs.Length > 0)
@@ -763,6 +772,26 @@ public partial class App : Application
             // 띄운다.
             StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
             System.Threading.Tasks.Task.Run(MemoryClearTestScenarios.RunAll);
+        }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--crash-report-test")
+        {
+            // 개발/회귀 검증용(docs/operations/development_plan.md P59-1, 최종 산출물 아님): 비정상 종료 판정(AbnormalExitJudge)과
+            // 표시 파일(AbnormalExitMarkerFile)을 가짜 이벤트·임시 폴더로 확인한다. 실제 이벤트 로그·실제 표시 파일은 건드리지 않는다.
+            // 창을 띄우지 않고, 끝나면 종료 코드(통과 0 / 실패 1)로 앱을 끝낸다. Release 빌드 결과만 완료 조건 증적으로 인정한다.
+            string crashReportMode = args.Length > 1 ? args[1].ToLowerInvariant() : string.Empty;
+            if (crashReportMode == "self")
+            {
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    bool ok = AbnormalExitSelfTest.RunAll();
+                    _ = Dispatcher.BeginInvoke(new Action(() => Shutdown(ok ? 0 : 1)));
+                });
+            }
+            else
+            {
+                FileLogger.Info("[crash-report-test] 사용법: --crash-report-test self");
+                Shutdown(2);
+            }
         }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--memscan-test")
         {
@@ -1359,6 +1388,65 @@ public partial class App : Application
             FileLogger.Warn(LogCategory.App, $"[관찰되지 않은 Task 예외] {e.Exception}");
     }
 
+    /// <summary>
+    /// Phase 59 P59-2(docs/operations/PRD.md §7.4) — 정식 인스턴스(<see cref="_singleInstanceMutex"/>가 있음)일 때만 표시 파일을 다룬다.
+    /// ① 이전 표시 파일 읽기(메모리에 보관) → ② 이번 실행 표시 파일 쓰기 → ③ 이전 것이 있었으면 <c>Task.Run</c>으로 판정·로그.
+    /// 기동 경로에서 하는 일은 파일 읽기·쓰기 각 1회뿐이다. 어떤 실패도 기동을 막지 않는다(파일 작업은 자체적으로 WARN만 남긴다).
+    /// </summary>
+    private void StartAbnormalExitMonitoring()
+    {
+        if (_singleInstanceMutex is null)
+            return;
+
+        try
+        {
+            var marker = new AbnormalExitMarkerFile();
+            AbnormalExitMarker? previous = marker.ReadPrevious();
+
+            DateTime startLocal;
+            int pid;
+            using (System.Diagnostics.Process self = System.Diagnostics.Process.GetCurrentProcess())
+            {
+                pid = self.Id;
+                startLocal = self.StartTime;
+            }
+
+            marker.WriteCurrent(pid, startLocal, AppVersionInfo.InformationalVersion);
+            _abnormalExitMarker = marker;
+
+            if (previous is not null)
+                System.Threading.Tasks.Task.Run(() => AbnormalExitReporter.JudgeAndReport(previous));
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.App, $"[비정상 종료 감지] 표시 파일 처리 실패(무시) — {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Windows 로그오프·종료(PRD §7.4.1) — 표시 파일 상태를 <c>session-ending</c>으로 바꾸고 사유를 남긴다. OS가 <see cref="OnExit"/> 전에
+    /// 프로세스를 끝내도 다음 기동 때 "Windows 종료·로그오프 중 종료"로 구분된다. <see cref="OnExit"/>까지 오면 표시 파일이 지워져 정상 종료로 본다.
+    /// 종료를 취소하지 않는다.
+    /// </summary>
+    protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
+    {
+        try
+        {
+            if (_abnormalExitMarker is not null)
+            {
+                string reason = e.ReasonSessionEnding == ReasonSessionEnding.Logoff ? "로그오프" : "종료";
+                _abnormalExitMarker.MarkSessionEnding();
+                FileLogger.Info(LogCategory.App, $"Windows {reason}로 앱 종료(세션 종료 — 표시 파일 상태 session-ending)");
+            }
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.App, $"[비정상 종료 감지] 세션 종료 처리 실패(무시) — {ex.GetType().Name}: {ex.Message}");
+        }
+
+        base.OnSessionEnding(e);
+    }
+
     /// <summary>Phase 12(P12-1)/Phase 14(P14-2/P14-3) — 앱 종료 시 리소스를 정리한다(PRD §9).</summary>
     protected override void OnExit(ExitEventArgs e)
     {
@@ -1374,6 +1462,11 @@ public partial class App : Application
         PaymentQueue?.Stop(TimeSpan.FromSeconds(5));
         ReaderConnections?.CloseAll();
         FileLogger.Info(LogCategory.App, "애플리케이션 종료 완료");
+
+        // Phase 59(PRD §7.4.1): 정상 종료 — 표시 파일을 지운다(정식 인스턴스만). Mutex 해제보다 먼저 한다 — 해제 뒤에 지우면 그 사이 뜬 새
+        // 인스턴스가 이 파일을 "이전 실행 비정상 종료"로 읽거나, 새 인스턴스가 막 쓴 파일을 이쪽이 지울 수 있다.
+        _abnormalExitMarker?.Clear();
+        _abnormalExitMarker = null;
 
         // 단일 인스턴스 가드 해제(P22-0 보강, 2026-09-01): 이 프로세스가 실제로 Mutex 소유권을
         // 획득했던 경우(=정상 실행된 인스턴스)에만 해제한다. 중복 인스턴스로 판정돼 Shutdown()된
