@@ -78,6 +78,11 @@ Source: "{#BinDir}\Assets\Fonts\*.ttf"; DestDir: "{app}\Assets\Fonts"; Flags: ig
 ; ReaderSerial.dll이 쓰는 VC++ 2015-2022 런타임(x86). 설치 후 지운다.
 Source: "{#VcRedist}"; DestDir: "{tmp}"; Flags: deleteafterinstall
 
+[Dirs]
+; Phase 59(docs/operations/PRD.md §7.3): 앱·로딩창 exe가 죽으면 Windows 오류 보고(WER)가 전체 덤프를 남기는 폴더.
+; 로그 폴더처럼 제거 시 남긴다(덤프를 회수하기 전에 프로그램을 지울 수 있다).
+Name: "C:\KFTC_PosAgent\KFTCTaxLog\Dump"; Flags: uninsneveruninstall
+
 [Tasks]
 Name: "desktopicon"; Description: "바탕화면에 아이콘 만들기"; GroupDescription: "추가 작업:"
 
@@ -89,6 +94,22 @@ Name: "{commondesktop}\{#AppName}"; Filename: "{app}\{#AppExeName}"; WorkingDir:
 [Registry]
 ; Windows 7은 Microsoft Security Essentials 예외 경로에 직접 쓴다(Defender PowerShell 모듈 없음). Win8+는 [Code]에서 처리.
 Root: HKLM; Subkey: "SOFTWARE\Microsoft\Microsoft Antimalware\Exclusions\Paths"; ValueType: dword; ValueName: "{app}"; ValueData: "0"; Flags: uninsdeletevalue noerror; Check: IsWindows7
+; Phase 59(docs/operations/PRD.md §7.3.1): WER 로컬 덤프 — 실행 파일별 하위 키(전역 LocalDumps 값보다 우선한다).
+; 덤프를 쓰는 WerFault는 64비트 Windows에서 64비트 레지스트리 보기를 읽으므로 HKLM64에 쓴다(32bit 설치 프로그램이
+; HKLM에 쓰면 WOW6432Node로 가서 덤프가 조용히 안 남는다). 32비트 Windows는 보기가 하나뿐이라 HKLM.
+; 제거 시 우리 실행 파일 키만 지운다(uninsdeletekey). LocalDumps 상위 키와 다른 프로그램 키·전역 값은 건드리지 않는다.
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.exe"; ValueType: expandsz; ValueName: "DumpFolder"; ValueData: "C:\KFTC_PosAgent\KFTCTaxLog\Dump"; Flags: uninsdeletekey; Check: IsWin64
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.exe"; ValueType: dword; ValueName: "DumpType"; ValueData: "2"; Flags: uninsdeletekey; Check: IsWin64
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.exe"; ValueType: dword; ValueName: "DumpCount"; ValueData: "3"; Flags: uninsdeletekey; Check: IsWin64
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.Updater.exe"; ValueType: expandsz; ValueName: "DumpFolder"; ValueData: "C:\KFTC_PosAgent\KFTCTaxLog\Dump"; Flags: uninsdeletekey; Check: IsWin64
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.Updater.exe"; ValueType: dword; ValueName: "DumpType"; ValueData: "2"; Flags: uninsdeletekey; Check: IsWin64
+Root: HKLM64; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.Updater.exe"; ValueType: dword; ValueName: "DumpCount"; ValueData: "3"; Flags: uninsdeletekey; Check: IsWin64
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.exe"; ValueType: expandsz; ValueName: "DumpFolder"; ValueData: "C:\KFTC_PosAgent\KFTCTaxLog\Dump"; Flags: uninsdeletekey; Check: not IsWin64
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.exe"; ValueType: dword; ValueName: "DumpType"; ValueData: "2"; Flags: uninsdeletekey; Check: not IsWin64
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.exe"; ValueType: dword; ValueName: "DumpCount"; ValueData: "3"; Flags: uninsdeletekey; Check: not IsWin64
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.Updater.exe"; ValueType: expandsz; ValueName: "DumpFolder"; ValueData: "C:\KFTC_PosAgent\KFTCTaxLog\Dump"; Flags: uninsdeletekey; Check: not IsWin64
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.Updater.exe"; ValueType: dword; ValueName: "DumpType"; ValueData: "2"; Flags: uninsdeletekey; Check: not IsWin64
+Root: HKLM; Subkey: "SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps\KFTCTaxCAP.Updater.exe"; ValueType: dword; ValueName: "DumpCount"; ValueData: "3"; Flags: uninsdeletekey; Check: not IsWin64
 
 [Run]
 ; 1) VC++ 런타임 — 레지스트리로 이미 같은/새 버전이 있는 것을 확인하면 실행하지 않는다(7차 Phase 47 — 업데이트 무인 설치 구간 단축).
@@ -109,7 +130,8 @@ Filename: "{app}\{#AppExeName}"; WorkingDir: "{app}"; Description: "설치 후 �
 Filename: "{sys}\schtasks.exe"; Parameters: "/delete /tn ""{#AppName}"" /f"; Flags: runhidden; RunOnceId: "DeleteTask"
 
 ; 제거 시 데이터는 남긴다(2026-10-15 결정): C:\KFTC_PosAgent\KFTCTaxLog\(로그), C:\KFTC_PosAgent\KFTCTaxData\(DB — 2026-11-10 계정 무관 고정 경로로 이전),
-; HKCU\Software\KFTC_VAN\KFTCTaxCAP\(설정)은 지우지 않는다. 그래서 [UninstallDelete]·레지스트리 삭제 항목이 없다.
+; HKCU\Software\KFTC_VAN\KFTCTaxCAP\(설정)은 지우지 않는다. 그래서 [UninstallDelete]가 없다.
+; (지우는 레지스트리는 설치 프로그램이 넣은 것뿐 — [Registry]의 Defender 예외 값, WER LocalDumps 실행 파일 키(Phase 59).)
 
 [Code]
 function IsWindows7: Boolean;
@@ -213,23 +235,37 @@ begin
   if CurUninstallStep = usPostUninstall then SetDefenderExclusion(False);
 end;
 
+// Phase 59(docs/operations/PRD.md §7.4.1, CP1 M-1): 앱의 실행 중 표시 파일. 앱이 정상 종료하면 스스로 지우고,
+// 남아 있으면 다음 기동 때 비정상 종료로 판정한다. 설치·제거 때문에 꺼진 것은 장애가 아니므로(2026-12-04 사용자 확정)
+// 설치 프로그램이 앱을 끈 뒤 지운다. 지우기 실패는 무시한다(다음 기동에 판정 줄이 하나 더 남을 뿐).
+procedure DeleteRunningMarker;
+begin
+  DeleteFile('C:\KFTC_PosAgent\KFTCTaxLog\KFTCTaxCAP.running');
+end;
+
 // 실행 중인 KFTCTaxCAP만 종료한다(원캡 KFTCOneCAP.exe는 건드리지 않는다). 앱이 관리자 권한이라 설치 프로그램도 관리자여야 종료된다.
-procedure StopRunningApp;
+// 반환값: taskkill이 앱을 종료했으면(종료 코드 0) True.
+function StopRunningApp: Boolean;
 var ResultCode: Integer;
 begin
-  Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
+  Result := Exec(ExpandConstant('{sys}\taskkill.exe'), '/f /im {#AppExeName}', '', SW_HIDE, ewWaitUntilTerminated, ResultCode)
+            and (ResultCode = 0);
   // 종료됐을 때만(0) 파일 잠금 해제를 기다린다. 실행 중이 아니면(128) 바로 진행.
-  if ResultCode = 0 then Sleep(1500);
+  if Result then Sleep(1500);
 end;
 
 function PrepareToInstall(var NeedsRestart: Boolean): String;
 begin
-  StopRunningApp;
+  // 설치(업데이트 무인 설치 포함)가 앱을 강제 종료했을 때만 표시 파일을 지운다 — 앱이 이미 꺼져 있었다면
+  // 남은 표시 파일은 그 전의 진짜 비정상 종료 흔적이므로 그대로 둔다.
+  if StopRunningApp then DeleteRunningMarker;
   Result := '';
 end;
 
 function InitializeUninstall(): Boolean;
 begin
+  // 제거는 종료 여부와 무관하게 지운다(앱이 없어지므로 다음 기동 판정 근거로 남길 이유가 없다).
   StopRunningApp;
+  DeleteRunningMarker;
   Result := True;
 end;

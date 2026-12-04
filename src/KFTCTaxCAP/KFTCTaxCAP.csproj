@@ -189,4 +189,21 @@
     </ProjectReference>
   </ItemGroup>
 
+  <!--
+    Phase 59 P59-4(docs/operations/PRD.md §7.5.1): 로딩창 exe의 PDB도 같은 폴더에 둔다 — make_installer.ps1이
+    installer\build\에서 delivery\symbols\<버전>\로 보관해 덤프를 소스 줄까지 읽게 한다. 설치 파일은 계속 *.pdb를
+    빼고 담으므로(KFTCTaxCAP_Setup.iss [Files] Excludes) 고객 PC에는 배포되지 않는다.
+    위 ProjectReference가 Content로 돌려주는 exe 옆의 .pdb를 같은 방식(Content + PreserveNewest)으로 더한다.
+  -->
+  <Target Name="AddUpdaterPdbToOutput" AfterTargets="ResolveProjectReferences">
+    <ItemGroup>
+      <_KftcUpdaterPdb Include="@(Content->'%(RootDir)%(Directory)%(Filename).pdb')" Condition="'%(Filename)%(Extension)' == 'KFTCTaxCAP.Updater.exe'" />
+      <Content Include="@(_KftcUpdaterPdb)" Condition="Exists('%(FullPath)')">
+        <CopyToOutputDirectory>PreserveNewest</CopyToOutputDirectory>
+        <TargetPath>KFTCTaxCAP.Updater.pdb</TargetPath>
+        <Link>KFTCTaxCAP.Updater.pdb</Link>
+      </Content>
+    </ItemGroup>
+  </Target>
+
 </Project>
