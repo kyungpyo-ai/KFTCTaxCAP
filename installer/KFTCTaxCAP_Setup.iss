@@ -225,6 +225,14 @@ begin
        ExpandConstant('{app}') + ''' -ErrorAction Stop } catch {}"', '', SW_HIDE, ewWaitUntilTerminated, ResultCode);
 end;
 
+// Phase 59(docs/operations/PRD.md §7.4.1, CP1 M-1): 앱의 실행 중 표시 파일. 앱이 정상 종료하면 스스로 지우고,
+// 남아 있으면 다음 기동 때 비정상 종료로 판정한다. 설치·제거 때문에 꺼진 것은 장애가 아니므로(2026-12-04 사용자 확정)
+// 설치 프로그램이 앱을 끈 뒤 지운다. 지우기 실패는 무시한다(다음 기동에 판정 줄이 하나 더 남을 뿐).
+procedure DeleteRunningMarker;
+begin
+  DeleteFile('C:\KFTC_PosAgent\KFTCTaxLog\KFTCTaxCAP.running');
+end;
+
 procedure CurStepChanged(CurStep: TSetupStep);
 begin
   if CurStep = ssPostInstall then SetDefenderExclusion(True);
@@ -232,15 +240,10 @@ end;
 
 procedure CurUninstallStepChanged(CurUninstallStep: TUninstallStep);
 begin
+  // Phase 59(CP2 L-4): 제거는 앱 종료 여부와 무관하게 표시 파일을 지운다 — 확인창에서 "아니요"를 고르면 앱이 그대로 남으므로
+  // InitializeUninstall이 아니라 실제 제거가 시작되는 usUninstall 단계에서 지운다(앱이 없어지므로 다음 기동 판정 근거로 남길 이유가 없다).
+  if CurUninstallStep = usUninstall then DeleteRunningMarker;
   if CurUninstallStep = usPostUninstall then SetDefenderExclusion(False);
-end;
-
-// Phase 59(docs/operations/PRD.md §7.4.1, CP1 M-1): 앱의 실행 중 표시 파일. 앱이 정상 종료하면 스스로 지우고,
-// 남아 있으면 다음 기동 때 비정상 종료로 판정한다. 설치·제거 때문에 꺼진 것은 장애가 아니므로(2026-12-04 사용자 확정)
-// 설치 프로그램이 앱을 끈 뒤 지운다. 지우기 실패는 무시한다(다음 기동에 판정 줄이 하나 더 남을 뿐).
-procedure DeleteRunningMarker;
-begin
-  DeleteFile('C:\KFTC_PosAgent\KFTCTaxLog\KFTCTaxCAP.running');
 end;
 
 // 실행 중인 KFTCTaxCAP만 종료한다(원캡 KFTCOneCAP.exe는 건드리지 않는다). 앱이 관리자 권한이라 설치 프로그램도 관리자여야 종료된다.
@@ -264,8 +267,7 @@ end;
 
 function InitializeUninstall(): Boolean;
 begin
-  // 제거는 종료 여부와 무관하게 지운다(앱이 없어지므로 다음 기동 판정 근거로 남길 이유가 없다).
+  // 표시 파일은 여기서 지우지 않는다 — CurUninstallStepChanged(usUninstall)에서(CP2 L-4).
   StopRunningApp;
-  DeleteRunningMarker;
   Result := True;
 end;

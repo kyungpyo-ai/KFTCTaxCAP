@@ -82,8 +82,8 @@ internal static class CrashTest
     /// <para>
     /// 시작 루틴으로 관리 대리자를 넘기면 역 P/Invoke 썽크가 그 스레드를 CLR 스레드로 만들어 버리므로 쓰지 않는다. 대신 <c>CreateThread</c>의
     /// 시작 주소로 잘못된 주소 <c>1</c>을 준다 — 새 스레드는 <c>BaseThreadInitThunk</c>에서 곧장 주소 1로 뛰어 그 자리에서 <c>0xc0000005</c>
-    /// (실행 위반)로 죽는다. 관리 코드는 한 줄도 돌지 않으므로 .NET 1026 없이 Application Error 1000만 남고, 죽은 모듈은 <c>unknown</c>,
-    /// 오프셋 <c>0x00000001</c>로 보인다. <c>RaiseException</c>을 시작 주소로 바로 쓰면 인자 4개 중 3개가 스택 쓰레기라 결과가 일정하지 않다.
+    /// (실행 위반)로 죽는다. 관리 코드는 한 줄도 돌지 않지만 Application Error 1000(죽은 모듈 <c>unknown</c>, 오프셋 <c>0x00000001</c>)과
+    /// 함께 .NET Runtime 1026도 남는다(P59-3 실측: "예외 코드 c0000005, 예외 주소 00000001" — 관리 스택 없음). <c>RaiseException</c>을 시작 주소로 바로 쓰면 인자 4개 중 3개가 스택 쓰레기라 결과가 일정하지 않다.
     /// </para>
     /// </summary>
     [MethodImpl(MethodImplOptions.NoInlining)]

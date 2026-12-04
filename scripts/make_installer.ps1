@@ -163,6 +163,14 @@ function Assert-SymbolArchiveAbsent([string]$Dir) {
     if (Test-Path $Dir) { throw "PDB 보관 폴더가 이미 있습니다: $Dir — 배포한 버전의 PDB를 덮어쓰지 않습니다. 버전을 올리거나, 그 폴더가 잘못 만든 것이면 직접 확인한 뒤 지우세요(PRD §7.5.1)" }
 }
 
+# 정식 빌드에서 이미 배포한 설치 파일이 있는데 그 버전의 보관 폴더가 없으면 멈춘다(CP2 L-1) — Phase 59 이전에 배포한 버전을
+# 같은 번호로 다시 만들면, 보관되는 PDB가 현장에 깔린 바이너리와 짝이 맞지 않는데도 그 버전의 PDB처럼 남기 때문이다.
+function Assert-NotRedeployedVersion([string]$SetupPath, [string]$SymbolsDir, [string]$Version) {
+    if ((Test-Path $SetupPath) -and -not (Test-Path $SymbolsDir)) {
+        throw "이미 배포한 $Version 설치 파일이 있습니다 — csproj <Version>을 올리세요 ($SetupPath, 보관 폴더 $SymbolsDir 없음)"
+    }
+}
+
 # PDB·같은 빌드의 바이너리·BUILD.txt를 보관한다. 형제 임시 폴더에 다 담은 뒤 이름을 바꿔, 중간 실패로 반쪽 폴더가 남지 않게 한다.
 #   $Files: 담을 파일 전체 경로. $Lines: BUILD.txt 앞부분(SHA-256 표는 여기서 붙인다). -Overwrite: 같은 폴더가 있으면 지우고 다시(-Dev 전용).
 function Save-SymbolArchive([string]$Dir, [string[]]$Files, [string[]]$Lines, [switch]$Overwrite) {
@@ -223,6 +231,7 @@ $sourceRev = $rev + $(if ($dirty) { "-dirty" } else { "" })
 # 0) PDB 보관 준비(Phase 59, PRD §7.5). 정식 보관 폴더가 이미 있으면 빌드·컴파일 전에 멈춘다(덮어쓰기 금지).
 $symbolsDir = if ($Dev) { Join-Path $devOutDir "symbols\$Version" } else { Join-Path $repo "delivery\symbols\$Version" }
 if (-not $Dev) {
+    Assert-NotRedeployedVersion (Join-Path $repo "delivery\KFTCTaxCAP_Setup_$Version.exe") $symbolsDir $Version
     Assert-SymbolArchiveAbsent $symbolsDir
     if ($dirty) { Write-Warning "미커밋 변경이 있는 정식 빌드입니다 — 보관 PDB가 커밋된 소스와 어긋날 수 있습니다(BUILD.txt에 표시)." }
 }

@@ -5342,6 +5342,13 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
   각 방식은 이름이 드러나는 별도 메서드(`CrashTest.ThrowOnUiThread` 등)로 둔다 — 덤프 스택에서 바로 알아보게.
 - 죽기 직전에 `INFO` 한 줄("[crash-test] <종류> 3초 뒤 종료 시험").
 
+**구현 메모(2026-12-04, CP2 L-2)** — 위 방식 중 둘은 실제 구현이 다르다.
+- `av`: P/Invoke `RtlZeroMemory(NULL, 4)`로 ntdll 안에서 주소 0에 쓴다 → `0xc0000005`(모듈 `ntdll.dll`). 계획의 `Marshal.WriteInt32(IntPtr.Zero, 0)`은
+  net48에서 관리 `AccessViolationException`으로 바뀌어 CLR 예외 `0xe0434352`로 죽으므로 네이티브 접근 위반 대역이 되지 못한다.
+- `native-thread`: `CreateThread`의 시작 주소를 `0x1`로 준다 → 새 스레드가 곧장 주소 1로 뛰어 실행 위반 `0xc0000005`, 관리 코드는 한 줄도 돌지 않는다
+  (관리 대리자를 시작 루틴으로 넘기면 역 P/Invoke 썽크가 CLR 스레드로 만들어 버리고, `RaiseException`을 시작 주소로 쓰면 인자가 스택 쓰레기라 결과가 일정하지 않다).
+  실측: Application Error 1000(모듈 `unknown`, 오프셋 `0x00000001`)과 함께 .NET Runtime 1026도 남는다("예외 코드 c0000005, 예외 주소 00000001", 관리 스택 없음).
+
 **완료 조건**
 - [ ] 6종 각각 실행하면 프로세스가 끝나고(종료 코드 기록), 다음 인자 없는 기동에서 "충돌" 판정 줄이 남는다(이 단계는 이 PC의 전역 WER 설정으로도 확인 가능)
 - [ ] 배포 플래그 빌드에서 `--crash-test`가 무시됨(코드 + `-p:KftcDistribution=true` 빌드 실행)
@@ -5396,8 +5403,8 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 - `--crash-test` 6종: 매번 `Dump\`에 전체 덤프 생성(크기 기록), 다음 기동 판정 "충돌" + 모듈·예외 코드(+ .NET 스택).
 - `DumpCount`: 4번 죽여 남는 개수 → 실행 파일별/폴더 기준 판단, PRD §7.3에 기록.
 - 작업 관리자 강제 종료 → "원인 기록 없음" + `ALERT`. 로그오프 → "Windows 종료·로그오프 중 종료"(사용자). 정상 종료·업데이트 핸드오프 → 판정 없음.
-- **소스 줄**: 사용자가 VS 2022로 `ui`·`av`·`native-thread` 덤프를 열고 `installer\dev_out\symbols\<버전>\`을 기호 경로로 지정 → `CrashTest.*` 메서드
-  줄이 보이는지(착수 전 확정 #7 결과에 따름). 메인은 덤프 모듈 목록의 PDB 식별자와 보관 PDB 일치를 확인.
+- **소스 줄**: 사용자가 VS 2022로 `ui`·`av`·`failfast` 덤프를 열고 `installer\dev_out\symbols\<버전>\`을 기호 경로로 지정 → `CrashTest.*` 메서드
+  줄이 보이는지(착수 전 확정 #7 결과에 따름). `native-thread`는 관리 프레임이 없으므로 소스 줄 대신 **모듈 `unknown`·오프셋 `0x1`·`c0000005`가 보이는지**만 확인한다(CP2 L-2). 메인은 덤프 모듈 목록의 PDB 식별자와 보관 PDB 일치를 확인.
 - 성능: 표시 파일 처리 전후 기동 로그 시각(결제 서버 시작까지) 비교.
 - 제거: 설치 제거 후 두 키 삭제, `Dump` 폴더 남음.
 - 검증 뒤 이 PC를 원래 설치 상태로 돌린다(사용자와 확인).

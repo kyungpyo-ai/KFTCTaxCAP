@@ -2198,8 +2198,8 @@ Phase 착수 전에 확인해 PRD를 먼저 갱신한다(작업 방식 규칙).
 |---|---|---|
 | `ui` | UI 스레드에서 예외 | 덤프, 판정 "충돌"(.NET 1026 스택 포함), VS에서 테스트 함수의 소스 줄 |
 | `thread` | 백그라운드 스레드에서 예외 | 같음 |
-| `av` | 잘못된 주소 쓰기(메모리 접근 위반) | 덤프, 예외 코드 `0xc0000005` |
-| `native-thread` | 네이티브 스레드(`CreateThread`)에서 예외 발생 | 덤프, 판정 "충돌" — DLL 콜백 스레드에서 죽는 경우의 대역 |
+| `av` | P/Invoke로 부른 네이티브 코드(`RtlZeroMemory(NULL)`) 안에서 주소 0 쓰기 — ntdll 안 메모리 접근 위반(네이티브 DLL 안에서 죽는 경우의 대역. `Marshal.WriteInt32(0)`은 net48에서 관리 `AccessViolationException`으로 바뀌어 `0xe0434352`가 되므로 쓰지 않는다) | 덤프, 모듈 `ntdll.dll`·예외 코드 `0xc0000005`, VS에서 테스트 함수의 소스 줄 |
+| `native-thread` | `CreateThread` 시작 주소를 `0x1`로 준 순수 네이티브 스레드가 실행 위반으로 죽음(관리 코드가 돌지 않음 — DLL 콜백 스레드에서 죽는 경우의 대역) | 덤프, 판정 "충돌" — 관리 프레임 없음, 모듈 `unknown`·오프셋 `0x1`·`0xc0000005` |
 | `stackoverflow` | 무한 재귀 | 덤프, 판정 "충돌" |
 | `failfast` | `Environment.FailFast` | 덤프, 판정 "충돌" |
 
