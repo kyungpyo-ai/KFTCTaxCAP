@@ -73,7 +73,7 @@ internal sealed class DirectoryAbnormalExitDumpFolder : IAbnormalExitDumpFolder
 /// <summary>판정 종류(PRD §7.4.2 표 순서). 이름은 자가검사 계약 <see cref="CrashReportFixture.ExpectedVerdict"/> 값과 같다.</summary>
 internal enum AbnormalExitVerdictKind
 {
-    /// <summary>충돌 — Application 1000/1026/1001 중 이 앱 항목이 있음.</summary>
+    /// <summary>충돌 — Application 1000/1026/1025/1001 중 이 앱 항목이 있음.</summary>
     Crash,
 
     /// <summary>시스템 비정상 종료 — System Kernel-Power 41 / EventLog 6008.</summary>
@@ -99,7 +99,7 @@ internal sealed class AbnormalExitVerdict
 
     public AbnormalExitVerdictKind Kind { get; }
 
-    /// <summary>세부. 죽은 모듈·버전, 예외 코드, 오프셋, .NET 1026 원문(앞 <see cref="AbnormalExitJudge.DotNetTextLimit"/>자), 덤프 경로 등을 원래 값 그대로 담는다.</summary>
+    /// <summary>세부. 죽은 모듈·버전, 예외 코드, 오프셋, .NET 1026·1025 원문(앞 <see cref="AbnormalExitJudge.DotNetTextLimit"/>자), 덤프 경로 등을 원래 값 그대로 담는다.</summary>
     public string Detail { get; }
 
     /// <summary>Application 또는 System 조회가 예외로 실패했으면 <see langword="true"/>.</summary>
@@ -131,7 +131,7 @@ internal sealed class AbnormalExitVerdict
 /// - 1000은 <c>AppName</c>이 <c>KFTCTaxCAP.exe</c>(대소문자 무시)이고, <c>ProcessId</c>(16진 <c>0x…</c>)를 읽을 수 있으면 이전 pid와 같아야 한다.
 /// - 1001은 <c>P1</c>이 <c>KFTCTaxCAP.exe</c>. 이벤트에 pid가 없어 <c>ReportId</c>로 1000과 짝짓거나 첨부 덤프 이름(<c>KFTCTaxCAP.exe.&lt;pid&gt;.dmp</c>)으로
 ///   pid를 확인한다. 둘 중 하나로 이번 실행과 연결된 것만 쓴다(연결 없는 1001은 WER의 지난 보고 재기록일 수 있어 버린다 — CP1 L-4). 덤프 폴더도 이름의 pid가 같은 것만.
-/// - 1026은 첫 줄의 프로세스 이름 + 기록자 pid(<c>Execution/@ProcessID</c> — 1026은 죽어 가는 프로세스 자신)가 있으면 이전 pid와 같아야 한다.
+/// - 1026·1025(FailFast)는 첫 줄의 프로세스 이름 + 기록자 pid(<c>Execution/@ProcessID</c> — 죽어 가는 프로세스 자신)가 있으면 이전 pid와 같아야 한다.
 /// - 조회가 실패한 쪽이 있으면, 그보다 높은 우선순위를 배제할 수 없으므로 충돌을 찾은 경우가 아니면 "원인 기록 없음 + 조회 실패"로 한다(PRD §7.4.2).
 /// - 표시 파일이 깨졌으면 기동 시각을 몰라 이벤트를 거를 수 없으므로 "원인 기록 없음 + 형식 오류"로 한다.
 /// </summary>
@@ -140,7 +140,7 @@ internal static class AbnormalExitJudge
     /// <summary>판정 대상 실행 파일 이름.</summary>
     public const string ProcessName = "KFTCTaxCAP.exe";
 
-    /// <summary>.NET Runtime 1026 원문을 세부에 담는 최대 길이(문자 수, PRD §7.4.2 "앞 8,192자까지").</summary>
+    /// <summary>.NET Runtime 1026·1025 원문을 세부에 담는 최대 길이(문자 수, PRD §7.4.2 "앞 8,192자까지").</summary>
     public const int DotNetTextLimit = 8192;
 
     private const string QueryFailedText = "조회 실패";
@@ -316,13 +316,9 @@ internal static class AbnormalExitJudge
             .ThenBy(e => e.TimeCreatedLocal)
             .LastOrDefault();
 
-        // .NET Runtime 1026
-        WindowsEventEntry? chosen1026 = appEvents
-            .Where(e => e.EventId == 1026 && IsProvider(e, ".NET Runtime") && IsDotNetEventForProcess(DotNetText(e))
-                        // 1026은 죽어 가는 프로세스가 스스로 기록해 Execution/@ProcessID가 그 pid다(1000·1001은 WerFault pid라 쓰지 않는다).
-                        // 값이 있고 다르면 다른 실행의 것 — 버린다. 없으면 앱 이름만으로 본다.
-                        && (e.LoggerProcessId is not int lp || lp == previousPid))
-            .LastOrDefault();
+        // .NET Runtime 1026(처리되지 않은 예외) / 1025(Environment.FailFast — P59-3 실측) — 형식이 같다(이름 없는 Data 1개, 첫 줄 앱 이름).
+        WindowsEventEntry? chosen1026 = ChooseDotNetEvent(appEvents, 1026, previousPid);
+        WindowsEventEntry? chosen1025 = ChooseDotNetEvent(appEvents, 1025, previousPid);
 
         // Windows Error Reporting 1001
         string? chosenReportId = chosen1000 is null ? null : ReportIdOf1000(chosen1000)?.Trim();
@@ -356,13 +352,15 @@ internal static class AbnormalExitJudge
             .Select(x => x.Entry)
             .LastOrDefault();
 
-        if (chosen1000 is null && chosen1026 is null && chosen1001 is null)
+        if (chosen1000 is null && chosen1026 is null && chosen1025 is null && chosen1001 is null)
             return false;
 
         if (chosen1000 is not null)
             parts.Add(Describe1000(chosen1000));
         if (chosen1026 is not null)
-            parts.Add(Describe1026(chosen1026));
+            parts.Add(DescribeDotNet(chosen1026));
+        if (chosen1025 is not null)
+            parts.Add(DescribeDotNet(chosen1025));
         if (chosen1001 is not null)
             parts.Add(Describe1001(chosen1001, includeFaultValues: chosen1000 is null));
 
@@ -388,13 +386,23 @@ internal static class AbnormalExitJudge
         return sb.ToString();
     }
 
-    private static string Describe1026(WindowsEventEntry e)
+    /// <summary>
+    /// .NET Runtime 1025/1026 중 이 앱 것의 마지막 항목. 이 두 이벤트는 죽어 가는 프로세스가 스스로 기록해 <c>Execution/@ProcessID</c>가 그 pid다
+    /// (1000·1001은 WerFault pid라 쓰지 않는다) — 값이 있고 다르면 다른 실행의 것이라 버린다. 없으면 앱 이름만으로 본다.
+    /// </summary>
+    private static WindowsEventEntry? ChooseDotNetEvent(List<WindowsEventEntry> appEvents, int eventId, int previousPid) =>
+        appEvents
+            .Where(e => e.EventId == eventId && IsProvider(e, ".NET Runtime") && IsDotNetEventForProcess(DotNetText(e))
+                        && (e.LoggerProcessId is not int lp || lp == previousPid))
+            .LastOrDefault();
+
+    private static string DescribeDotNet(WindowsEventEntry e)
     {
         string text = DotNetText(e);
         string body = text.Length > DotNetTextLimit
             ? text.Substring(0, DotNetTextLimit) + $" …(이하 생략, 원문 {text.Length.ToString(CultureInfo.InvariantCulture)}자)"
             : text;
-        return $".NET Runtime 1026 ({TimeText(e)}) {body}";
+        return $".NET Runtime {e.EventId.ToString(CultureInfo.InvariantCulture)} ({TimeText(e)}) {body}";
     }
 
     private static string Describe1001(WindowsEventEntry e, bool includeFaultValues)
@@ -420,7 +428,7 @@ internal static class AbnormalExitJudge
     private static string DotNetText(WindowsEventEntry e) =>
         string.Join("\n", e.Data.Select(d => d.Value));
 
-    /// <summary>1026 첫 줄 "응용 프로그램: KFTCTaxCAP.exe"(언어마다 앞 말이 다르다)의 <c>:</c> 뒤 값이 이 앱인지.</summary>
+    /// <summary>1026·1025 첫 줄 "응용 프로그램: KFTCTaxCAP.exe"(언어마다 앞 말이 다르다)의 <c>:</c> 뒤 값이 이 앱인지.</summary>
     private static bool IsDotNetEventForProcess(string text)
     {
         string firstLine = text.TrimStart('\r', '\n', ' ', '\t');

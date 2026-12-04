@@ -15,7 +15,7 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 ///    <b>시험 데이터는 판정 구현을 보지 않은 다른 에이전트가 만든다(S2)</b> — 이 클래스는 데이터를 순회만 한다. 시나리오가 0건이면 실패다
 ///    (데이터를 아직 채우지 않은 상태가 통과로 보이지 않게).
 /// ⑧ 표시 파일: 임시 폴더에서 읽기→쓰기 순서(이전 내용 보존), 쓰기·세션 종료 표시·삭제, 깨진 파일 읽기, 쓰기 실패가 예외 없이 끝나는지.
-/// ⑨ .NET 1026 기록자 pid(P59-2, V1 지적): 1026은 죽어 가는 프로세스가 스스로 기록해 <c>Execution/@ProcessID</c>가 그 pid다 — 다른 pid면 버리고(→ Unknown),
+/// ⑨ .NET 1026·1025 기록자 pid(P59-2 V1 지적, 1025는 P59-3 실측 FailFast): 둘 다 죽어 가는 프로세스가 스스로 기록해 <c>Execution/@ProcessID</c>가 그 pid다 — 다른 pid면 버리고(→ Unknown),
 ///    같은 pid·pid 없음은 충돌. 시험 데이터 파일(<see cref="CrashReportFixtures"/>)은 고치지 않고 이 안에서 XML을 직접 만든다.
 /// ⑪ CP1 보강: (a) 8,192자를 넘는 1026은 앞 8,192자 + 생략 표시로 잘린다 (b) 기동 이후라도 다른 pid 이름의 덤프는 붙지 않는다
 ///    (c) 이번 실행과 연결되지 않은 1001(앱 이름만 일치, 덤프 없음)은 충돌 근거가 아니다(→ Unknown). 역시 XML을 이 안에서 직접 만든다.
@@ -44,7 +44,7 @@ internal static class AbnormalExitSelfTest
             FileLogger.Info(LogCategory.App,
                 $"{Tag} 완료 — ①~⑦판정 시나리오 {passed.ToString(CultureInfo.InvariantCulture)}/{total.ToString(CultureInfo.InvariantCulture)} {Mark(judgeOk)}" +
                 (total == 0 ? "(시나리오 0건)" : string.Empty) +
-                $", ⑧표시파일={Mark(markerOk)}, ⑨1026pid={Mark(dotNetPidOk)}, ⑩실제이벤트로그={Mark(realSourceOk)}, ⑪보강={Mark(cp1Ok)}, 종합={Mark(all)}");
+                $", ⑧표시파일={Mark(markerOk)}, ⑨1026·1025pid={Mark(dotNetPidOk)}, ⑩실제이벤트로그={Mark(realSourceOk)}, ⑪보강={Mark(cp1Ok)}, 종합={Mark(all)}");
             return all;
         }
         catch (Exception ex)
@@ -138,7 +138,7 @@ internal static class AbnormalExitSelfTest
             .ToList();
     }
 
-    // ================================================================ ⑨ .NET 1026 기록자 pid
+    // ================================================================ ⑨ .NET 1026·1025 기록자 pid
 
     private static bool RunDotNetLoggerPid()
     {
@@ -147,12 +147,27 @@ internal static class AbnormalExitSelfTest
         AbnormalExitMarker marker = AbnormalExitMarker.Parse(
             AbnormalExitMarker.Format(previousPid, start, "1.0.1-test", AbnormalExitMarkerState.Run));
         string eventTimeUtc = start.AddMinutes(5).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
+        string samePid = previousPid.ToString(CultureInfo.InvariantCulture);
 
-        var cases = new (string Name, string? LoggerPid, AbnormalExitVerdictKind Expected)[]
+        // 1026 = 처리되지 않은 예외, 1025 = Environment.FailFast(P59-3 실측 — 이 PC의 실제 1025와 같은 줄 구성: 앱 / Framework / 설명 / 메시지 / 스택).
+        string body1026 =
+            "Application: KFTCTaxCAP.exe\nFramework Version: v4.0.30319\n" +
+            "Description: The process was terminated due to an unhandled exception.\nException Info: System.InvalidOperationException\n" +
+            "   at KFTCTaxCAP.SelfTest.Pid1026Marker()\n";
+        string body1025 =
+            "Application: KFTCTaxCAP.exe\nFramework Version: v4.0.30319\n" +
+            "Description: The application requested process termination through System.Environment.FailFast(string message).\n" +
+            "Message: [selftest] FailFast1025Marker\nStack:\n   at System.Environment.FailFast(System.String)\n" +
+            "   at KFTCTaxCAP.SelfTest.Pid1025Marker()\n";
+
+        var cases = new (string Name, int EventId, string Body, string? LoggerPid, AbnormalExitVerdictKind Expected, string[] MustContain)[]
         {
-            ("다른 pid의 1026 → 무시", "31352", AbnormalExitVerdictKind.Unknown),
-            ("같은 pid의 1026 → 충돌", previousPid.ToString(CultureInfo.InvariantCulture), AbnormalExitVerdictKind.Crash),
-            ("pid 없는 1026 → 앱 이름만으로 충돌", null, AbnormalExitVerdictKind.Crash),
+            ("다른 pid의 1026 → 무시", 1026, body1026, "31352", AbnormalExitVerdictKind.Unknown, Array.Empty<string>()),
+            ("같은 pid의 1026 → 충돌", 1026, body1026, samePid, AbnormalExitVerdictKind.Crash, new[] { "Pid1026Marker", ".NET Runtime 1026" }),
+            ("pid 없는 1026 → 앱 이름만으로 충돌", 1026, body1026, null, AbnormalExitVerdictKind.Crash, new[] { "Pid1026Marker" }),
+            ("다른 pid의 1025 → 무시", 1025, body1025, "26540", AbnormalExitVerdictKind.Unknown, Array.Empty<string>()),
+            ("같은 pid의 1025 → 충돌 + FailFast 메시지", 1025, body1025, samePid, AbnormalExitVerdictKind.Crash,
+                new[] { "Message: [selftest] FailFast1025Marker", "Pid1025Marker", ".NET Runtime 1025" }),
         };
 
         var failures = new List<string>();
@@ -161,26 +176,23 @@ internal static class AbnormalExitSelfTest
             string execution = c.LoggerPid is null ? string.Empty : $"<Execution ProcessID='{c.LoggerPid}' ThreadID='0'/>";
             string xml =
                 "<Event xmlns='http://schemas.microsoft.com/win/2004/08/events/event'><System><Provider Name='.NET Runtime'/>" +
-                "<EventID Qualifiers='0'>1026</EventID><Level>2</Level>" +
+                $"<EventID Qualifiers='0'>{c.EventId.ToString(CultureInfo.InvariantCulture)}</EventID><Level>2</Level>" +
                 $"<TimeCreated SystemTime='{eventTimeUtc}'/>{execution}<Channel>Application</Channel></System>" +
-                "<EventData><Data>Application: KFTCTaxCAP.exe\nFramework Version: v4.0.30319\n" +
-                "Description: The process was terminated due to an unhandled exception.\nException Info: System.InvalidOperationException\n" +
-                "   at KFTCTaxCAP.SelfTest.Pid1026Marker()\n</Data></EventData></Event>";
+                $"<EventData><Data>{System.Security.SecurityElement.Escape(c.Body)}</Data></EventData></Event>";
 
             AbnormalExitVerdict v = AbnormalExitJudge.Judge(marker, new ListEventSource(new[] { xml }), new EmptyDumpFolder());
-            bool ok = v.Kind == c.Expected
-                      && (c.Expected != AbnormalExitVerdictKind.Crash || v.Detail.Contains("Pid1026Marker"));
+            bool ok = v.Kind == c.Expected && c.MustContain.All(m => v.Detail.Contains(m));
             if (!ok)
                 failures.Add($"{c.Name}(기대 {c.Expected}, 실제 {v.Kind}, 세부 {Clip(v.Detail, 300)})");
         }
 
         if (failures.Count == 0)
         {
-            FileLogger.Info(LogCategory.App, $"{Tag} ⑨ .NET 1026 기록자 pid 통과 — {cases.Length.ToString(CultureInfo.InvariantCulture)}건");
+            FileLogger.Info(LogCategory.App, $"{Tag} ⑨ .NET 1026·1025 기록자 pid 통과 — {cases.Length.ToString(CultureInfo.InvariantCulture)}건");
             return true;
         }
 
-        FileLogger.Error(LogCategory.App, $"{Tag} ⑨ .NET 1026 기록자 pid 실패 — {string.Join(" / ", failures)}");
+        FileLogger.Error(LogCategory.App, $"{Tag} ⑨ .NET 1026·1025 기록자 pid 실패 — {string.Join(" / ", failures)}");
         return false;
     }
 

@@ -5262,8 +5262,8 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 **판정** — `Judge(previous, IEventSource events, IDumpFolder dumps)` → `AbnormalExitVerdict`(종류 4 + 세부)
 - 입력을 인터페이스로 받아 가짜로 시험할 수 있게 한다. 실제 구현(P59-2)과 가짜(A')를 갈아 끼운다.
 - 규칙(PRD §7.4.2):
-  1. Application `Application Error` 1000 / `.NET Runtime` 1026 / `Windows Error Reporting` 1001 중 기동 시각 이후·`KFTCTaxCAP.exe` 항목 → **충돌**.
-     1000·1001은 프로세스 ID까지 맞으면 우선 사용. 세부: 죽은 모듈·버전, 예외 코드, 오프셋, 1026의 예외·스택(앞 8,192자), 1001·덤프 폴더의 덤프 경로.
+  1. Application `Application Error` 1000 / `.NET Runtime` 1026·1025(FailFast, P59-3 실측으로 추가) / `Windows Error Reporting` 1001 중 기동 시각 이후·`KFTCTaxCAP.exe` 항목 → **충돌**.
+     1000·1001은 프로세스 ID까지 맞으면 우선 사용. 세부: 죽은 모듈·버전, 예외 코드, 오프셋, 1026의 예외·스택·1025의 FailFast 메시지·스택(앞 8,192자), 1001·덤프 폴더의 덤프 경로.
   2. 아니면 System `Kernel-Power` 41 / `EventLog` 6008 기동 시각 이후 → **시스템 비정상 종료**.
   3. 아니면 상태 `session-ending` → **Windows 종료·로그오프 중 종료**.
   4. 아니면 → **원인 기록 없음**(이벤트 조회 실패면 그 사실을 세부에 포함).
@@ -5288,7 +5288,7 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 
 ## P59-2. 실제 이벤트 로그 읽기 + 배선 + `S13` (에이전트 A, 이어서)
 
-- `IEventSource` 실제 구현 — `System.Diagnostics.Eventing.Reader.EventLogReader`, XPath로 공급자·ID·시각(`TimeCreated[@SystemTime>=...]`)을 좁혀 질의.
+- `IEventSource` 실제 구현 — `System.Diagnostics.Eventing.Reader.EventLogReader`, XPath로 공급자·ID(Application 1000/1026/1025/1001, System 41/6008)·시각(`TimeCreated[@SystemTime>=...]`)을 좁혀 질의.
   Application·System 각 1회. 결과 상한(예: 50건)을 둔다.
 - **배선**(`App.xaml.cs`):
   - 정식 인스턴스(`_singleInstanceMutex != null`)일 때만: 로그 싱크 구성 뒤 `ReadPrevious()` → `WriteCurrent()` → 이전 것이 있었으면

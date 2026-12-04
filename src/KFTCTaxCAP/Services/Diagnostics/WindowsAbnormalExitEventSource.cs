@@ -22,7 +22,7 @@ internal sealed class WindowsAbnormalExitEventSource : IAbnormalExitEventSource
     public const int MaxEvents = 500;
 
     private const string ApplicationFilter =
-        "Provider[@Name='Application Error' or @Name='.NET Runtime' or @Name='Windows Error Reporting'] and (EventID=1000 or EventID=1026 or EventID=1001)";
+        "Provider[@Name='Application Error' or @Name='.NET Runtime' or @Name='Windows Error Reporting'] and (EventID=1000 or EventID=1026 or EventID=1025 or EventID=1001)";
 
     private const string SystemFilter =
         "Provider[@Name='Microsoft-Windows-Kernel-Power' or @Name='EventLog'] and (EventID=41 or EventID=6008)";
