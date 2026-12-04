@@ -223,7 +223,7 @@ POS 응답을 **보낸 뒤** 별도 스레드에서 fire-and-forget으로 처리
 | `S10` | 연결 처리 중 예외 | `Y` | `PosSocketServer.cs:298` | `HandleConnection` 최상위 catch. 연결이 통째로 죽어 처리 중이던 프레임의 응답이 유실된다 |
 | `S11` | **DLL 로드 스모크 실패** | `Y` | `NativeDllLoadSmokeTest.cs:41,66,84` | **고장이 예고된 상태.** POS는 결국 `D01`/`R24`~`R32`를 받지만 **첫 손님이 결제에 실패한 뒤**다. 기동 시점에 이미 아는 사실을 손님을 잃고서야 알리는 셈이라 별도로 잡는다 |
 | `S12` | 전표(영수증) 출력 실패 | **`N`** | `Services/Receipt/`(Phase 34) | **S 계열의 유일한 예외(알림 없음, 2026-09-30 사용자 확정).** 결제창(원캡 단독 화면) 거래에서만 출력하며 승인 결과와 무관하고, 현장에서 눈으로 알 수 있고 직전거래 전표출력으로 복구된다. 사유(포트 설정 오류/포트 열기 실패/전송 오류 등)는 로그 본문. `docs/receipt_print/PRD.md` §5 |
-| `S13` | 이전 실행 비정상 종료(다음 기동 때 판정) | `Y` | `AbnormalExitJudge`·`App.xaml.cs`(Phase 59) | 앱이 죽으면 그 순간에는 아무것도 보낼 수 없다 — **다음 기동 때 표시 파일·Windows 이벤트 로그·덤프로 판정**해 남긴다(`PRD.md` §7.4). **충돌·원인 기록 없음 판정에서만 호출 — 시스템 비정상 종료(정전·블루스크린)·세션 종료(Windows 종료·로그오프)는 판정 줄만**(`WARN`/`INFO`, 알림 없음). 판정 줄 자체는 충돌·원인 기록 없음 `ERROR`, 이어서 `ALERT` 줄 |
+| `S13` | 이전 실행 비정상 종료(다음 기동 때 판정) | `Y` | `AbnormalExitMonitor.cs`의 `AbnormalExitReporter.Report`(배선 `App.xaml.cs` `StartAbnormalExitMonitoring`, Phase 59) | 앱이 죽으면 그 순간에는 아무것도 보낼 수 없다 — **다음 기동 때 표시 파일·Windows 이벤트 로그·덤프로 판정**해 남긴다(`PRD.md` §7.4). **충돌·원인 기록 없음 판정에서만 호출 — 시스템 비정상 종료(정전·블루스크린)·세션 종료(Windows 종료·로그오프)는 판정 줄만**(`WARN`/`INFO`, 알림 없음). 판정 줄 자체는 충돌·원인 기록 없음 `ERROR`, 이어서 `ALERT` 줄 |
 
 - **줄 번호는 2026-09-15 기준(Phase 27 완료 시점)으로 재확인 완료** — P27-8~9 구현으로 밀린 값을
   최종 반영했다. 코드 값(`InternalFaultCodes.*`)은 `Services/Diagnostics/InternalFaultCodes.cs`

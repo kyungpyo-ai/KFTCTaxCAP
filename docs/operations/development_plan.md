@@ -5263,7 +5263,7 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 - 입력을 인터페이스로 받아 가짜로 시험할 수 있게 한다. 실제 구현(P59-2)과 가짜(A')를 갈아 끼운다.
 - 규칙(PRD §7.4.2):
   1. Application `Application Error` 1000 / `.NET Runtime` 1026 / `Windows Error Reporting` 1001 중 기동 시각 이후·`KFTCTaxCAP.exe` 항목 → **충돌**.
-     1000·1001은 프로세스 ID까지 맞으면 우선 사용. 세부: 죽은 모듈·버전, 예외 코드, 오프셋, 1026의 예외·스택(앞 8KB), 1001·덤프 폴더의 덤프 경로.
+     1000·1001은 프로세스 ID까지 맞으면 우선 사용. 세부: 죽은 모듈·버전, 예외 코드, 오프셋, 1026의 예외·스택(앞 8,192자), 1001·덤프 폴더의 덤프 경로.
   2. 아니면 System `Kernel-Power` 41 / `EventLog` 6008 기동 시각 이후 → **시스템 비정상 종료**.
   3. 아니면 상태 `session-ending` → **Windows 종료·로그오프 중 종료**.
   4. 아니면 → **원인 기록 없음**(이벤트 조회 실패면 그 사실을 세부에 포함).
@@ -5272,7 +5272,7 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 
 **자가검사** `--crash-report-test self`(가칭, 개발용 인자) — 가짜 이벤트·덤프 폴더·임시 표시 파일로:
 ① 판정 4종 각각, ② 1+`session-ending` → 충돌, ③ 기동 시각 이전 이벤트는 무시, ④ 다른 프로세스 ID의 1000은 무시, ⑤ 표시 파일 깨짐,
-⑥ 이벤트 조회 예외 → 원인 기록 없음 + "조회 실패", ⑦ 1026 스택이 8KB에서 잘림, ⑧ 표시 파일 읽기→쓰기 순서(이전 내용 보존).
+⑥ 이벤트 조회 예외 → 원인 기록 없음 + "조회 실패", ⑦ 1026 스택이 8,192자에서 잘림, ⑧ 표시 파일 읽기→쓰기 순서(이전 내용 보존).
 가짜 이벤트 데이터(1000/1026/1001/41/6008의 속성 배열·메시지)는 **에이전트 A'가 이 PC 이벤트 로그의 실제 항목 형식을 보고** 만든다(판정 구현 열람 금지).
 
 **완료 조건**
@@ -5322,6 +5322,16 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 4. `S13` 알림이 충돌·원인 기록 없음에서만 올라가고, `fault_alert_catalog.md`·`InternalFaultCodes`·`LogCodeCatalog`·`FaultAlertJudge`가 서로 일치하는가.
 5. 평상시(비정상 종료 없음) 추가되는 동작이 표시 파일 쓰기·삭제·`SessionEnding` 처리뿐인가.
 
+## CP1 결과 (2026-12-04, `checkpoint-reviewer` 독립 검증, 커밋 `2727712`)
+
+- **판정: 조건부 통과**(확인 항목 1~5 통과, High 0). 빌드 Debug/Release 경고 0, `--crash-report-test self` 전부 통과(실제 이벤트 243건·196ms),
+  `--payment-flow-test` 432/0, 정식 인스턴스 실측(판정 줄이 8002 리스닝 뒤 — 기동 경로 비차단, 정상 종료 시 표시 파일 삭제), manifest 원복.
+- **M-1 설치 프로그램 `taskkill /f`(`KFTCTaxCAP_Setup.iss` `StopRunningApp`) → 다음 기동 거짓 "원인 기록 없음 + ALERT"** → **사용자 확정(2026-12-04): 설치 때문에 꺼진 것은 장애가 아니다.**
+  P59-4에서 설치 스크립트가 강제 종료 직후 표시 파일을 지운다(제거 시에는 강제 종료 여부와 무관하게 지운다).
+- L-1 1026 자르기 미검증·단위(문자/바이트) → 자가검사 추가, PRD 문구 "앞 8,192자". L-2 덤프 pid 미대조 → 이전 pid 덤프만.
+  L-3 문서 어긋남(카탈로그 위치 열·PRD 문구 2곳) → 정정. L-4 WER가 대기 보고를 다시 기록하면 옛 1001로 오판 → 연결(덤프 pid·ReportId) 없는 1001은 버림.
+  모두 에이전트 A 수정.
+
 ## P59-3. `--crash-test` (에이전트 B)
 
 - 개발용 인자 `--crash-test ui|thread|av|native-thread|stackoverflow|failfast`(PRD §7.7). `KFTC_DISTRIBUTION` 빌드에서는 무시(기존 분기 규칙).
@@ -5347,6 +5357,8 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 - `[Dirs]` `C:\KFTC_PosAgent\KFTCTaxLog\Dump`(제거 시 남김).
 - `[Registry]` `KFTCTaxCAP.exe`·`KFTCTaxCAP.Updater.exe` 각각 `DumpFolder`(REG_EXPAND_SZ)·`DumpType`=2·`DumpCount`=3.
   `Root: HKLM64; Check: IsWin64` + `Root: HKLM; Check: not IsWin64`. 실행 파일 하위 키에 `uninsdeletekey`. `LocalDumps` 상위 키는 만들기만 하고 지우지 않는다.
+- **표시 파일 정리(CP1 M-1, 사용자 확정 "설치 때문에 꺼진 것은 장애 아님")**: `StopRunningApp`의 `taskkill`이 성공(종료 코드 0)하면
+  `C:\KFTC_PosAgent\KFTCTaxLog\KFTCTaxCAP.running`을 지운다. 제거(`InitializeUninstall` 경로)에서는 종료 여부와 무관하게 지운다. 지우기 실패는 무시.
 
 **`scripts/make_installer.ps1`**
 - 빌드 뒤: `KFTCTaxCAP.Updater.pdb`도 `installer\build\`에 있도록 한다(앱 csproj의 Updater 복사 대상에 pdb 추가 — 설치 파일은 계속 `*.pdb` 제외).

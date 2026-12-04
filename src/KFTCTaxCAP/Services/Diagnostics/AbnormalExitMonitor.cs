@@ -130,7 +130,7 @@ internal sealed class AbnormalExitVerdict
 /// - 시각: 이벤트 <c>TimeCreated</c>(UTC)를 로컬로 바꿔 표시 파일 기동 시각(로컬, 초 단위)과 <c>&gt;=</c>로 비교한다(같은 초 포함).
 /// - 1000은 <c>AppName</c>이 <c>KFTCTaxCAP.exe</c>(대소문자 무시)이고, <c>ProcessId</c>(16진 <c>0x…</c>)를 읽을 수 있으면 이전 pid와 같아야 한다.
 /// - 1001은 <c>P1</c>이 <c>KFTCTaxCAP.exe</c>. 이벤트에 pid가 없어 <c>ReportId</c>로 1000과 짝짓거나 첨부 덤프 이름(<c>KFTCTaxCAP.exe.&lt;pid&gt;.dmp</c>)으로
-///   pid를 확인하고, 다른 pid로 확인되면 버린다.
+///   pid를 확인한다. 둘 중 하나로 이번 실행과 연결된 것만 쓴다(연결 없는 1001은 WER의 지난 보고 재기록일 수 있어 버린다 — CP1 L-4). 덤프 폴더도 이름의 pid가 같은 것만.
 /// - 1026은 첫 줄의 프로세스 이름 + 기록자 pid(<c>Execution/@ProcessID</c> — 1026은 죽어 가는 프로세스 자신)가 있으면 이전 pid와 같아야 한다.
 /// - 조회가 실패한 쪽이 있으면, 그보다 높은 우선순위를 배제할 수 없으므로 충돌을 찾은 경우가 아니면 "원인 기록 없음 + 조회 실패"로 한다(PRD §7.4.2).
 /// - 표시 파일이 깨졌으면 기동 시각을 몰라 이벤트를 거를 수 없으므로 "원인 기록 없음 + 형식 오류"로 한다.
@@ -140,7 +140,7 @@ internal static class AbnormalExitJudge
     /// <summary>판정 대상 실행 파일 이름.</summary>
     public const string ProcessName = "KFTCTaxCAP.exe";
 
-    /// <summary>.NET Runtime 1026 원문을 세부에 담는 최대 길이(문자 수, PRD §7.4.2 "앞 8KB까지").</summary>
+    /// <summary>.NET Runtime 1026 원문을 세부에 담는 최대 길이(문자 수, PRD §7.4.2 "앞 8,192자까지").</summary>
     public const int DotNetTextLimit = 8192;
 
     private const string QueryFailedText = "조회 실패";
@@ -206,7 +206,7 @@ internal static class AbnormalExitJudge
         }
 
         // 3) 덤프 폴더
-        string? dumpPath = FindDump(dumps, since, notes);
+        string? dumpPath = FindDump(dumps, since, previous.ProcessId, notes);
 
         var crashParts = new List<string>();
         bool crash = FindCrash(appEvents, previous.ProcessId, crashParts);
@@ -343,12 +343,16 @@ internal static class AbnormalExitJudge
             if (dumpPid is int dp && dp != previousPid)
                 continue;
 
-            accepted1001.Add((e, linked || dumpPid == previousPid));
+            // CP1 L-4: WER는 대기 중이던 지난 보고를 나중에 다시 기록할 수 있다 — 이번 실행과 연결(첨부 덤프 pid 일치 또는 선택된 1000과
+            // ReportId 일치)이 확인되지 않은 1001은 앱 이름이 같아도 충돌 근거로 쓰지 않는다.
+            if (!linked && dumpPid != previousPid)
+                continue;
+
+            accepted1001.Add((e, true));
         }
 
         WindowsEventEntry? chosen1001 = accepted1001
-            .OrderBy(x => x.PidConfirmed ? 1 : 0)
-            .ThenBy(x => x.Entry.TimeCreatedLocal)
+            .OrderBy(x => x.Entry.TimeCreatedLocal)
             .Select(x => x.Entry)
             .LastOrDefault();
 
@@ -508,13 +512,14 @@ internal static class AbnormalExitJudge
 
     // ------------------------------------------------------------------ 덤프 폴더
 
-    private static string? FindDump(IAbnormalExitDumpFolder dumps, DateTime since, List<string> notes)
+    /// <summary>기동 시각 이후 만든 <c>KFTCTaxCAP.exe.&lt;pid&gt;.dmp</c> 중 이름의 pid가 이전 실행 pid와 같은 것의 가장 최근 것(CP1 L-2 —
+    /// 이름에서 pid를 못 읽는 파일·다른 pid는 버린다. 같은 시각대에 뜬 다른 실행의 덤프를 붙이지 않게).</summary>
+    private static string? FindDump(IAbnormalExitDumpFolder dumps, DateTime since, int previousPid, List<string> notes)
     {
         try
         {
             AbnormalExitDumpFile? latest = (dumps.ListFiles() ?? Array.Empty<AbnormalExitDumpFile>())
-                .Where(f => f.FileName.StartsWith(ProcessName + ".", StringComparison.OrdinalIgnoreCase)
-                            && f.FileName.EndsWith(".dmp", StringComparison.OrdinalIgnoreCase)
+                .Where(f => TryParseDumpPid(f.FileName, out int pid) && pid == previousPid
                             && f.CreatedLocal >= since)
                 .OrderBy(f => f.CreatedLocal)
                 .LastOrDefault();

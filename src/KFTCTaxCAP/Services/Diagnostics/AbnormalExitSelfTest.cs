@@ -17,6 +17,8 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// ⑧ 표시 파일: 임시 폴더에서 읽기→쓰기 순서(이전 내용 보존), 쓰기·세션 종료 표시·삭제, 깨진 파일 읽기, 쓰기 실패가 예외 없이 끝나는지.
 /// ⑨ .NET 1026 기록자 pid(P59-2, V1 지적): 1026은 죽어 가는 프로세스가 스스로 기록해 <c>Execution/@ProcessID</c>가 그 pid다 — 다른 pid면 버리고(→ Unknown),
 ///    같은 pid·pid 없음은 충돌. 시험 데이터 파일(<see cref="CrashReportFixtures"/>)은 고치지 않고 이 안에서 XML을 직접 만든다.
+/// ⑪ CP1 보강: (a) 8,192자를 넘는 1026은 앞 8,192자 + 생략 표시로 잘린다 (b) 기동 이후라도 다른 pid 이름의 덤프는 붙지 않는다
+///    (c) 이번 실행과 연결되지 않은 1001(앱 이름만 일치, 덤프 없음)은 충돌 근거가 아니다(→ Unknown). 역시 XML을 이 안에서 직접 만든다.
 /// ⑩ 실제 이벤트 로그(P59-2): <see cref="WindowsAbnormalExitEventSource"/>가 이 PC에서 예외 없이 돌고, 결과가 파서로 읽히는지(0건이어도 통과). XPath 시각이 UTC <c>Z</c>인지.
 ///
 /// Release 빌드 결과만 완료 조건 증적으로 삼는다.
@@ -36,12 +38,13 @@ internal static class AbnormalExitSelfTest
             bool markerOk = RunMarkerFile();
             bool dotNetPidOk = RunDotNetLoggerPid();
             bool realSourceOk = RunRealEventSource();
+            bool cp1Ok = RunCp1Additions();
 
-            bool all = judgeOk && markerOk && dotNetPidOk && realSourceOk;
+            bool all = judgeOk && markerOk && dotNetPidOk && realSourceOk && cp1Ok;
             FileLogger.Info(LogCategory.App,
                 $"{Tag} 완료 — ①~⑦판정 시나리오 {passed.ToString(CultureInfo.InvariantCulture)}/{total.ToString(CultureInfo.InvariantCulture)} {Mark(judgeOk)}" +
                 (total == 0 ? "(시나리오 0건)" : string.Empty) +
-                $", ⑧표시파일={Mark(markerOk)}, ⑨1026pid={Mark(dotNetPidOk)}, ⑩실제이벤트로그={Mark(realSourceOk)}, 종합={Mark(all)}");
+                $", ⑧표시파일={Mark(markerOk)}, ⑨1026pid={Mark(dotNetPidOk)}, ⑩실제이벤트로그={Mark(realSourceOk)}, ⑪보강={Mark(cp1Ok)}, 종합={Mark(all)}");
             return all;
         }
         catch (Exception ex)
@@ -190,6 +193,105 @@ internal static class AbnormalExitSelfTest
         public IReadOnlyList<string> QueryApplication(DateTime sinceLocal) => _application;
 
         public IReadOnlyList<string> QuerySystem(DateTime sinceLocal) => Array.Empty<string>();
+    }
+
+    // ================================================================ ⑪ CP1 보강
+
+    private static bool RunCp1Additions()
+    {
+        const int previousPid = 5150;
+        DateTime start = new(2026, 12, 4, 9, 0, 0, DateTimeKind.Local);
+        AbnormalExitMarker marker = AbnormalExitMarker.Parse(
+            AbnormalExitMarker.Format(previousPid, start, "1.0.1-test", AbnormalExitMarkerState.Run));
+        string eventTimeUtc = start.AddMinutes(5).ToUniversalTime().ToString("yyyy-MM-dd'T'HH:mm:ss.fffffff'Z'", CultureInfo.InvariantCulture);
+        string ns = "http://schemas.microsoft.com/win/2004/08/events/event";
+        var failures = new List<string>();
+
+        // (a) 1026 8,192자 자르기 — 본문은 "앞 8,192자 + 생략 표시"를 넘지 않는다.
+        const string truncMark = "…(이하 생략";
+        string head = "Application: KFTCTaxCAP.exe\nFramework Version: v4.0.30319\nException Info: System.StackOverflowException\n";
+        var stack = new System.Text.StringBuilder(head);
+        int frame = 0;
+        while (stack.Length < AbnormalExitJudge.DotNetTextLimit + 4000)
+            stack.Append("   at KFTCTaxCAP.SelfTest.DeepFrame").Append((frame++).ToString("D5", CultureInfo.InvariantCulture)).Append("()\n");
+        string tailMarker = "TAIL_MARKER_BEYOND_LIMIT";
+        stack.Append(tailMarker);
+        string longText = stack.ToString();
+        string xml1026 =
+            $"<Event xmlns='{ns}'><System><Provider Name='.NET Runtime'/><EventID Qualifiers='0'>1026</EventID>" +
+            $"<TimeCreated SystemTime='{eventTimeUtc}'/><Execution ProcessID='{previousPid.ToString(CultureInfo.InvariantCulture)}' ThreadID='0'/>" +
+            $"<Channel>Application</Channel></System><EventData><Data>{System.Security.SecurityElement.Escape(longText)}</Data></EventData></Event>";
+        AbnormalExitVerdict va = AbnormalExitJudge.Judge(marker, new ListEventSource(new[] { xml1026 }), new EmptyDumpFolder());
+        const string bodyPrefix = ".NET Runtime 1026 (";
+        int bodyStart = va.Detail.IndexOf(bodyPrefix, StringComparison.Ordinal);
+        int bodyEnd = bodyStart < 0 ? -1 : va.Detail.IndexOf(" | ", bodyStart, StringComparison.Ordinal);
+        string body = bodyStart < 0 ? string.Empty : (bodyEnd < 0 ? va.Detail.Substring(bodyStart) : va.Detail.Substring(bodyStart, bodyEnd - bodyStart));
+        int markIdx = body.IndexOf(truncMark, StringComparison.Ordinal);
+        // 본문 = "<접두> (시각) " + 원문 앞 8,192자 + " …(이하 생략, 원문 N자)" — 접두·시각 부분과 표시 부분을 뺀 원문 길이가 상한 이하여야 한다.
+        int prefixLen = bodyStart < 0 ? 0 : body.IndexOf(") ", StringComparison.Ordinal) + 2;
+        int keptLen = markIdx < 0 ? -1 : markIdx - 1 - prefixLen;
+        bool aOk = longText.Length > AbnormalExitJudge.DotNetTextLimit
+                   && va.Kind == AbnormalExitVerdictKind.Crash
+                   && markIdx >= 0
+                   && keptLen >= 0 && keptLen <= AbnormalExitJudge.DotNetTextLimit
+                   && body.Length <= prefixLen + AbnormalExitJudge.DotNetTextLimit + 64
+                   && !va.Detail.Contains(tailMarker)
+                   && va.Detail.Contains("DeepFrame00000");
+        if (!aOk)
+            failures.Add($"(a) 1026 자르기(원문 {longText.Length.ToString(CultureInfo.InvariantCulture)}자, 남은 {keptLen.ToString(CultureInfo.InvariantCulture)}자, 본문 {body.Length.ToString(CultureInfo.InvariantCulture)}자, 판정 {va.Kind})");
+
+        // (b) 기동 이후 다른 pid 덤프만 있음 → 덤프 경로 안 붙음(이름에서 pid를 못 읽는 파일도 버림). 같은 pid는 붙는다(대조군).
+        var otherDumps = new ListDumpFolder(new[]
+        {
+            new AbnormalExitDumpFile("KFTCTaxCAP.exe.7777.dmp", start.AddMinutes(10)),
+            new AbnormalExitDumpFile("KFTCTaxCAP.exe.abc.dmp", start.AddMinutes(11)),
+            new AbnormalExitDumpFile("KFTCTaxCAP.exe.dmp", start.AddMinutes(12)),
+        });
+        AbnormalExitVerdict vb = AbnormalExitJudge.Judge(marker, new ListEventSource(Array.Empty<string>()), otherDumps);
+        var sameDump = new ListDumpFolder(new[] { new AbnormalExitDumpFile("KFTCTaxCAP.exe.5150.dmp", start.AddMinutes(10)) });
+        AbnormalExitVerdict vb2 = AbnormalExitJudge.Judge(marker, new ListEventSource(Array.Empty<string>()), sameDump);
+        bool bOk = vb.DumpPath is null && !vb.Detail.Contains(".dmp")
+                   && vb2.DumpPath is not null && vb2.Detail.Contains("KFTCTaxCAP.exe.5150.dmp");
+        if (!bOk)
+            failures.Add($"(b) 다른 pid 덤프(경로 {vb.DumpPath ?? "없음"}, 대조군 {vb2.DumpPath ?? "없음"})");
+
+        // (c) 연결 없는 1001(P1만 일치, 첨부 덤프 없음, 1000 없음) → Unknown. 같은 pid 첨부 덤프가 있으면 충돌(대조군).
+        string Make1001(string attached) =>
+            $"<Event xmlns='{ns}'><System><Provider Name='Windows Error Reporting'/><EventID>1001</EventID>" +
+            $"<TimeCreated SystemTime='{eventTimeUtc}'/><Execution ProcessID='9999' ThreadID='1'/><Channel>Application</Channel></System>" +
+            "<EventData><Data Name='Bucket'>1</Data><Data Name='BucketType'>1</Data><Data Name='EventName'>APPCRASH</Data>" +
+            "<Data Name='Response'>-</Data><Data Name='CabId'>0</Data><Data Name='P1'>KFTCTaxCAP.exe</Data><Data Name='P2'>1.0.0.0</Data>" +
+            "<Data Name='P3'>0</Data><Data Name='P4'>ntdll.dll</Data><Data Name='P5'>10.0</Data><Data Name='P6'>0</Data>" +
+            "<Data Name='P7'>c0000005</Data><Data Name='P8'>00001234</Data><Data Name='P9'></Data><Data Name='P10'></Data>" +
+            $"<Data Name='AttachedFiles'>{attached}</Data><Data Name='ReportId'>11111111-2222-3333-4444-555555555555</Data></EventData></Event>";
+        AbnormalExitVerdict vc = AbnormalExitJudge.Judge(marker,
+            new ListEventSource(new[] { Make1001("\n" + @"\\?\C:\ProgramData\Microsoft\Windows\WER\Temp\WER.x.tmp.xml") }), new EmptyDumpFolder());
+        AbnormalExitVerdict vc2 = AbnormalExitJudge.Judge(marker,
+            new ListEventSource(new[] { Make1001("\n" + @"\\?\C:\KFTC_PosAgent\KFTCTaxLog\Dump\KFTCTaxCAP.exe.5150.dmp") }), new EmptyDumpFolder());
+        bool cOk = vc.Kind == AbnormalExitVerdictKind.Unknown && vc2.Kind == AbnormalExitVerdictKind.Crash;
+        if (!cOk)
+            failures.Add($"(c) 연결 없는 1001(판정 {vc.Kind}, 대조군 {vc2.Kind})");
+
+        if (failures.Count == 0)
+        {
+            FileLogger.Info(LogCategory.App,
+                $"{Tag} ⑪ CP1 보강 통과 — 1026 원문 {longText.Length.ToString(CultureInfo.InvariantCulture)}자 → {keptLen.ToString(CultureInfo.InvariantCulture)}자 + 생략 표시, 다른 pid 덤프 미첨부, 연결 없는 1001 무시");
+            return true;
+        }
+
+        FileLogger.Error(LogCategory.App, $"{Tag} ⑪ CP1 보강 실패 — {string.Join(" / ", failures)}");
+        return false;
+    }
+
+    private sealed class ListDumpFolder : IAbnormalExitDumpFolder
+    {
+        private readonly IReadOnlyList<AbnormalExitDumpFile> _files;
+
+        public ListDumpFolder(IReadOnlyList<AbnormalExitDumpFile> files) => _files = files;
+
+        public string FolderPath => DirectoryAbnormalExitDumpFolder.DefaultFolderPath;
+
+        public IReadOnlyList<AbnormalExitDumpFile> ListFiles() => _files;
     }
 
     // ================================================================ ⑩ 실제 이벤트 로그
