@@ -4,7 +4,7 @@
 > 끝인지)**. 실제 코드 작성은 이 문서의 Task를 순서대로 따라간다.
 >
 > Phase 22(완료) · Phase 23(완료) · Phase 24(완료) · Phase 25(완료, 2026-09-03) ·
-> **Phase 27(완료, 2026-09-15)** · **Phase 31(계획 수립, 2026-09-28)**.
+> **Phase 27(완료, 2026-09-15)** · **Phase 31(계획 수립, 2026-09-28)** · Phase 51(완료) · **Phase 59(계획 수립, 2026-12-04)**.
 > 2차 범위에서 확정한 방식대로(2026-08-20 사용자 확정) **한 Phase씩 착수 직전에 작성**한다.
 >
 > Phase 26은 2차 범위(`docs/payment_relay/development_plan.md`)에 있다 — 번호가 25 → 27로 이어지는
@@ -5147,3 +5147,251 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
   시간이 회차마다 늘어나는 것(약 1.9 → 6.2초)은 P51-3 L-1과 같은 기존 특성(지난 묶음 패턴 누적)이다.
 
 ---
+
+# Phase 59 — 비정상 종료 원인 수집
+
+**이 Phase가 끝나면**: 앱이 어떤 사유로든 죽으면 ① Windows가 `C:\KFTC_PosAgent\KFTCTaxLog\Dump\`에 전체 덤프를 남기고,
+② 다음 기동 때 앱 로그에 `S13` 판정 줄(충돌 / 시스템 비정상 종료 / Windows 종료·로그오프 중 종료 / 원인 기록 없음)이 남으며,
+③ 정식 설치 파일을 만들 때마다 `delivery\symbols\<버전>\`에 그 빌드의 PDB가 보관돼, 덤프를 Visual Studio로 열면 죽은 소스 줄이 보인다.
+근거: `PRD.md` §7, §5 #19~#22.
+
+> **실수가 나기 쉬운 곳**: ① 이전 표시 파일을 **읽기 전에** 새 표시 파일로 덮어써 판정 근거를 잃는 것(읽기 → 메모리에 보관 → 새로 쓰기 순서),
+> ② 하네스·중복 인스턴스 실행이 표시 파일을 건드려 다음 정상 기동에 거짓 "비정상 종료"를 남기는 것(정식 인스턴스만 — 단일 인스턴스를
+> 확보한 프로세스), ③ 판정(이벤트 로그 조회)을 UI 스레드·기동 경로에서 동기로 돌려 결제 서버 시작이 늦어지는 것(백그라운드 1회),
+> ④ 64비트 Windows에서 Inno가 32비트 레지스트리 보기(`WOW6432Node`)에 써서 덤프가 **조용히** 안 남는 것(실제로 죽여서 확인),
+> ⑤ 이벤트 시각과 표시 파일 기동 시각을 다른 시간대(UTC/로컬)로 비교하는 것, ⑥ `S13` 네 판정 모두에 `FaultAlertJudge.OnCodeObserved`를
+> 불러 정전·로그오프까지 장애로 올리는 것(충돌·원인 기록 없음 둘만), ⑦ `--crash-test`가 배포 빌드에 남는 것(`KFTC_DISTRIBUTION`이면
+> 인자 무시 — 기존 규칙), ⑧ PDB 보관이 같은 버전 폴더를 덮어써 배포한 버전의 PDB를 잃는 것.
+
+## 공통 규칙
+
+- `docs/app_update/development_plan.md` "공통 작업 규칙"을 그대로 따른다 — **메인·구현 모두 Opus**(Agent 호출에 `model: "opus"`),
+  **V1~V3 검증 구간**, **S1·S3·S4 세션 초기화 구간**. S2(대조 기준 독립 구현)는 P59-1 판정 자가검사의 가짜 이벤트 데이터에 적용한다
+  (아래 Task 표).
+- 관리자 권한: 하네스 실행 동안만 `app.manifest`를 `asInvoker`로 낮추고 확인 즉시 되돌린다. 실행 중인 `KFTCTaxCAP.exe`가 사용자 세션의
+  것인지 확인하지 않고 종료하지 않는다. `-Dev` 설치본 검증(P59-5)은 설치·실행에 UAC 승인이 필요하다 — 사용자 동석.
+
+## 착수 전 확정 사항
+
+| # | 내용 | 상태 |
+|---|---|---|
+| 1 | 범위: ① WER 덤프 ② 다음 기동 판정 로그 ③ PDB 보관 + `--crash-test`. 수집 bat·분석 안내 문서 제외 | 2026-12-04 사용자 확정 |
+| 2 | 덤프 종류 전체(`DumpType=2`), 최근 3개, `C:\KFTC_PosAgent\KFTCTaxLog\Dump` | 2026-12-04 사용자 확정(PRD §7.3) |
+| 3 | 보안인증 고려 대상 아님 | 2026-12-04 사용자 확정 |
+| 4 | 로그 코드 `S13`, 알림은 충돌·원인 기록 없음만 | 2026-12-04 사용자 확정(PRD §5 #19) |
+| 5 | `delivery\symbols\` git 커밋 | 2026-12-04 사용자 확정(PRD §5 #20) |
+| 6 | `ReaderSerial.pdb`는 다음 DLL 전달분부터 짝으로 받음 — 이 Phase에서 DLL 교체 없음 | 2026-12-04 정리(PRD §5 #21) |
+| 7 | **덤프에서 소스 줄 확인 도구** — 이 PC에는 Visual Studio 2022가 있고 WinDbg/cdb는 없다. 제안: **P59-5에서 사용자가 VS 2022로 덤프를 열어 확인(추천)**, 메인은 판정 줄·덤프 생성·PDB 식별자 일치까지 자동 확인. 대안: WinDbg 설치(`winget`) 후 메인이 `cdb`로 자동 확인 | **착수 전 사용자 확인** |
+| 8 | **1.0.0 PDB 재생성 시도** — SDK 형식 프로젝트는 결정적 빌드(Deterministic)가 기본이라, 1.0.0 커밋을 같은 SDK로 다시 빌드하면 PDB 식별자가 배포본과 같아질 수 있다. 제안: **P59-4b에서 시도해 exe 해시가 배포본과 같으면 `delivery\symbols\1.0.0\`으로 보관, 다르면 사실대로 기록하고 그만둔다(추천)** | **착수 전 사용자 확인** |
+
+## 착수 전 전제 (코드 실측, 2026-12-04)
+
+- **기동 순서**(`App.xaml.cs` `OnStartup` `:139~`): `KFTC_DISTRIBUTION`이면 인자 무시(`:152`) → `--update-apply`면 단일 인스턴스 확보(`:166`) →
+  인자 없으면 단일 인스턴스 확보(`:173`, 실패 시 실행 중 인스턴스 창 띄우고 종료) → `FileLogger.ConfigureSinks`(`:189` 부근) →
+  `RegisterUnhandledExceptionLogging`(`:196`) → `LogRetentionCleaner.RunAtStartup`(`:201`, 백그라운드) → DLL 스모크 …
+  **표시 파일 처리는 단일 인스턴스 확보 뒤·로그 싱크 구성 뒤**에 둔다(로그를 남겨야 하므로). 이전 표시 파일 읽기는 그 자리에서 동기(파일 1개), 판정은 백그라운드.
+- **종료**: `OnExit`(`:1363`) — 정상 종료·업데이트 핸드오프(`:1208`, `:1326`)·홈 창 종료(`HomeWindow.xaml.cs:478`) 모두 이 경로. `SessionEnding` 처리는 아직 없다.
+- **정식 인스턴스 판별**: `_singleInstanceMutex`가 null이 아님 = 단일 인스턴스를 확보한 프로세스(`TryAcquireSingleInstance` `:1408`).
+  인자 있는 하네스는 가드를 건너뛰므로 null이다.
+- **장애 알림**: `FaultAlertJudge.OnCodeObserved(code, category, txId)`(`Services/Diagnostics/FaultAlertJudge.cs:47`)를 **호출부가 명시적으로** 부르는 구조다
+  (예: `LogRetentionCleaner.cs:96`). 원래 로그 줄(코드 포함 `Error/Warn/Info(category, msg, code, txId)`)을 남기고, 알림 대상일 때만
+  `OnCodeObserved`를 불러 `ALERT` 줄이 추가된다. 그래서 `S13` 하나로 판정별 알림 `Y`/`N`을 가를 수 있다 — 충돌·원인 기록 없음에서만 부른다.
+  코드 상수 `Services/Diagnostics/InternalFaultCodes.cs`(다음 `S13`), 설명 `LogCodeCatalog.cs`, 분류 `FaultAlertJudge.Classify`.
+- **로그 경로**: `LogPaths.LogDirectory = C:\KFTC_PosAgent\KFTCTaxLog`, 앱 로그 `KFTCTaxCAP{yyMMdd}.log`. 90일 정리는 `*.log`만 본다(`LogRetentionCleaner.cs:118`) — 표시 파일·`Dump\`는 대상 아님.
+- **설치 스크립트**: `installer/KFTCTaxCAP_Setup.iss` — `PrivilegesRequired=admin`, `MinVersion=6.1sp1`, `[Registry]`에 HKLM 항목 선례(`:91`, `noerror`·`uninsdeletevalue`).
+  `[Files]`는 `installer\build\*`에서 `*.pdb` 제외(`:74`).
+- **빌드 스크립트**: `scripts/make_installer.ps1` — `installer\build\`에 Release 빌드(`:65~74`), 필수 파일 확인(`:77`), 정식은 `delivery\`, `-Dev`는 `installer\dev_out\`.
+  지금 `installer\build\`에는 `KFTCTaxCAP.pdb`만 있고 **`KFTCTaxCAP.Updater.pdb`는 복사되지 않는다**(앱 csproj가 Updater exe만 출력에 복사).
+- **이 PC의 WER**: `HKLM\...\Windows Error Reporting\LocalDumps`에 전역 값(최소 덤프 `DumpType=1`, `%LOCALAPPDATA%\CrashDumps`, 16개)이 이미 있다.
+  실행 파일별 하위 키가 전역 값보다 우선하므로 우리 설정과 충돌하지 않는다 — P59-5에서 우리 하위 키 값이 적용되는지(폴더·전체 덤프) 확인한다.
+- **`ReaderSerial.dll`**: `vendor/ReaderSerial/` 스냅샷(11-17, PDB age 32), 파일 버전 `1.0.0.0`, PDB 없음.
+
+## 이 Phase에서 손대지 않는 것
+
+- `App.RegisterUnhandledExceptionLogging`(기존 예외 기록) — 그대로 둔다.
+- 결제 흐름·리더기·VAN 코드. 평상시 동작에 추가되는 것은 표시 파일 쓰기(기동)·삭제(종료)·`SessionEnding` 처리뿐이다.
+- `ReaderSerial.dll`·`KFTC_GIRO.dll` 교체·수정.
+- 수집 bat·분석 안내 문서, 응답 없음(교착) 덤프, 서버 전송.
+
+## 위험 · 미확정
+
+| # | 내용 | 대응 |
+|---|---|---|
+| 1 | 64비트 Windows에서 WER이 32비트 레지스트리 보기를 읽는지 불명 | 두 보기 중 64비트 보기(`HKLM64`)에 쓰고, P59-5에서 실제로 죽여 덤프 생성으로 확인. 안 남으면 두 보기 모두 쓰는 쪽으로 바꾸고 기록 |
+| 2 | `DumpCount`가 실행 파일별인지 폴더 전체 기준인지 불명 | P59-5에서 4번 죽여 남는 개수로 확인, PRD §7.3에 결과 기록 |
+| 3 | .NET Runtime 1026에 프로세스 ID가 없어 같은 시각 다른 실행과 구분 어려움 | 표시 파일 기동 시각 이후 + 프로세스 이름으로 좁히고, 1000·1001은 프로세스 ID까지 맞춘다. 1026만 있으면 "충돌(.NET)"로 판정 |
+| 4 | 이벤트 로그 서비스 꺼짐·조회 예외 | "조회 실패" 한 줄 + 판정 "원인 기록 없음"(PRD §7.4.2) |
+| 5 | 표시 파일 쓰기 실패(디스크·권한) | 조용히 무시 — 다음 기동 판정이 빠질 뿐 앱 동작은 같다 |
+| 6 | `--crash-test` 스택 오버플로·`FailFast`는 `UnhandledException`이 불리지 않는다 | 의도된 시험 대상이다 — 덤프와 다음 기동 판정만으로 잡히는지가 확인 항목 |
+
+## 체크포인트
+
+| CP | 대상 | 확인 |
+|---|---|---|
+| **CP1** | P59-1 ~ P59-2 | 표시 파일 수명(정식 인스턴스만, 읽기→쓰기 순서, 종료·세션 종료), 판정 4종이 PRD §7.4.2대로, 백그라운드·예외 방어, 알림 호출 범위, 평상시 추가 동작 최소 |
+| **CP2** | P59-3 ~ P59-4 | `--crash-test`가 배포 빌드에서 꺼짐, 설치 스크립트 레지스트리 보기·제거, PDB 보관 덮어쓰기 금지·짝 검사 |
+
+## Task별 담당 · 모델
+
+| Task | 담당 | 묶음(S1) | 넘겨줄 근거 | 이유 |
+|---|---|---|---|---|
+| P59-1 표시 파일 + 판정 로직 + 자가검사 | `csharp-wpf-developer` (opus) — 에이전트 A | A | PRD §7.1·§7.2·§7.4, 이 절 P59-1, 위 "착수 전 전제" | 판정 규칙이 이 Phase의 핵심 로직 |
+| P59-1의 가짜 이벤트 데이터 | 새 에이전트 A' — **판정 구현 열람 금지(S2)** | A' | PRD §7.4.2, 이벤트 1000/1026/1001/41/6008의 실제 형식(이 PC 이벤트 로그에서 추출) | 판정 구현과 같은 맥락이 가짜 이벤트를 만들면 필드 해석 오해를 양쪽에 똑같이 넣어 거짓 통과한다 |
+| P59-2 실제 이벤트 로그 읽기 + 배선 + `S13` | 에이전트 A(이어서) | A | PRD §7.4, `fault_alert_catalog.md` §2.2·§4, 이 절 P59-2 | 판정 로직과 한 몸 |
+| P59-3 `--crash-test` | 새 에이전트 B | B | PRD §7.7, 이 절 P59-3, A의 공개 API 요약 | 독립 — 판정 결과를 모르는 쪽이 죽이는 쪽을 만든다 |
+| P59-4 설치 스크립트 + PDB 보관 | 새 에이전트 C | C | PRD §7.3·§7.5, 이 절 P59-4 | 스크립트 작업, 앱 코드와 무관 |
+| P59-4b 1.0.0 PDB 재생성 시도 | 메인(직접) | — | 착수 전 확정 #8 | 조건부 |
+| P59-5 실기 검증 | 메인 + 사용자 | — | — | UAC·VS 확인은 사용자 |
+| P59-6 회귀·문서 | 메인(직접) | — | — | V3 |
+
+---
+
+## P59-1. 표시 파일 + 판정 로직 (에이전트 A, 가짜 이벤트는 A')
+
+`Services/Diagnostics/AbnormalExitMonitor.cs`(가칭) — WPF 타입에 의존하지 않는다(계층 규칙).
+
+**표시 파일** (`C:\KFTC_PosAgent\KFTCTaxLog\KFTCTaxCAP.running`)
+- 형식: 한 줄 `pid=<10진>;start=<로컬 시각 yyyy-MM-ddTHH:mm:ss>;ver=<InformationalVersion>;state=run|session-ending`. 시각은 이벤트 로그와 비교할 때
+  `DateTime`(로컬)로 맞춘다 — 이벤트의 `TimeCreated`는 로컬로 변환해 비교.
+- `ReadPrevious()` — 있으면 파싱해 돌려준다(깨졌으면 "형식 오류"로 표시하고 판정은 진행 — 원인 기록 없음 쪽).
+- `WriteCurrent()` — 새로 쓴다(임시 파일 쓰고 바꾸기로 반쯤 쓴 파일 방지).
+- `MarkSessionEnding(reason)` — 상태만 `session-ending`으로 다시 쓴다.
+- `Clear()` — 삭제.
+- 모든 파일 작업은 예외를 밖으로 던지지 않는다(실패는 `WARN` 한 줄, 코드 없음).
+
+**판정** — `Judge(previous, IEventSource events, IDumpFolder dumps)` → `AbnormalExitVerdict`(종류 4 + 세부)
+- 입력을 인터페이스로 받아 가짜로 시험할 수 있게 한다. 실제 구현(P59-2)과 가짜(A')를 갈아 끼운다.
+- 규칙(PRD §7.4.2):
+  1. Application `Application Error` 1000 / `.NET Runtime` 1026 / `Windows Error Reporting` 1001 중 기동 시각 이후·`KFTCTaxCAP.exe` 항목 → **충돌**.
+     1000·1001은 프로세스 ID까지 맞으면 우선 사용. 세부: 죽은 모듈·버전, 예외 코드, 오프셋, 1026의 예외·스택(앞 8KB), 1001·덤프 폴더의 덤프 경로.
+  2. 아니면 System `Kernel-Power` 41 / `EventLog` 6008 기동 시각 이후 → **시스템 비정상 종료**.
+  3. 아니면 상태 `session-ending` → **Windows 종료·로그오프 중 종료**.
+  4. 아니면 → **원인 기록 없음**(이벤트 조회 실패면 그 사실을 세부에 포함).
+  - 1이 있으면서 상태가 `session-ending`이어도 **충돌**이 우선(종료 중에 죽은 것도 충돌이다).
+- 덤프 폴더: 기동 시각 이후 만든 `KFTCTaxCAP.exe.*.dmp`(가장 최근 것).
+
+**자가검사** `--crash-report-test self`(가칭, 개발용 인자) — 가짜 이벤트·덤프 폴더·임시 표시 파일로:
+① 판정 4종 각각, ② 1+`session-ending` → 충돌, ③ 기동 시각 이전 이벤트는 무시, ④ 다른 프로세스 ID의 1000은 무시, ⑤ 표시 파일 깨짐,
+⑥ 이벤트 조회 예외 → 원인 기록 없음 + "조회 실패", ⑦ 1026 스택이 8KB에서 잘림, ⑧ 표시 파일 읽기→쓰기 순서(이전 내용 보존).
+가짜 이벤트 데이터(1000/1026/1001/41/6008의 속성 배열·메시지)는 **에이전트 A'가 이 PC 이벤트 로그의 실제 항목 형식을 보고** 만든다(판정 구현 열람 금지).
+
+**완료 조건**
+- [ ] `--crash-report-test self` ①~⑧ 통과(Release)
+- [ ] 판정·표시 파일 코드가 WPF 타입을 참조하지 않음(grep)
+- [ ] `dotnet build` Debug/Release 경고 0/오류 0
+
+### Opus 확인 포인트 (P59-1, V1)
+- 시각 비교가 같은 기준(로컬)인지, 기동 시각 초 단위 절사로 같은 초의 이벤트를 놓치지 않는지(기동 시각 이상 `>=`)
+- 1000의 프로세스 ID가 16진 문자열(`0x1400`)이라는 형식 처리
+- 판정 우선순위(충돌 > 시스템 > 세션 종료 > 원인 기록 없음)
+- 예외가 밖으로 새지 않는지
+
+## P59-2. 실제 이벤트 로그 읽기 + 배선 + `S13` (에이전트 A, 이어서)
+
+- `IEventSource` 실제 구현 — `System.Diagnostics.Eventing.Reader.EventLogReader`, XPath로 공급자·ID·시각(`TimeCreated[@SystemTime>=...]`)을 좁혀 질의.
+  Application·System 각 1회. 결과 상한(예: 50건)을 둔다.
+- **배선**(`App.xaml.cs`):
+  - 정식 인스턴스(`_singleInstanceMutex != null`)일 때만: 로그 싱크 구성 뒤 `ReadPrevious()` → `WriteCurrent()` → 이전 것이 있었으면
+    `Task.Run`으로 판정 → 로그. 기동 경로에서 하는 일은 파일 읽기·쓰기 각 1회뿐.
+  - `SessionEnding` 이벤트 → `MarkSessionEnding(사유)` + `INFO` 한 줄("Windows 로그오프/종료로 앱 종료").
+  - `OnExit` 끝 → `Clear()`(정식 인스턴스일 때만).
+- **로그**(PRD §7.4.2): 판정 줄은 `S13` 코드로 — 충돌 `Error`, 시스템 비정상 종료 `Warn`, 세션 종료 중 `Info`, 원인 기록 없음 `Error`.
+  **충돌·원인 기록 없음만** 이어서 `FaultAlertJudge.OnCodeObserved("S13", LogCategory.App, null)` → `ALERT` 줄.
+  (PRD §7.4.2 표의 "`S13` `ALERT`"는 "판정 줄 + `ALERT` 줄"을 뜻한다 — 이 Task에서 PRD 표 문구를 이 구조대로 고친다.)
+- `InternalFaultCodes.AbnormalExit = "S13"`, `LogCodeCatalog`에 설명("이전 실행 비정상 종료"), `FaultAlertJudge.Classify`에 `S13` → 즉시(Immediate).
+- `fault_alert_catalog.md` §2.2에 `S13` 행 추가 — **먼저 고친다**(카탈로그가 정본). 알림 `Y`이되 "충돌·원인 기록 없음 판정에서만 호출"을 비고에 적고,
+  다음 번호를 `S14`로, 변경 이력에 한 줄.
+
+**완료 조건**
+- [ ] 인자 없는 실행 → 표시 파일 생성, 정상 종료 → 삭제(파일로 확인)
+- [ ] 하네스 인자 실행·중복 실행에서 표시 파일이 바뀌지 않음
+- [ ] 표시 파일을 손으로 남겨 두고(기동 시각 과거) 기동 → 백그라운드 판정 줄이 로그에 남고, 결제 서버 시작 로그 시각이 판정 전과 비교해 늦어지지 않음
+- [ ] 실제 이벤트 로그 질의가 이 PC에서 예외 없이 돈다(결과 0건이어도)
+- [ ] `--crash-report-test self`, `--payment-flow-test` 통과, 빌드 경고 0/오류 0, manifest 원복
+
+### Opus 확인 포인트 (P59-2, V1)
+- `OnExit`가 불리지 않는 정상 경로가 있는지(예: 업데이트 핸드오프, 단일 인스턴스 실패 종료) — 있으면 거짓 비정상 종료가 남는다
+- `SessionEnding` 뒤 `OnExit`가 불리면 `Clear()`가 되므로 다음 기동 판정 없음 — 의도대로인지(정상 종료로 본다)
+- XPath 시각 형식(UTC `Z`)
+- `ALERT` 호출이 두 판정에서만인지
+
+## CP1 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+1. 표시 파일이 정식 인스턴스에서만 쓰이고 지워지며, 이전 내용을 읽은 뒤에 새로 쓰는가. 정상 종료 경로 전부에서 지워지는가.
+2. 판정 4종과 우선순위, 시각·프로세스 ID 맞추기가 PRD §7.4.2와 일치하는가.
+3. 판정이 기동 경로를 막지 않고(백그라운드), 어떤 실패도 앱 기동·종료를 막거나 예외를 내지 않는가.
+4. `S13` 알림이 충돌·원인 기록 없음에서만 올라가고, `fault_alert_catalog.md`·`InternalFaultCodes`·`LogCodeCatalog`·`FaultAlertJudge`가 서로 일치하는가.
+5. 평상시(비정상 종료 없음) 추가되는 동작이 표시 파일 쓰기·삭제·`SessionEnding` 처리뿐인가.
+
+## P59-3. `--crash-test` (에이전트 B)
+
+- 개발용 인자 `--crash-test ui|thread|av|native-thread|stackoverflow|failfast`(PRD §7.7). `KFTC_DISTRIBUTION` 빌드에서는 무시(기존 분기 규칙).
+- **정식 인스턴스처럼 동작해야 판정까지 확인된다** — `--update-apply`처럼 단일 인스턴스를 확보하고 표시 파일을 쓴 뒤, 정상 기동(홈 화면·결제 서버)을
+  마치고 **3초 뒤** 지정한 방식으로 죽는다. 이미 실행 중인 인스턴스가 있으면 죽지 않고 안내 로그를 남기고 끝난다.
+- 방식: `ui` UI 스레드 `throw`, `thread` 새 `Thread`에서 `throw`, `av` `Marshal.WriteInt32(IntPtr.Zero, 0)`, `native-thread` `CreateThread`로 만든
+  네이티브 스레드에서 `RaiseException`(P/Invoke, 콜백 스레드 대역), `stackoverflow` 무한 재귀, `failfast` `Environment.FailFast`.
+  각 방식은 이름이 드러나는 별도 메서드(`CrashTest.ThrowOnUiThread` 등)로 둔다 — 덤프 스택에서 바로 알아보게.
+- 죽기 직전에 `INFO` 한 줄("[crash-test] <종류> 3초 뒤 종료 시험").
+
+**완료 조건**
+- [ ] 6종 각각 실행하면 프로세스가 끝나고(종료 코드 기록), 다음 인자 없는 기동에서 "충돌" 판정 줄이 남는다(이 단계는 이 PC의 전역 WER 설정으로도 확인 가능)
+- [ ] 배포 플래그 빌드에서 `--crash-test`가 무시됨(코드 + `-p:KftcDistribution=true` 빌드 실행)
+- [ ] 실행 중 인스턴스가 있으면 죽지 않음
+
+### Opus 확인 포인트 (P59-3, V1)
+- `native-thread`가 실제로 네이티브 스레드에서 죽는지(관리 스레드 아님), P/Invoke 선언 x86 호출 규약
+- 죽기 전 로그가 파일에 남는지(동기 기록)
+
+## P59-4. 설치 스크립트 + PDB 보관 (에이전트 C)
+
+**`installer/KFTCTaxCAP_Setup.iss`**
+- `[Dirs]` `C:\KFTC_PosAgent\KFTCTaxLog\Dump`(제거 시 남김).
+- `[Registry]` `KFTCTaxCAP.exe`·`KFTCTaxCAP.Updater.exe` 각각 `DumpFolder`(REG_EXPAND_SZ)·`DumpType`=2·`DumpCount`=3.
+  `Root: HKLM64; Check: IsWin64` + `Root: HKLM; Check: not IsWin64`. 실행 파일 하위 키에 `uninsdeletekey`. `LocalDumps` 상위 키는 만들기만 하고 지우지 않는다.
+
+**`scripts/make_installer.ps1`**
+- 빌드 뒤: `KFTCTaxCAP.Updater.pdb`도 `installer\build\`에 있도록 한다(앱 csproj의 Updater 복사 대상에 pdb 추가 — 설치 파일은 계속 `*.pdb` 제외).
+- **`ReaderSerial.pdb` 짝 검사**: `vendor/ReaderSerial/ReaderSerial.pdb`가 있으면 DLL의 RSDS(GUID+age)와 PDB 식별자를 비교, 다르면 실패. 없으면 경고.
+  (PDB 쪽 식별자 읽기: MSF 형식 PDB 스트림 1의 GUID·age — 스크립트 함수로. 같은 방식으로 `KFTC_GIRO.pdb`가 생기면 적용.)
+- **보관**: 컴파일 성공 뒤 정식은 `delivery\symbols\<버전>\`, `-Dev`는 `installer\dev_out\symbols\<버전>\`에 PRD §7.5.1 목록 복사 + `BUILD.txt`
+  (커밋·dirty 여부·빌드 시각·파일별 SHA-256·PDB 식별자). **정식에서 같은 버전 폴더가 이미 있으면 실패**(덮어쓰지 않음). `-Dev`는 덮어써도 된다.
+- 미커밋 변경(`dirty`)이 있는 정식 빌드는 `BUILD.txt`에 표시하고 경고(소스와 PDB가 어긋날 수 있음).
+
+**완료 조건**
+- [ ] `-Dev` 실행으로 `installer\dev_out\symbols\<버전>\`에 7종(PDB 2 + exe 2 + DLL 2 + BUILD.txt) 생성, 설치 파일에 pdb 없음(ISCC 로그·설치 폴더)
+- [ ] 짝이 다른 `ReaderSerial.pdb`(DLL 저장소 12-03 빌드, age 34)를 임시로 두면 실패, 치우면 경고만 — 시험 뒤 원상복구
+- [ ] 정식 경로의 "같은 버전 폴더 있으면 실패"를 임시 폴더로 확인(실제 `delivery\`에 1.0.0 정식 설치 파일을 다시 만들지 않는다)
+
+### Opus 확인 포인트 (P59-4, V1)
+- Inno `HKLM64`·`IsWin64` 문법, 32비트 OS 분기
+- PDB 식별자 읽기가 MSF 7.0 형식을 맞게 파싱하는지(DLL 저장소 Release PDB로 age 34, GUID `c39fbdbb-…` 확인)
+- 정식 빌드가 기존 동작(설치 파일 이름·위치·업데이트 zip)을 바꾸지 않는지
+
+## P59-4b. 1.0.0 PDB 재생성 시도 (메인, 조건부 — 착수 전 확정 #8)
+
+- 1.0.0 정식 설치 파일을 만든 커밋을 별도 작업 폴더(`git worktree`)로 꺼내 같은 방식(`-p:KftcDistribution=true`, 같은 `SourceRevisionId`)으로 빌드.
+- `delivery\KFTCTaxCAP_Setup_1.0.0.exe`를 임시 폴더에 무인 추출하거나 설치본의 `KFTCTaxCAP.exe`와 SHA-256 비교. 같으면 그 PDB를 `delivery\symbols\1.0.0\`에, 다르면
+  "재현 불가"로 기록하고 그만둔다. `ReaderSerial.pdb`는 해당 없음(C++ 빌드는 결정적이지 않다 — PRD §7.5.3).
+
+## CP2 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+1. `--crash-test`가 배포 빌드에서 완전히 꺼져 있고, 정식 인스턴스로 동작해 판정까지 이어지는가.
+2. 설치 스크립트가 64/32비트 보기를 맞게 고르고, 제거 시 우리 키만 지우는가. 기존 `[Registry]`·`[Files]` 동작이 바뀌지 않았는가.
+3. PDB 보관이 정식 빌드에서 덮어쓰지 않고, 짝 검사가 맞게 실패·경고하며, 설치 파일에 pdb가 들어가지 않는가.
+
+## P59-5. 실기 검증 (메인 + 사용자)
+
+`-Dev` 설치 파일로 이 PC에 설치(UAC — 사용자 승인) 후:
+- 레지스트리: 64비트 보기에 두 키·세 값, `Dump` 폴더 생성.
+- `--crash-test` 6종: 매번 `Dump\`에 전체 덤프 생성(크기 기록), 다음 기동 판정 "충돌" + 모듈·예외 코드(+ .NET 스택).
+- `DumpCount`: 4번 죽여 남는 개수 → 실행 파일별/폴더 기준 판단, PRD §7.3에 기록.
+- 작업 관리자 강제 종료 → "원인 기록 없음" + `ALERT`. 로그오프 → "Windows 종료·로그오프 중 종료"(사용자). 정상 종료·업데이트 핸드오프 → 판정 없음.
+- **소스 줄**: 사용자가 VS 2022로 `ui`·`av`·`native-thread` 덤프를 열고 `installer\dev_out\symbols\<버전>\`을 기호 경로로 지정 → `CrashTest.*` 메서드
+  줄이 보이는지(착수 전 확정 #7 결과에 따름). 메인은 덤프 모듈 목록의 PDB 식별자와 보관 PDB 일치를 확인.
+- 성능: 표시 파일 처리 전후 기동 로그 시각(결제 서버 시작까지) 비교.
+- 제거: 설치 제거 후 두 키 삭제, `Dump` 폴더 남음.
+- 검증 뒤 이 PC를 원래 설치 상태로 돌린다(사용자와 확인).
+
+## P59-6. 회귀 · 문서 (메인, V3)
+
+- 회귀 하네스 전부(Phase 51 목록 + `--crash-report-test self`), `dotnet build` Debug/Release 경고 0/오류 0, manifest `requireAdministrator` 원복.
+- 문서: PRD §7(실측값 — 덤프 크기, `DumpCount` 기준, 레지스트리 보기), §5 #19~#22 상태, PRD §6 "Phase 59 완료 시" 항목, ROADMAP Phase 59 체크·완료 기록,
+  이 문서 "검증 기록"·"다음 Phase 인계". 사용자에게 결과 보고 후 멈춘다(S4 — 세션 초기화 권장).

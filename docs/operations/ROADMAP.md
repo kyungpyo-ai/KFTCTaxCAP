@@ -605,7 +605,8 @@ Phase로 한다.
 
 - [ ] 설치 스크립트 — WER LocalDumps 값 2개 키(`KFTCTaxCAP.exe`·`KFTCTaxCAP.Updater.exe`, 64/32비트 보기), `Dump` 폴더, 제거 시 키 삭제 (PRD §7.3)
 - [ ] 실행 중 표시 파일 — 기동·정상 종료·`SessionEnding`, 중복 인스턴스 제외, 실패 무시 (PRD §7.4.1)
-- [ ] 다음 기동 때 판정 — 이벤트 로그(Application 1000/1026/1001, System 41/6008)·덤프 폴더 조회, 백그라운드 1회, 판정 4종 로그 (PRD §7.4.2)
+- [ ] 다음 기동 때 판정 — 이벤트 로그(Application 1000/1026/1001, System 41/6008)·덤프 폴더 조회, 백그라운드 1회, 판정 4종 로그 (PRD §7.4.2),
+      판정 자가검사 `--crash-report-test self`(가짜 이벤트)
 - [ ] `fault_alert_catalog.md` `S13` 반영 (PRD §5 #19 확정 뒤)
 - [ ] `make_installer.ps1` — `delivery\symbols\<버전>\` 보관(덮어쓰기 금지), `ReaderSerial.pdb` 짝 검사 (PRD §7.5)
 - [ ] 개발용 인자 `--crash-test ui|thread|av|native-thread|stackoverflow|failfast` (PRD §7.7)
