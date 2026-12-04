@@ -3,6 +3,7 @@ using System.IO;
 using System.Reflection;
 using System.Threading;
 using System.Windows;
+using System.Windows.Threading;
 using KFTCTaxCAP.Protocol.Pos.Schemas;
 using KFTCTaxCAP.Services;
 using KFTCTaxCAP.Services.Diagnostics;
@@ -102,6 +103,13 @@ public partial class App : Application
     /// </summary>
     private const string UpdateApplyArg = "--update-apply";
 
+    /// <summary>
+    /// 개발용 비정상 종료 시험 인자(Phase 59 P59-3, docs/operations/PRD.md §7.7) — <c>--crash-test ui|thread|av|native-thread|stackoverflow|failfast</c>.
+    /// 진단 인자라 배포본은 무시하지만, <see cref="UpdateApplyArg"/>처럼 단일 인스턴스 가드를 거쳐 정식 인스턴스로 기동한다(표시 파일이 쓰여야
+    /// 다음 기동의 <c>S13</c> 판정까지 확인된다). 홈 화면이 그려진 뒤 3초 뒤에 죽는다. 자동 업데이트 확인은 진단 인자 기동이라 원래 건너뛴다.
+    /// </summary>
+    private const string CrashTestArg = "--crash-test";
+
     /// <summary>④ 완료 보고 백그라운드 재전송(P47-3). 인자 없는 기동·<c>--tray</c>·<c>--update-apply</c>에서만 만든다.</summary>
     private Services.Update.UpdateConfirmReporter? _confirmReporter;
 
@@ -176,6 +184,16 @@ public partial class App : Application
             return;
         }
 
+        // --crash-test(Phase 59 P59-3)도 같은 이유로 가드를 거친다 — 단일 인스턴스를 확보해야 표시 파일이 쓰여 다음 기동 판정까지 확인된다.
+        // 실행 중인 인스턴스가 있으면 죽지 않고 끝난다(그쪽 표시 파일·로그를 건드리지 않음).
+        bool isCrashTest = args.Length > 0 && string.Equals(args[0], CrashTestArg, StringComparison.OrdinalIgnoreCase);
+        if (isCrashTest && !TryAcquireSingleInstance())
+        {
+            FileLogger.Warn(LogCategory.App, $"[{CrashTestArg}] 이미 실행 중인 KFTCTaxCAP이 있음 — 죽지 않고 종료. 실행 중인 KFTCTaxCAP을 먼저 종료하세요");
+            Shutdown();
+            return;
+        }
+
         if (args.Length == 0 && !TryAcquireSingleInstance())
         {
             // 사용자가 직접 다시 실행한 경우 실행 중인 인스턴스의 홈 화면을 앞으로 띄운다(PRD_WPF.md 3.2).
@@ -186,7 +204,7 @@ public partial class App : Application
             return;
         }
 
-        if (args.Length == 0 || isUpdateApply)
+        if (args.Length == 0 || isUpdateApply || isCrashTest)
             ListenForShowWindowRequests();
 
         // Phase 22(docs/operations/development_plan.md P22-3/P22-4, PRD.md §1.3-a/§1.3-d): 로그 싱크
@@ -412,6 +430,10 @@ public partial class App : Application
         if (isUpdateApply)
         {
             StartUpdateApply(args);
+        }
+        else if (args.Length > 0 && string.Equals(args[0], CrashTestArg, StringComparison.OrdinalIgnoreCase))
+        {
+            StartCrashTest(args);
         }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--gallery")
         {
@@ -1292,6 +1314,41 @@ public partial class App : Application
         }
         if (ReferenceEquals(MainWindow, window))
             MainWindow = null;
+    }
+
+    /// <summary>
+    /// <c>--crash-test &lt;종류&gt;</c>(Phase 59 P59-3) — 일반 기동처럼 홈 화면을 띄우고(결제 서버는 <see cref="ContinueStartup"/>이 이미 열었다),
+    /// 홈 창이 처음 그려진 뒤 UI 스레드 <see cref="DispatcherTimer"/>로 3초를 기다려 <see cref="CrashTest.Crash"/>를 부른다.
+    /// <c>ui</c>는 그 UI 스레드에서, <c>thread</c>·<c>native-thread</c>는 각 방식이 띄운 스레드에서 죽는다. 종류가 틀리면 사용법 로그 후 죽지 않고 일반 기동.
+    /// </summary>
+    private void StartCrashTest(string[] args)
+    {
+        var home = new HomeWindow();
+        MainWindow = home;
+
+        string kind = args.Length == 2 ? args[1].ToLowerInvariant() : string.Empty;
+        if (!CrashTest.IsKnownKind(kind))
+        {
+            FileLogger.Info(LogCategory.App, $"[{CrashTestArg}] 사용법: {CrashTestArg} {string.Join("|", CrashTest.Kinds)} (받은 인자: {string.Join(" ", args)}) — 죽지 않고 일반 기동");
+            home.Show();
+            return;
+        }
+
+        EventHandler? rendered = null;
+        rendered = (_, _) =>
+        {
+            home.ContentRendered -= rendered;
+            FileLogger.Info(LogCategory.App, $"[crash-test] {kind} 3초 뒤 종료 시험");
+            var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(3) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                CrashTest.Crash(kind);
+            };
+            timer.Start();
+        };
+        home.ContentRendered += rendered;
+        home.Show();
     }
 
     /// <summary>
