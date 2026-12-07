@@ -5631,16 +5631,19 @@ innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe�
 `LogCodeCatalog` 설명("자동 재시작 중단 — 반복 비정상 종료"), `FaultAlertJudge.Classify` 즉시.
 
 **완료 조건**
-- [ ] 인자 없는 실행 → `KFTCTaxCAP.exe` 2개(명령줄로 감시 확인), 홈 "프로그램 종료" → 둘 다 끝남, 로그에 감시 쪽 줄 없음
-- [ ] 개발 빌드 `--crash-test failfast` → 3초 뒤 `--tray`로 다시 켜짐, 새 앱 로그에 `S13` 판정 + "자동 재시작으로 기동(최근 10분 1/3회) — 이전 실행 종료 코드 0x80131623", 새 감시 프로세스 존재
-- [ ] `taskkill /f /pid <앱>` → 다시 켜지지 않음, `taskkill /f /pid <감시>` → 앱 영향 없음
-- [ ] `-p:KftcDistribution=true` 빌드에서 `--watchdog`이 감시 모드로 동작(배포본 실수 ③)
-- [ ] 감시 프로세스가 가진 핸들 중 앱에서 온 것이 없음(Sysinternals `handle.exe` 또는 `Get-Process` 핸들 수 비교 — 방법은 구현자가 기록), WER 창 여부 기록
-- [ ] `--watchdog-test self`·`--crash-report-test self`·`--payment-flow-test` 통과, 빌드 경고 0/오류 0, manifest 원복
+- [x] 인자 없는 실행 → `KFTCTaxCAP.exe` 2개(명령줄로 감시 확인), 홈 "프로그램 종료" → 둘 다 끝남, 로그에 감시 쪽 줄 없음
+- [x] 개발 빌드 `--crash-test failfast` → 3초 뒤 `--tray`로 다시 켜짐, 새 앱 로그에 `S13` 판정 + "자동 재시작으로 기동(최근 10분 1/3회) — 이전 실행 종료 코드 0x80131623", 새 감시 프로세스 존재
+- [x] `taskkill /f /pid <앱>` → 다시 켜지지 않음, `taskkill /f /pid <감시>` → 앱 영향 없음
+- [x] `-p:KftcDistribution=true` 빌드에서 `--watchdog`이 감시 모드로 동작(배포본 실수 ③)
+- [x] 감시 프로세스가 가진 핸들 중 앱에서 온 것이 없음(Sysinternals `handle.exe` 또는 `Get-Process` 핸들 수 비교 — 방법은 구현자가 기록), WER 창 여부 기록
+- [x] `--watchdog-test self`·`--crash-report-test self`·`--payment-flow-test` 통과, 빌드 경고 0/오류 0, manifest 원복
 
 **중간 결과(2026-12-07, 커밋 전 V1 확인)** — `WatchdogLauncher.cs`·`WatchdogRunner.cs`·`App.xaml.cs` 배선·`S14`(카탈로그 먼저). 빌드 Debug/Release/배포 플래그 경고 0/오류 0,
 배포 빌드 `--watchdog` 감시 모드 동작, 테스트 프로세스(ping) 대기·기동 시각 불일치·인자 오류·없는 pid, 감시 쪽 로그 0줄, `--watchdog-test self` 123/123·`--crash-report-test self`·`--payment-flow-test` 432/0.
-**남은 것**: 뮤텍스가 필요한 실행 4항목(인자 없는 실행 2개, `--crash-test failfast` 재시작, taskkill 2종, 핸들·WER 창) — 사용자 세션의 설치본 인스턴스가 떠 있어 보류.
+**실행 검증(2026-12-07 13:00 전후, 사용자가 설치본 종료 뒤, Release·asInvoker 임시)** — ① 인자 없는 실행 → 앱+감시 2개(감시 명령줄 `--watchdog <pid> <FILETIME>`, 부모=앱), 홈 "프로그램 종료" → 둘 다 끝남·표시 파일 삭제·감시 로그 0줄.
+② `--crash-test failfast` → 13:01:13.4 종료 시작, WerFault 덤프(383MB) 13:01:19.0 끝, **13:01:22.06 `--tray` 재기동(약 3.0초)**, 로그 "자동 재시작으로 기동(최근 10분 1/3회) — 이전 실행 종료 코드 0x80131623"·`S13` 충돌 + `ALERT`, 새 감시 존재. **WER 창 안 뜸**(위험 #1 해소 — `WerSetFlags` 불필요).
+③ 재시작된 앱 `taskkill /f` → 안 켜짐(감시도 끝남), 다음 기동에 `S13` "원인 기록 없음" + `ALERT`. 감시만 `taskkill /f` → 앱·8002 유지. ④ 감시 핸들 266개(상속 없는 기준 감시 265개와 같은 수준), 8002 주인은 앱뿐,
+평상시 CPU 0, 개인 작업 집합 약 3.9MB(개인 바이트 약 18MB). 메인이 로그 직접 대조. 정리 뒤 프로세스·표시 파일 없음, manifest 원복.
 구현이 정한 것: 앱 쪽 기동 시각도 `GetProcessTimes` 원값, 표시 파일 쓰기 성공 때만 감시 띄움, 위험 #5 `ERROR`는 `OpenProcess`가 `ERROR_INVALID_PARAMETER`(프로세스 없음)일 때만, 앱 쪽 INFO "[자동 재시작] 감시 프로세스 시작 — pid …" 추가.
 
 ### Opus 확인 포인트 (P60-2, V1)
