@@ -157,6 +157,19 @@ public partial class App : Application
     /// </summary>
     private RestartHistory _restartHistory = RestartHistory.Empty;
 
+#if !KFTC_DISTRIBUTION
+    /// <summary>
+    /// Phase 60 P60-3(docs/operations/development_plan.md 착수 전 확정 #7) — 개발용 반복 비정상 종료 시험 환경 변수. 값은 <see cref="CrashTest.Kinds"/> 중 하나.
+    /// 정식 인스턴스(표시 파일을 쓴 인스턴스)가 기동을 마친 3초 뒤 <see cref="CrashTest.Crash"/>로 죽는다. 앱은 이 변수를 <b>지우지 않는다</b> — 감시 프로세스가
+    /// 현재 환경을 복사해 다시 켜는 앱에 물려주므로(<see cref="WatchdogLauncher.BuildEnvironmentBlock"/>) 재시작된 앱도 같은 방식으로 죽어 반복 제한(4번째 중단)까지 확인된다.
+    /// 배포 빌드에는 이 코드 자체가 없다.
+    /// </summary>
+    private const string DevCrashTestEnvName = "KFTCTAXCAP_DEV_CRASH_TEST";
+
+    /// <summary><see cref="DevCrashTestEnvName"/>에서 읽은 유효한 종류(정식 인스턴스일 때만). 없거나 틀리면 null.</summary>
+    private string? _devCrashKind;
+#endif
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int dwProcessId);
 
@@ -271,6 +284,11 @@ public partial class App : Application
 
         // Phase 59(PRD §7.4): 실행 중 표시 파일 — 정식 인스턴스(단일 인스턴스 확보)만. 이전 것을 먼저 읽고 새로 쓴다. 판정은 백그라운드 1회.
         StartAbnormalExitMonitoring();
+
+#if !KFTC_DISTRIBUTION
+        // Phase 60 P60-3(확정 #7): 개발용 반복 비정상 종료 시험 — 정식 인스턴스만 읽는다(예약은 ContinueStartup 끝).
+        ReadDevCrashTestFromEnvironment();
+#endif
 
 #if KFTC_DISTRIBUTION
         if (ignoredArgs.Length > 0)
@@ -850,11 +868,12 @@ public partial class App : Application
             // 개발/회귀 검증용(docs/operations/development_plan.md P60-1, 최종 산출물 아님): 자동 재시작 판정(AutoRestartPolicy)과
             // 재시작 이력(RestartHistory)을 기대값 표(AutoRestartFixtures)로 확인한다. 프로세스·표시 파일은 건드리지 않는다.
             // 창을 띄우지 않고, 끝나면 종료 코드(통과 0 / 실패 1 / 사용법 2)로 앱을 끝낸다. Release 빌드 결과만 완료 조건 증적으로 인정한다.
-            // (e2e 모드는 P60-3에서 이 자리에 붙인다.)
+            // e2e(P60-3): 실제 자식 프로세스 + 실제 WatchdogRunner.Execute로 대기·판정 경로를 돌린다 — 켜기만 가짜 실행기, 표시 파일은 임시 폴더(AutoRestartE2ETest).
             string watchdogTestMode = args.Length > 1 ? args[1].ToLowerInvariant() : string.Empty;
             Func<bool>? watchdogTest = watchdogTestMode switch
             {
                 "self" => AutoRestartSelfTest.RunAll,
+                "e2e" => AutoRestartE2ETest.RunAll,
                 _ => null,
             };
             if (watchdogTest is not null)
@@ -867,7 +886,7 @@ public partial class App : Application
             }
             else
             {
-                FileLogger.Info("[watchdog-test] 사용법: --watchdog-test self");
+                FileLogger.Info("[watchdog-test] 사용법: --watchdog-test self|e2e");
                 Shutdown(2);
             }
         }
@@ -1106,7 +1125,91 @@ public partial class App : Application
             // 모르는 진단 인자(개발 빌드) — 예전처럼 홈 화면.
             StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
         }
+
+#if !KFTC_DISTRIBUTION
+        // Phase 60 P60-3(확정 #7): 결제 서버 시작(위 PosServer.Start)·창 분기가 끝난 뒤 예약 — 홈 창이면 그려진 뒤, 트레이면 지금부터 3초.
+        ScheduleDevCrashTest(args);
+#endif
     }
+
+#if !KFTC_DISTRIBUTION
+    /// <summary>
+    /// Phase 60 P60-3(확정 #7) — <see cref="DevCrashTestEnvName"/>을 읽는다(정식 인스턴스 = <see cref="_abnormalExitMarker"/>가 생긴 경우만). 읽었으면 <c>INFO</c> 한 줄.
+    /// 종류가 틀리면 <c>INFO</c>만 남기고 죽지 않는다. 변수는 지우지 않는다(필드 주석 참고).
+    /// </summary>
+    private void ReadDevCrashTestFromEnvironment()
+    {
+        try
+        {
+            if (_abnormalExitMarker is null)
+                return;
+
+            string? raw = Environment.GetEnvironmentVariable(DevCrashTestEnvName);
+            if (raw is null)
+                return;
+
+            string kind = raw.Trim().ToLowerInvariant();
+            if (CrashTest.IsKnownKind(kind))
+            {
+                _devCrashKind = kind;
+                FileLogger.Info(LogCategory.App, $"[개발용 {DevCrashTestEnvName}] {kind} — 기동을 마친 3초 뒤 종료(정식 인스턴스, 환경 변수는 지우지 않음)");
+            }
+            else
+            {
+                FileLogger.Info(LogCategory.App,
+                    $"[개발용 {DevCrashTestEnvName}] 모르는 종류 \"{raw}\" — 죽지 않음 (받는 값: {string.Join("|", CrashTest.Kinds)})");
+            }
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.App, $"[개발용 {DevCrashTestEnvName}] 읽기 실패(무시) — {ex.GetType().Name}: {ex.Message}");
+        }
+    }
+
+    /// <summary>
+    /// Phase 60 P60-3(확정 #7) — <see cref="ContinueStartup"/> 끝에서 한 번. 보이는 창(홈)이면 첫 렌더(<see cref="Window.ContentRendered"/>) 뒤, 트레이·창 없음이면 지금부터
+    /// UI 스레드 <see cref="DispatcherTimer"/>로 3초 기다려 <see cref="CrashTest.Crash"/>. <c>--crash-test</c> 인스턴스는 그쪽이 이미 죽으므로 건너뛴다.
+    /// </summary>
+    private void ScheduleDevCrashTest(string[] args)
+    {
+        string? kind = _devCrashKind;
+        if (kind is null)
+            return;
+
+        if (args.Length > 0 && string.Equals(args[0], CrashTestArg, StringComparison.OrdinalIgnoreCase))
+        {
+            FileLogger.Info(LogCategory.App, $"[개발용 {DevCrashTestEnvName}] {CrashTestArg} 기동이라 환경 변수 쪽 종료는 건너뜀");
+            return;
+        }
+
+        void StartTimer(string when)
+        {
+            FileLogger.Info(LogCategory.App, $"[개발용 {DevCrashTestEnvName}] {kind} 3초 뒤 종료 시험({when})");
+            var timer = new DispatcherTimer(DispatcherPriority.Normal) { Interval = TimeSpan.FromSeconds(3) };
+            timer.Tick += (_, _) =>
+            {
+                timer.Stop();
+                CrashTest.Crash(kind);
+            };
+            timer.Start();
+        }
+
+        if (MainWindow is Window window && window.IsVisible)
+        {
+            EventHandler? rendered = null;
+            rendered = (_, _) =>
+            {
+                window.ContentRendered -= rendered;
+                StartTimer("홈 창을 그린 뒤");
+            };
+            window.ContentRendered += rendered;
+        }
+        else
+        {
+            StartTimer("트레이 기동 — 결제 서버 시작 뒤");
+        }
+    }
+#endif
 
     /// <summary>
     /// 대상 기동 홈 창(화면으로 뜨는 경우) — 첫 렌더(<see cref="Window.ContentRendered"/>) 뒤에 업데이트 직후 홈 활성화 → 화면 준비 신호 → 결과 알림

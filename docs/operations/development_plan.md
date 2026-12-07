@@ -5683,9 +5683,14 @@ innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe�
   1~3번째 재시작, 4번째 `S14` `ALERT`·재시작 없음을 확인한다. 환경 변수는 감시를 거쳐 그대로 이어져야 하고(앱은 이 변수를 지우지 않는다), 확인 뒤 사용자 환경에 남기지 않는다.
 
 **완료 조건**
-- [ ] `--watchdog-test e2e` 시나리오 전부 통과(Release)
-- [ ] 개발 빌드에서 재시작 1~3번째·4번째 중단을 로그로 확인(줄 발췌를 보고서에)
-- [ ] `KFTC_DISTRIBUTION` 빌드에서 `--watchdog-test`·`KFTCTAXCAP_DEV_CRASH_TEST`가 무시됨
+- [x] `--watchdog-test e2e` 시나리오 전부 통과(Release)
+- [x] 개발 빌드에서 재시작 1~3번째·4번째 중단을 로그로 확인(줄 발췌를 보고서에)
+- [x] `KFTC_DISTRIBUTION` 빌드에서 `--watchdog-test`·`KFTCTAXCAP_DEV_CRASH_TEST`가 무시됨
+
+**결과(2026-12-07)** — `AutoRestartE2ETest.cs`(실제 `WatchdogRunner.Execute` + 가짜 실행기·임시 표시 파일·이력 덮어쓰기만), `App.xaml.cs` `e2e` 모드·`KFTCTAXCAP_DEV_CRASH_TEST`(`#if !KFTC_DISTRIBUTION`, 정식 인스턴스만, 기동 완료 3초 뒤).
+`--watchdog-test e2e` 54/54·시나리오 10/10(재시작 대기 3.005~3.017초, `0`/`1`/`0xFFFFFFFF` 안 켬, 대기 중 표시 파일 삭제 → 안 켬, 시각 불일치, 이력 3개 → `S14` ERROR+ALERT, 끝난 pid → `OpenFailed`) — 메인 V1 재실행 동일(13:24).
+개발 빌드 E2E(13:19~13:20): 1/3·2/3·3/3 재시작(각 `S13` 충돌+ALERT), 4번째 13:20:39 `S14` ERROR+ALERT·재시작 없음, 덤프 매번·WER 창 없음. 배포 플래그 빌드에서 `--watchdog-test`·환경 변수 무시 실측.
+참고(B): `WatchdogRunner.EnsureSinks`가 싱크를 통째로 바꿈 — 감시·하네스에선 무해, 다른 싱크를 쓰는 프로세스에서 `Execute`를 부를 때만 주의.
 
 ### Opus 확인 포인트 (P60-3, V1)
 - 가짜 실행기 외에는 실제 `WatchdogRunner` 경로를 그대로 쓰는지(하네스 전용 판정 복제 없음)
