@@ -5492,7 +5492,7 @@ innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe�
 | 1 | 방식·조건·대기·반복 제한·트레이 기동·알림 없음 — PRD §8.1 표 그대로 | 2026-12-07 사용자 확정 |
 | 2 | **감시 프로세스 실행 방식** — 제안: **`CreateProcess` P/Invoke, `bInheritHandles=FALSE` + 환경 블록 직접 구성(`CREATE_UNICODE_ENVIRONMENT`)(추천)** — 앱→감시, 감시→앱 두 방향 모두. 원본 MFC `SpawnWatchdog`도 `FALSE`다. 대안: `Process.Start(UseShellExecute=false)` + 상속 가능 핸들 전수 점검(현재 리스닝 소켓만 막혀 있음 — 앞으로 추가되는 핸들마다 다시 확인해야 함) | 2026-12-07 사용자 확정 — 추천안 |
 | 3 | **감시를 붙이는 인스턴스** — 제안: **표시 파일을 쓴 인스턴스 전부(`_abnormalExitMarker != null`) — 인자 없음·`--tray`·자동 재시작 + 개발용 `--crash-test`·`--update-apply`(추천)**. `--crash-test`에 붙어야 E2E가 된다. 다시 켤 때는 늘 `--tray`(개발용 인자를 되풀이하지 않음). PRD §8.2 "띄우는 쪽" 문구를 이대로 보완 | 2026-12-07 사용자 확정 — 추천안 |
-| 4 | **환경 변수 형식**(PRD §8.2 `KFTCTAXCAP_RESTART_HISTORY`) — 제안: **한 변수에 `v1;exit=C0000005;at=20261207T011500Z,20261207T011812Z`(추천)** — `exit`는 직전 종료 코드(감시→앱일 때만), `at`은 최근 10분 재시작 시각(UTC, 이번 것 포함). 앱은 기동 직후 읽고 자기 환경에서 지우며, 값이 있으면 "자동 재시작으로 기동" 줄을 쓰고 `at`만 감시 프로세스에 넘긴다. 형식이 틀리면 없는 것으로 본다(재시작 줄 없음, 이력 0) | **확인 대기** |
+| 4 | **환경 변수 형식**(PRD §8.2 `KFTCTAXCAP_RESTART_HISTORY`) — 제안: **한 변수에 `v1;exit=C0000005;at=20261207T011500Z,20261207T011812Z`(추천)** — `exit`는 직전 종료 코드(감시→앱일 때만), `at`은 최근 10분 재시작 시각(UTC, 이번 것 포함). 앱은 기동 직후 읽고 자기 환경에서 지우며, 값이 있으면 "자동 재시작으로 기동" 줄을 쓰고 `at`만 감시 프로세스에 넘긴다. 형식이 틀리면 없는 것으로 본다(재시작 줄 없음, 이력 0) | 2026-12-07 사용자 확정 — 추천안. 세부 규칙은 P60-1 "이력" |
 | 5 | **감시 모드 진입 위치** — 제안: **`App.OnStartup` 맨 앞 분기(추천)** — 리소스 병합·글꼴·뮤텍스·로그 싱크 전에 갈라져 WPF 기본 초기화분만 쓴다. 메모리는 P60-5에서 실측해 기록. 대안: 별도 `Main`으로 WPF `Application` 생성 전에 분기(메모리 더 적음, 앱 전체 진입점이 바뀌어 회귀 범위가 큼) | 2026-12-07 사용자 확정 — 추천안 |
 | 6 | 보안인증 영향(PRD §5 #23) — 무관, 고려 대상 아님 | 2026-12-07 사용자 확정 |
 | 7 | **반복 제한 실제 확인 방법** — 재시작된 앱은 `--tray`라 스스로 다시 죽지 않는다. 제안: **개발용 환경 변수 `KFTCTAXCAP_DEV_CRASH_TEST=<종류>`(추천)** — 배포 빌드(`KFTC_DISTRIBUTION`)가 아니면 정식 인스턴스가 이 값을 보고 기동을 마친 3초 뒤(트레이 기동이면 결제 서버 시작 뒤) `CrashTest.Crash(<종류>)`로 죽는다(`-Dev` 설치본도 받음, `--crash-test`와 같은 처리). 대안: 반복 제한은 `--watchdog-test e2e`(가짜 실행기)로만 확인하고 실제 4연속은 하지 않음 | 2026-12-07 사용자 확정 — 추천안 |
@@ -5564,7 +5564,12 @@ innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe�
 `Services/Diagnostics/AutoRestartPolicy.cs`(가칭) — WPF 타입·프로세스 API에 의존하지 않는 순수 로직(계층 규칙).
 
 **이력** `RestartHistory`
-- `Parse(string? env)` / `Format(exitCode?, IEnumerable<DateTime utc>)` — 확정 #4 형식. 틀린 형식·모르는 버전은 빈 이력(예외 없음).
+- `Parse(string? env)` / `Format(exitCode?, IEnumerable<DateTime utc>)` — 확정 #4 형식. 세부(2026-12-07 메인 정리):
+  `;`로 나눈 첫 토큰이 정확히 `v1`(대소문자 무시). 이어서 `exit=<16진 8자리>`(대소문자 무시, 생략 가능), `at=<yyyyMMddTHHmmssZ 목록, 쉼표 구분>`(생략·빈 값 가능).
+  모르는 키는 무시(앞으로 키 추가 대비). `v1`이 아니거나 `exit`·`at` 값이 하나라도 형식에 안 맞으면 **전체를 없는 것**으로 본다(종료 코드 없음·이력 0). `Format`은 `exit`를 대문자 8자리로 쓴다.
+- A' 보고 뒤 정리(2026-12-07 메인): 키 이름(`exit`·`at`)도 대소문자 무시. `exit=`(빈 값)·`at=A,`(빈 항목)은 형식 오류. 판정 시각과 같은 시각 항목은 남는다
+  (미래 = `t > now`). 표시 파일 `state`가 모르는 값이면 Phase 59 파서대로 `run`. 종료 코드 모름은 표시 파일 유무와 관계없이 규칙 1(`ERROR` 로그는 P60-2에서 표시 파일이 그 pid·`run`일 때만).
+- 공통 계약(판정 종류 열거형·시험 데이터 모양)은 `Services/Diagnostics/AutoRestartContract.cs`(메인 작성) — A와 A'가 함께 쓴다.
 - `Prune(nowUtc)` — 10분(`now - t < 10분`)을 넘은 항목 버림. 미래 시각(시계가 뒤로 감)도 버린다.
 
 **판정** `Decide(input)` → `AutoRestartDecision`(종류 + 로그 사유)
@@ -5585,9 +5590,12 @@ innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe�
 ⑦ 종료 코드 모름, ⑧ `Format` → `Parse` 왕복.
 
 **완료 조건**
-- [ ] `--watchdog-test self` 전부 통과(Release)
-- [ ] 판정·이력 코드가 WPF·`System.Diagnostics.Process`를 참조하지 않음(grep)
-- [ ] `dotnet build` Debug/Release 경고 0/오류 0
+- [x] `--watchdog-test self` 전부 통과(Release)
+- [x] 판정·이력 코드가 WPF·`System.Diagnostics.Process`를 참조하지 않음(grep)
+- [x] `dotnet build` Debug/Release 경고 0/오류 0
+
+**결과(2026-12-07)** — `AutoRestartPolicy.cs`·`AutoRestartSelfTest.cs`·`AutoRestartFixtures.cs`(A')·`AutoRestartContract.cs`(메인). `--watchdog-test self` Release 115/115(판정 표 58·이력 표 28·보충 29) — 메인 V1 재실행 동일, 기대값 표와 구현 첫 실행부터 불일치 0.
+구현이 정한 것: 같은 키 두 번·값 없는 `exit`/`at` 토큰은 형식 오류, 빈 토큰 무시, 판정 중 예외는 `SkipExitCodeUnknown`(안 켬). 빌드 Debug/Release 경고 0/오류 0, manifest 원복.
 
 ### Opus 확인 포인트 (P60-1, V1)
 - 종료 코드가 `uint`로 다뤄지는지(`int` 음수 비교 없음)

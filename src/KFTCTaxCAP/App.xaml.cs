@@ -815,6 +815,32 @@ public partial class App : Application
                 Shutdown(2);
             }
         }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--watchdog-test")
+        {
+            // 개발/회귀 검증용(docs/operations/development_plan.md P60-1, 최종 산출물 아님): 자동 재시작 판정(AutoRestartPolicy)과
+            // 재시작 이력(RestartHistory)을 기대값 표(AutoRestartFixtures)로 확인한다. 프로세스·표시 파일은 건드리지 않는다.
+            // 창을 띄우지 않고, 끝나면 종료 코드(통과 0 / 실패 1 / 사용법 2)로 앱을 끝낸다. Release 빌드 결과만 완료 조건 증적으로 인정한다.
+            // (e2e 모드는 P60-3에서 이 자리에 붙인다.)
+            string watchdogTestMode = args.Length > 1 ? args[1].ToLowerInvariant() : string.Empty;
+            Func<bool>? watchdogTest = watchdogTestMode switch
+            {
+                "self" => AutoRestartSelfTest.RunAll,
+                _ => null,
+            };
+            if (watchdogTest is not null)
+            {
+                System.Threading.Tasks.Task.Run(() =>
+                {
+                    bool ok = watchdogTest();
+                    _ = Dispatcher.BeginInvoke(new Action(() => Shutdown(ok ? 0 : 1)));
+                });
+            }
+            else
+            {
+                FileLogger.Info("[watchdog-test] 사용법: --watchdog-test self");
+                Shutdown(2);
+            }
+        }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--memscan-test")
         {
             // 개발/회귀 검증용(docs/operations/development_plan.md Phase 51, 최종 산출물 아님): 거래 후 프로세스
