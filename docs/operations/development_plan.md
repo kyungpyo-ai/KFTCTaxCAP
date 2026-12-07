@@ -5712,6 +5712,9 @@ innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe�
 - `make_installer.ps1 -Dev -Version 1.0.1`(이 PC의 현재 설치본과 같은 번호 — 덮어 설치)과 업데이트 시험용 `-Dev -Version 1.0.2 -UpdatePackage`를 만든다(`installer\dev_out\`).
 - 업데이트 시험은 Phase 49 E2E 방식(로컬 가짜 서버 `KFTCTaxCAP.RtmsMock`에 1.0.2 패키지)으로 한다 — 절차는 `docs/app_update/development_plan.md` P49 실제 설치 E2E를 따른다.
 
+**결과(2026-12-07)** — 커밋 `213ae7d`로 `KFTCTaxCAP_Setup_1.0.1_dev.exe`·`KFTCTaxCAP_Setup_1.0.2_dev.exe`·`KFTCTaxCAP_Update_0102.zip`(SHA-256 `2dd91d24…`) 생성, PDB `installer\dev_out\symbols.0.1`·`1.0.2`.
+실기 절차는 관리자 PowerShell 한 번으로 도는 스크립트(설치 → 정상 기동·감시 자원 → `--crash-test` 6종 → 4연속 → `taskkill` 2종 → 작업 관리자 → 실행 중 재설치 → 가짜 서버 업데이트 → 제거 → 재설치)로 준비 — 사람 손이 필요한 곳(정상 종료 클릭·작업 끝내기)만 멈춘다. 로그오프는 그 뒤 따로.
+
 ## P60-5. 실기 검증 (메인 + 사용자)
 
 `-Dev` 1.0.1 설치(UAC — 사용자 승인) 후:
