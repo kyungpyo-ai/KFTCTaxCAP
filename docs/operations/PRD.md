@@ -2189,6 +2189,27 @@ Phase 착수 전에 확인해 PRD를 먼저 갱신한다(작업 방식 규칙).
    스택·소스 줄·변수 값을 본다. WinDbg라면 `.loadby sos clr` → `!pe`, `!clrstack`, `~*k`.
 3. DLL 내부에서 죽었으면 그 DLL의 PDB로 줄을 찾거나(§7.5.3), DLL 팀에 덤프와 오프셋을 넘긴다(§7.5.4).
 
+#### 7.6.1 덤프 분석 스크립트 `scripts\analyze_dump.ps1` (2026-12-07 추가)
+
+위 2번을 사람이 VS로 하지 않고 명령줄로 한 번에 하는 도구다(사용자 요청 — 덤프 경로만 주면 Claude 세션이 분석). 덤프는 읽기만 한다.
+
+```
+powershell -ExecutionPolicy Bypass -File scripts\analyze_dump.ps1 -DumpPath <덤프> [-SymbolsPath <폴더>] [-OutFile <보고서>] [-Quick]
+```
+
+- **필요한 것**: WinDbg(`winget install Microsoft.WinDbg` — 안에 든 `x86\cdb.exe`를 쓴다. 앱이 x86이라 x86 디버거여야 SOS가
+  붙는다) 또는 Windows SDK Debugging Tools. Windows·.NET 기호는 Microsoft 기호 서버에서 받아 `%LOCALAPPDATA%\KFTCTaxCAP_SymCache`에 캐시한다.
+- **기호 폴더 자동 선택**: 덤프 안 `KFTCTaxCAP.exe` 버전(x.y.z)으로 `delivery\symbols\<버전>`(`<버전>_…` 포함, 하위 폴더까지)과
+  `installer\dev_out\symbols\<버전>`을 찾는다. 못 찾으면 `delivery\symbols\` 전부를 넣는다(디버거는 PDB 식별자가 맞는 것만 쓴다).
+- **보고서**(기본: 덤프 옆 `<덤프>.analysis.txt`, 쓸 수 없으면 `%TEMP%`): 맨 위 요약 — 죽은 원인(`.lastevent`), 관리 예외 종류,
+  죽은 스레드 스택 맨 위 6줄(DLL·OS 모듈+오프셋), 우리 코드 프레임(소스 파일·줄), 외부 DLL 프레임, `!analyze -v`의 판단 위치 —
+  그 아래 cdb 원문: 모듈 정보(`lmvm` KFTCTaxCAP·ReaderSerial·KFTC_GIRO), `!threads`, `!pe -nested`, 죽은 스레드와 모든 스레드의
+  관리 스택(`!clrstack`), 모든 스레드 네이티브 스택, `!analyze -v`. `-Quick`은 뒤 두 개를 빼서 몇 초 만에 끝난다(전체는 1분 남짓).
+- 명령은 한 줄씩 스크립트 파일(`-cf`)로 넘긴다 — `-c`에 `;`로 이으면 `~*e`·`~*kn`이 줄 끝까지를 먹어 뒤 명령이 사라진다(실측).
+- **실측(2026-12-07, 설치본 1.0.1_dev 덤프)**: failfast → `CrashTest.FailFastNow` ← `Crash` `CrashTest.cs @ 36`, `!analyze`
+  `SYMBOL_NAME: …CrashTest.FailFastNow+e` / stackoverflow → `RecurseForever` `CrashTest.cs @ 106` 반복 / native-thread → 우리 프레임
+  없음, 맨 위 `0x1` ← `kernel32!BaseThreadInitThunk`(기대대로). 맨 위 관리 프레임은 cdb에서 줄 번호가 빠질 수 있다(VS는 113줄로 표시).
+
 ### 7.7 검증
 
 - 개발용 인자 **`--crash-test <종류>`** 로 일부러 죽여 확인한다(배포 빌드는 개발용 인자를 받지 않는다 — 기존 규칙. 설치 상태 확인은
