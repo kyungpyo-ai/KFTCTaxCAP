@@ -4,7 +4,7 @@
 > 끝인지)**. 실제 코드 작성은 이 문서의 Task를 순서대로 따라간다.
 >
 > Phase 22(완료) · Phase 23(완료) · Phase 24(완료) · Phase 25(완료, 2026-09-03) ·
-> **Phase 27(완료, 2026-09-15)** · **Phase 31(계획 수립, 2026-09-28)** · Phase 51(완료) · **Phase 59(계획 수립, 2026-12-04)**.
+> **Phase 27(완료, 2026-09-15)** · **Phase 31(계획 수립, 2026-09-28)** · Phase 51(완료) · Phase 59(완료, 2026-12-07) · **Phase 60(계획 수립, 2026-12-07)**.
 > 2차 범위에서 확정한 방식대로(2026-08-20 사용자 확정) **한 Phase씩 착수 직전에 작성**한다.
 >
 > Phase 26은 2차 범위(`docs/payment_relay/development_plan.md`)에 있다 — 번호가 25 → 27로 이어지는
@@ -5456,3 +5456,237 @@ innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe�
 - 열린 것: PRD §5 #22 `KFTC_GIRO.dll` PDB(외부 — PDB 생성 옵션 재빌드 요청), 8차 Phase 57에서 `ReaderSerial.dll`+`.pdb` 짝 반입(`make_installer`가 짝 검사), 다음 정식 배포는 csproj `<Version>` 1.0.1로 올린 뒤(1.0.0 그대로면 L-1 검사가 막는다).
 - 현장 덤프를 받으면: 덤프 경로만 받아 `scripts\analyze_dump.ps1`로 분석(PRD §7.6.1). 이 PC에 WinDbg(`Microsoft.WinDbg`)·innoextract 설치됨.
 - 메인 세션 초기화 권장(S4).
+---
+
+# Phase 60 — 비정상 종료 시 자동 재시작
+
+**이 Phase가 끝나면**: 정식 인스턴스가 기동하면 같은 exe가 감시 모드(`--watchdog`)로 하나 더 떠서 앱이 끝나기를 기다린다. 앱이
+**오류로** 죽으면(표시 파일 `run` + 예외 종료 코드) WER 덤프가 남은 뒤 3초 후 트레이 모드로 다시 켜지고, 다시 켜진 앱은 Phase 59
+판정(`S13`)과 "자동 재시작으로 기동" 줄을 남긴다. 10분에 3회를 넘으면 `S14` `ALERT`를 남기고 멈춘다. 정상 종료·설치·업데이트·
+로그오프·강제 종료에서는 다시 켜지 않는다. 근거: `PRD.md` §8, §5 #23.
+
+> **실수가 나기 쉬운 곳**: ① 감시 프로세스를 `Process.Start`(`UseShellExecute=false`)로 띄우는 것 — .NET Framework는 `CreateProcess`를
+> `bInheritHandles=TRUE`로 불러 상속 가능한 핸들이 감시 프로세스로 넘어간다(Phase 49 E2E의 8002 미개방 결함과 같은 종류. 감시 프로세스는
+> 앱보다 오래 살 수 있어 더 위험하다), ② 재시작 이력 환경 변수를 앱이 **읽고 지우지 않아** 이 앱이 띄우는 다른 자식(업데이트 로딩창 exe →
+> 새 앱)이 물려받아, 업데이트 뒤 기동이 "자동 재시작으로 기동"으로 찍히거나 횟수가 잘못 이어지는 것(`AppReadySignal.TakeFromEnvironment`와
+> 같은 처리), ③ 감시 모드 분기를 `KFTC_DISTRIBUTION`의 인자 버리기 **뒤**에 둬 배포본에서 감시 프로세스가 정식 앱으로 떠 버리는 것
+> (단일 인스턴스에 막혀 조용히 끝나므로 재시작이 **조용히** 안 된다 — 배포 플래그 빌드로 실제 확인), ④ 감시 프로세스가 단일 인스턴스
+> 뮤텍스·표시 파일·로그 싱크를 건드리는 것(앱이 살아 있는 동안 아무것도 쓰지 않는다 — 로그는 앱이 끝난 뒤에만),
+> ⑤ 감시 프로세스가 UI 스레드에서 `WaitForExit`로 막혀 로그오프 때 "종료를 막는 앱"이 되는 것(대기는 백그라운드, 디스패처는 돈다),
+> ⑥ 종료 코드를 `int`로 비교해 `0xC0000005`가 음수가 되는 것(부호 없는 값으로 `>= 0x80000000`), ⑦ pid만 보고 기다려 재사용된 pid의 다른
+> 프로세스를 감시하는 것(기동 시각까지 대조), ⑧ 3초 대기 **뒤에** 조건을 다시 보지 않아 그사이 설치 프로그램이 지운 표시 파일·다른 경로로
+> 뜬 인스턴스를 무시하고 켜는 것.
+
+## 공통 규칙
+
+- Phase 59와 같다 — `docs/app_update/development_plan.md` "공통 작업 규칙"(**메인·구현 모두 Opus**, `model: "opus"`, **V1~V3**, **S1·S3·S4**).
+  S2(대조 기준 독립 구현)는 P60-1 판정 자가검사의 **기대값 표**에 적용한다(아래 Task 표).
+- 관리자 권한: 하네스·개발 빌드 E2E 동안만 `app.manifest`를 `asInvoker`로 낮추고 확인 즉시 되돌린다. 실행 중인 `KFTCTaxCAP.exe`가 사용자 세션의
+  것인지 확인하지 않고 종료하지 않는다 — **이 Phase부터 평상시 `KFTCTaxCAP.exe`가 2개**(앱 + 감시)이므로 명령줄(`--watchdog` 유무)로 구분해 다룬다.
+  `-Dev` 설치본 검증(P60-5)은 UAC 승인이 필요하다 — 사용자 동석.
+
+## 착수 전 확정 사항
+
+| # | 내용 | 상태 |
+|---|---|---|
+| 1 | 방식·조건·대기·반복 제한·트레이 기동·알림 없음 — PRD §8.1 표 그대로 | 2026-12-07 사용자 확정 |
+| 2 | **감시 프로세스 실행 방식** — 제안: **`CreateProcess` P/Invoke, `bInheritHandles=FALSE` + 환경 블록 직접 구성(`CREATE_UNICODE_ENVIRONMENT`)(추천)** — 앱→감시, 감시→앱 두 방향 모두. 원본 MFC `SpawnWatchdog`도 `FALSE`다. 대안: `Process.Start(UseShellExecute=false)` + 상속 가능 핸들 전수 점검(현재 리스닝 소켓만 막혀 있음 — 앞으로 추가되는 핸들마다 다시 확인해야 함) | 2026-12-07 사용자 확정 — 추천안 |
+| 3 | **감시를 붙이는 인스턴스** — 제안: **표시 파일을 쓴 인스턴스 전부(`_abnormalExitMarker != null`) — 인자 없음·`--tray`·자동 재시작 + 개발용 `--crash-test`·`--update-apply`(추천)**. `--crash-test`에 붙어야 E2E가 된다. 다시 켤 때는 늘 `--tray`(개발용 인자를 되풀이하지 않음). PRD §8.2 "띄우는 쪽" 문구를 이대로 보완 | 2026-12-07 사용자 확정 — 추천안 |
+| 4 | **환경 변수 형식**(PRD §8.2 `KFTCTAXCAP_RESTART_HISTORY`) — 제안: **한 변수에 `v1;exit=C0000005;at=20261207T011500Z,20261207T011812Z`(추천)** — `exit`는 직전 종료 코드(감시→앱일 때만), `at`은 최근 10분 재시작 시각(UTC, 이번 것 포함). 앱은 기동 직후 읽고 자기 환경에서 지우며, 값이 있으면 "자동 재시작으로 기동" 줄을 쓰고 `at`만 감시 프로세스에 넘긴다. 형식이 틀리면 없는 것으로 본다(재시작 줄 없음, 이력 0) | **확인 대기** |
+| 5 | **감시 모드 진입 위치** — 제안: **`App.OnStartup` 맨 앞 분기(추천)** — 리소스 병합·글꼴·뮤텍스·로그 싱크 전에 갈라져 WPF 기본 초기화분만 쓴다. 메모리는 P60-5에서 실측해 기록. 대안: 별도 `Main`으로 WPF `Application` 생성 전에 분기(메모리 더 적음, 앱 전체 진입점이 바뀌어 회귀 범위가 큼) | 2026-12-07 사용자 확정 — 추천안 |
+| 6 | 보안인증 영향(PRD §5 #23) — blocker 아님, 구현과 별개로 사용자 확인 | 열림 |
+| 7 | **반복 제한 실제 확인 방법** — 재시작된 앱은 `--tray`라 스스로 다시 죽지 않는다. 제안: **개발용 환경 변수 `KFTCTAXCAP_DEV_CRASH_TEST=<종류>`(추천)** — 배포 빌드(`KFTC_DISTRIBUTION`)가 아니면 정식 인스턴스가 이 값을 보고 기동을 마친 3초 뒤(트레이 기동이면 결제 서버 시작 뒤) `CrashTest.Crash(<종류>)`로 죽는다(`-Dev` 설치본도 받음, `--crash-test`와 같은 처리). 대안: 반복 제한은 `--watchdog-test e2e`(가짜 실행기)로만 확인하고 실제 4연속은 하지 않음 | 2026-12-07 사용자 확정 — 추천안 |
+
+## 착수 전 전제 (코드 실측, 2026-12-07)
+
+- **기동 순서**(`App.xaml.cs` `OnStartup` `:153~`): `--tray` 떼기(`:162`) → `KFTC_DISTRIBUTION`이면 인자 버리기(`:166`) → `--update-apply`·`--crash-test`·인자 없음이면
+  단일 인스턴스 확보(`:180`·`:190`·`:197`) → `ConfigureSinks`(`:219` 부근) → … → `AppReadySignal.TakeFromEnvironment`(`:240`) → `StartAbnormalExitMonitoring`(`:243`).
+  **감시 모드 분기는 `:155` 앞**(배포본 인자 버리기·뮤텍스보다 먼저). **감시 프로세스 띄우기는 `StartAbnormalExitMonitoring`이 표시 파일을 쓴 직후**
+  (`_abnormalExitMarker`가 생긴 경우만). 이 시점에는 결제 서버 소켓이 아직 없다.
+- **표시 파일**: `AbnormalExitMarkerFile`(`Services/Diagnostics/AbnormalExitMarker*.cs`) — `ReadPrevious()`·`WriteCurrent(pid, startLocal, ver)`·`MarkSessionEnding()`·`Clear()`,
+  파싱 `AbnormalExitMarker.Parse` → `ProcessId`·`StartLocal`(초 단위)·`State`(`Run`/`SessionEnding`)·`IsMalformed`. 감시 프로세스는 같은 파서로 읽기만 한다.
+- **정상 종료**: `OnExit`(`:1508`)가 `Clear()` 뒤 뮤텍스 해제 → 종료 코드 0. 업데이트 핸드오프·홈 "프로그램 종료" 모두 이 경로.
+  `OnSessionEnding`(`:1488`)이 `session-ending`으로 표시. 하네스의 `Shutdown(1)`·`Shutdown(2)`는 뮤텍스 없는 경로라 감시가 붙지 않는다.
+- **단일 인스턴스**: `new Mutex(initiallyOwned: true, Global\KFTCTaxCAP_SingleInstance)` — 죽은 프로세스의 핸들은 OS가 닫으므로 다른 핸들이 없으면
+  이름 있는 뮤텍스가 사라져 재시작한 앱이 `createdNew=true`를 얻는다. **감시 프로세스가 이 뮤텍스 핸들을 갖고 있으면 재시작이 "이미 실행 중"으로 끝난다**
+  (확정 #2의 `bInheritHandles=FALSE`가 이것도 막는다 — .NET `Mutex`는 원래 상속 불가지만 확인 항목).
+- **설치 프로그램**: `StopRunningApp`(`installer/KFTCTaxCAP_Setup.iss:251`)이 `taskkill /f /im KFTCTaxCAP.exe` — 앱과 감시를 함께 끝내고(종료 코드 1),
+  성공하면 표시 파일을 지운다(`PrepareToInstall`). 제거는 `usUninstall`에서 표시 파일 삭제. **설치 스크립트 변경은 예상하지 않는다**(P60-5 실측으로 확인).
+- **로딩창 exe**: `UpdaterFlow.WaitForAppExit`(`src/KFTCTaxCAP.Updater/UpdaterFlow.cs:235`)는 앱 **pid**만 기다린다(이름으로 찾지 않음) → 감시 프로세스가
+  잠깐 남아 있어도 대기에 영향 없음. 정상 종료면 감시는 곧바로 끝나고, 남아 있어도 설치 프로그램 `taskkill`이 끝낸다(감시가 `KFTCTaxCAP.exe` 파일을 잠그는 시간 확인 — P60-5).
+  새 앱은 로딩창 exe가 `UseShellExecute=false`로 띄우고(`:437`, 환경 변수 C13) 그 앱이 새 감시를 띄운다.
+- **로그**: `FileLogSink`는 쓸 때마다 파일을 `FileShare.Read`로 열고 닫는다. 감시 프로세스는 앱이 끝난 뒤 `FileLogger.ConfigureSinks(new FileLogSink())`를 하고 쓴다.
+  `S14` 알림은 `FaultAlertJudge.OnCodeObserved`(호출부가 명시적으로 부름 — Phase 59와 같은 구조). 코드 상수 `InternalFaultCodes`(다음 `S14`), `LogCodeCatalog`, `FaultAlertJudge.Classify`.
+- **원본 MFC 참고**(`C:\Project\MerchantSetup_OnPaintIcons_Clean_CP949\KFTCOneCAPDlg.cpp:1399~1530`): `SpawnWatchdog`(`CreateProcess`, `bInheritHandles=FALSE`, `CREATE_NO_WINDOW`) ·
+  `RunAsWatchdog`(`OpenProcess(SYNCHRONIZE|PROCESS_QUERY_LIMITED_INFORMATION)` → 대기 → `GetExitCodeProcess` → 대기 뒤 다시 확인 → `CreateProcess`). 원본은 `SetErrorMode(SEM_NOGPFAULTERRORBOX)`로
+  WER 창을 막았지만 **우리는 쓰지 않는다** — WER를 건너뛰어 Phase 59 덤프가 안 남을 수 있다(아래 위험 #1).
+
+## 이 Phase에서 손대지 않는 것
+
+- Phase 59 판정·표시 파일 형식·덤프 설정(재시작한 앱이 그대로 판정한다).
+- 결제 흐름·리더기·VAN 코드, 로딩창 exe(`KFTCTaxCAP.Updater`), 설치 스크립트(실측에서 문제가 나오면 그때 별도 결정).
+- 응답 없음(교착) 감지, 재시작 화면 알림(PRD §8.6).
+
+## 위험 · 미확정
+
+| # | 내용 | 대응 |
+|---|---|---|
+| 1 | WER "작동이 중지되었습니다" 창이 떠 프로세스가 끝나지 않으면 감시가 영원히 기다린다(무인 키오스크) | Phase 59 실측(관리자 PowerShell 연속 6종)에서 막힘은 기록되지 않았다. P60-2 개발 빌드 E2E에서 창 여부를 먼저 본다. 뜨면 앱 기동 때 `WerSetFlags(WER_FAULT_REPORTING_NO_UI)`(프로세스 단위, Vista+)를 넣고 덤프가 여전히 남는지 확인 — `SetErrorMode(SEM_NOGPFAULTERRORBOX)`는 쓰지 않는다 |
+| 2 | 작업 관리자 "작업 끝내기"의 종료 코드가 1이 아닐 수 있음 | P60-5에서 실측. 1이 아니면 그 값을 PRD §8.1에 기록하고 사용자와 처리 결정 |
+| 3 | 설치 중 감시가 먼저 앱 종료를 보고 3초 뒤 조건을 다시 볼 때 표시 파일이 이미 지워졌는지 경합 | 종료 코드 1로 1차 차단, 대기 뒤 표시 파일 재확인으로 2차 차단. P60-5에서 업데이트·재설치로 실측 |
+| 4 | 감시 프로세스 메모리(.NET + WPF 기본 초기화) | P60-5 실측 기록. 사용자가 크다고 보면 확정 #5 대안(별도 `Main`)으로 후속 |
+| 5 | 앱이 감시 프로세스가 `OpenProcess` 하기 전에 죽음(기동 직후 충돌) | 프로세스를 못 열면 표시 파일이 그 pid·`run`으로 남아 있어도 종료 코드를 알 수 없으므로 **다시 켜지 않는다**(`ERROR` 한 줄 — 사유 "감시 시작 전 종료"). 다음 수동·자동 실행 때 Phase 59 판정은 그대로 남는다 |
+| 6 | 감시 프로세스가 로그 날짜 첫 줄을 쓰면 `FileLogSink`가 90일 정리를 돌릴 수 있음 | 무해(같은 정리). 막지 않는다 |
+
+## 체크포인트
+
+| CP | 대상 | 확인 |
+|---|---|---|
+| **CP1** | P60-1 ~ P60-2 | 재시작 판정이 PRD §8.1대로(조건·종료 코드 부호·반복 제한·대기 뒤 재확인), 감시 모드가 배포본에서도 먼저 갈라지고 뮤텍스·표시 파일·로그를 건드리지 않음, 핸들 상속 없음, 환경 변수 읽고 지우기, 실패가 앱 기동을 막지 않음, `S14` 4곳 일치 |
+| **CP2** | P60-3 | E2E 하네스가 실제 자식 프로세스로 판정 경로를 돌리는지, 개발 빌드 E2E(`--crash-test` → 재시작 → 4번째 중단) 결과 |
+
+## Task별 담당 · 모델
+
+| Task | 담당 | 묶음(S1) | 넘겨줄 근거 | 이유 |
+|---|---|---|---|---|
+| P60-1 재시작 판정·이력 로직 + 자가검사 | `csharp-wpf-developer` (opus) — 에이전트 A | A | PRD §8.1·§8.2·§8.4, 이 절 P60-1, 위 "착수 전 전제" | 이 Phase의 핵심 규칙 |
+| P60-1의 기대값 표 | 새 에이전트 A' — **판정 구현 열람 금지(S2)** | A' | PRD §8.1 표·§8.2 반복 횟수 전달, 이 절 P60-1 "자가검사 조합" | 같은 맥락이 규칙과 기대값을 함께 만들면 PRD 해석 오해(예: "10분에 3회"가 3회째에서 멈추는지 4번째에서 멈추는지)를 양쪽에 똑같이 넣는다 |
+| P60-2 감시 프로세스 + 배선 + `S14` | 에이전트 A(이어서) | A | PRD §8, `fault_alert_catalog.md` §2.2·§4, 이 절 P60-2 | 판정 로직과 한 몸 |
+| P60-3 E2E 하네스 + 개발 빌드 E2E | 새 에이전트 B | B | PRD §8.5, 이 절 P60-3, A의 공개 API 요약 | 독립 — 판정 구현을 모르는 쪽이 실제 프로세스로 시험한다 |
+| P60-4 실기 검증 준비(`-Dev` 설치 파일 2개) | 메인(직접) | — | — | 스크립트 실행뿐 |
+| P60-5 실기 검증 | 메인 + 사용자 | — | — | UAC·로그오프는 사용자 |
+| P60-6 회귀·문서 | 메인(직접) | — | — | V3 |
+
+---
+
+## P60-1. 재시작 판정·이력 로직 (에이전트 A, 기대값 표는 A')
+
+`Services/Diagnostics/AutoRestartPolicy.cs`(가칭) — WPF 타입·프로세스 API에 의존하지 않는 순수 로직(계층 규칙).
+
+**이력** `RestartHistory`
+- `Parse(string? env)` / `Format(exitCode?, IEnumerable<DateTime utc>)` — 확정 #4 형식. 틀린 형식·모르는 버전은 빈 이력(예외 없음).
+- `Prune(nowUtc)` — 10분(`now - t < 10분`)을 넘은 항목 버림. 미래 시각(시계가 뒤로 감)도 버린다.
+
+**판정** `Decide(input)` → `AutoRestartDecision`(종류 + 로그 사유)
+- 입력: 대상 pid, 종료 코드(`uint`, 알 수 없으면 null), 앱 종료 뒤 읽은 표시 파일(`AbnormalExitMarker?`), 이력(정리 전), 현재 UTC.
+- 규칙(PRD §8.1, 위에서부터):
+  1. 종료 코드를 모름 → **안 켬**(감시 시작 전 종료, 위험 #5) — `ERROR`
+  2. 표시 파일 없음 → **안 켬**(정상 종료) — 로그 없음
+  3. 표시 파일 깨짐 또는 pid가 대상과 다름 → **안 켬** — 로그 없음(다른 실행의 것)
+  4. 상태 `session-ending` → **안 켬** — 로그 없음
+  5. 종료 코드 `< 0x80000000`(0·1·그 밖) → **안 켬** — 로그 없음(정상·강제 종료)
+  6. 정리한 이력이 3개 이상 → **중단** — `S14` `ALERT`
+  7. 그 밖 → **다시 켬**, 새 이력 = 정리한 이력 + 현재 시각
+- 같은 `Decide`를 **3초 대기 뒤 표시 파일을 다시 읽어 한 번 더** 부른다(호출부 P60-2). 두 번 다 "다시 켬"일 때만 켠다.
+
+**자가검사** `--watchdog-test self`(가칭, 개발용 인자) — A'가 PRD만 보고 만든 **기대값 표**(입력 조합 → 기대 종류)를 A의 `Decide`에 넣어 대조한다.
+자가검사 조합(A'에게 그대로 넘김): ① 종료 코드 6종(`c0000005`·`c00000fd`·`e0434352`·`80131623`·`0`·`1`) × 표시 파일 `run`, ② 표시 파일 없음·깨짐·다른 pid·
+`session-ending` × `c0000005`, ③ 이력 0·1·2·3개(10분 안) × `c0000005`, ④ 10분 경계(9분 59초·10분 0초 전 항목), ⑤ 미래 시각 항목, ⑥ 이력 형식 오류·빈 문자열·모르는 버전,
+⑦ 종료 코드 모름, ⑧ `Format` → `Parse` 왕복.
+
+**완료 조건**
+- [ ] `--watchdog-test self` 전부 통과(Release)
+- [ ] 판정·이력 코드가 WPF·`System.Diagnostics.Process`를 참조하지 않음(grep)
+- [ ] `dotnet build` Debug/Release 경고 0/오류 0
+
+### Opus 확인 포인트 (P60-1, V1)
+- 종료 코드가 `uint`로 다뤄지는지(`int` 음수 비교 없음)
+- "10분에 3회" — 3번째 재시작까지 하고 4번째 비정상 종료에서 멈추는지(PRD §8.5 "4번째에서 멈춘다")
+- 규칙 순서(정상·강제·세션 종료가 반복 제한보다 먼저 — 정상 종료에 `S14`가 나가면 안 됨)
+- 예외가 밖으로 새지 않는지
+
+## P60-2. 감시 프로세스 + 배선 + `S14` (에이전트 A, 이어서)
+
+**띄우기** `Services/Diagnostics/WatchdogLauncher.cs`(가칭)
+- `CreateProcess` P/Invoke(확정 #2): 명령줄 `"<자기 exe>" --watchdog <pid> <기동 시각 UTC FILETIME 10진>`, `bInheritHandles=FALSE`, `CREATE_NO_WINDOW | CREATE_UNICODE_ENVIRONMENT`,
+  환경 블록 = 현재 환경 + `KFTCTAXCAP_RESTART_HISTORY`(이력이 있을 때만, `exit` 없이). 핸들은 바로 닫는다. 실패하면 `WARN`(PRD §8.4 첫 줄) 후 계속.
+- 기동 시각은 `Process.GetCurrentProcess().StartTime.ToUniversalTime().ToFileTimeUtc()` — 감시 쪽도 같은 API로 얻은 값과 **정확히 같은지** 비교(초 절사 없음).
+
+**감시** `Services/Diagnostics/WatchdogRunner.cs`(가칭) — `App.OnStartup` 맨 앞(확정 #5)에서 `args[0] == "--watchdog"`이면 이것만 돌리고 끝난다.
+- 인자 검사(pid·시각) 실패 → 아무것도 안 하고 종료(로그 없음 — 남이 실행한 경우).
+- `OpenProcess(SYNCHRONIZE | PROCESS_QUERY_LIMITED_INFORMATION)` → 기동 시각 대조(`GetProcessTimes`) → 다르면 종료(pid 재사용). 못 열면 표시 파일이 그 pid·`run`일 때만 위험 #5 `ERROR`.
+- 백그라운드 스레드에서 무한 대기 → `GetExitCodeProcess` → 표시 파일 읽기 → `Decide` → "다시 켬"이면 3초 대기 → 다시 읽고 `Decide` → 켬.
+  UI 스레드는 디스패처를 돌린다(로그오프 때 막지 않음). 끝나면 `Shutdown(0)`.
+- **켜기**: 같은 `CreateProcess` 방식으로 `"<자기 exe>" --tray`, 작업 폴더 = exe 폴더, 환경 = 현재 환경 + `KFTCTAXCAP_RESTART_HISTORY=v1;exit=…;at=…`. 실패 → `ERROR`(PRD §8.4).
+- **로그는 앱이 끝난 뒤에만**: 기록할 것이 생겼을 때 `ConfigureSinks` 후 쓴다. `S14`는 `Error(…, "S14")` 판정 줄 + `FaultAlertJudge.OnCodeObserved("S14", LogCategory.App, null)`.
+  ("다시 켬"·정상 종료 등은 감시 쪽 로그 없음 — 다시 켜진 앱이 쓴다.)
+- 감시 모드는 뮤텍스·표시 파일 쓰기·리소스 병합·트레이·결제 서버·자동 업데이트·④ 보고기·`AppReadySignal` 어느 것도 하지 않는다.
+
+**앱 쪽 배선**(`App.xaml.cs`)
+- 기동 직후(`AppReadySignal.TakeFromEnvironment` 옆): `KFTCTAXCAP_RESTART_HISTORY`를 읽고 **자기 환경에서 지운다**(실수 ②). 값이 맞으면 `INFO`
+  "자동 재시작으로 기동(최근 10분 n/3회) — 이전 실행 종료 코드 0x…"(PRD §8.4).
+- `StartAbnormalExitMonitoring`에서 표시 파일을 쓴 직후 `WatchdogLauncher.Start(이력)` — 정식 인스턴스만(확정 #3). 기동 경로에서는 프로세스 생성 1회뿐.
+- 위험 #1: E2E에서 WER 창이 뜨면 이 자리에서 `WerSetFlags(WER_FAULT_REPORTING_NO_UI)` 추가(사용자에게 보고 후).
+
+**`S14`**: `fault_alert_catalog.md` §2.2에 **먼저** 행 추가(즉시 알림 `Y`, 쓰는 쪽 감시 프로세스, 다음 번호 `S15`, 변경 이력 한 줄) → `InternalFaultCodes.AutoRestartLimit = "S14"`,
+`LogCodeCatalog` 설명("자동 재시작 중단 — 반복 비정상 종료"), `FaultAlertJudge.Classify` 즉시.
+
+**완료 조건**
+- [ ] 인자 없는 실행 → `KFTCTaxCAP.exe` 2개(명령줄로 감시 확인), 홈 "프로그램 종료" → 둘 다 끝남, 로그에 감시 쪽 줄 없음
+- [ ] 개발 빌드 `--crash-test failfast` → 3초 뒤 `--tray`로 다시 켜짐, 새 앱 로그에 `S13` 판정 + "자동 재시작으로 기동(최근 10분 1/3회) — 이전 실행 종료 코드 0x80131623", 새 감시 프로세스 존재
+- [ ] `taskkill /f /pid <앱>` → 다시 켜지지 않음, `taskkill /f /pid <감시>` → 앱 영향 없음
+- [ ] `-p:KftcDistribution=true` 빌드에서 `--watchdog`이 감시 모드로 동작(배포본 실수 ③)
+- [ ] 감시 프로세스가 가진 핸들 중 앱에서 온 것이 없음(Sysinternals `handle.exe` 또는 `Get-Process` 핸들 수 비교 — 방법은 구현자가 기록), WER 창 여부 기록
+- [ ] `--watchdog-test self`·`--crash-report-test self`·`--payment-flow-test` 통과, 빌드 경고 0/오류 0, manifest 원복
+
+### Opus 확인 포인트 (P60-2, V1)
+- 감시 분기가 `#if KFTC_DISTRIBUTION` 인자 버리기·`--tray` 처리보다 앞인지
+- `CreateProcess` 선언(x86, `CharSet.Unicode`, 환경 블록 이중 널 끝, `lpCommandLine` 쓰기 가능 버퍼)·핸들 누수
+- 환경 변수를 지운 뒤 감시에 넘기는 값이 이력만인지(`exit` 제외)
+- 감시 프로세스가 앱 생존 중 파일·레지스트리를 쓰지 않는지(코드 경로 전수)
+- 대기 뒤 재확인이 실제로 표시 파일을 **다시** 읽는지
+
+## CP1 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+1. 다시 켜는 조건·안 켜는 조건·반복 제한이 PRD §8.1과 일치하고, 대기 뒤 다시 확인하는가. 정상·강제·세션 종료에 `S14`가 나가지 않는가.
+2. `--watchdog`이 배포 빌드에서도 감시 모드로 먼저 갈라지고, 감시 프로세스가 뮤텍스·표시 파일·로그·결제 서버를 앱 생존 중 건드리지 않는가.
+3. 앱↔감시 프로세스 생성에서 핸들 상속이 없고, 재시작 이력 환경 변수가 앱 환경에서 지워져 다른 자식에게 새지 않는가.
+4. 감시 띄우기·감시·켜기의 어떤 실패도 앱 기동·결제 서버 시작을 막거나 예외를 내지 않는가.
+5. `S14`가 `fault_alert_catalog.md`·`InternalFaultCodes`·`LogCodeCatalog`·`FaultAlertJudge`에서 서로 일치하는가.
+
+## P60-3. E2E 하네스 + 개발 빌드 E2E (에이전트 B)
+
+- (확정 #7이 추천안이면) 개발용 환경 변수 `KFTCTAXCAP_DEV_CRASH_TEST` — `#if !KFTC_DISTRIBUTION`에서만 읽고, 정식 인스턴스만, 기동 완료 3초 뒤 `CrashTest.Crash`. 읽었다는 `INFO` 한 줄.
+- 개발용 인자 `--watchdog-test e2e`(가칭, `KFTC_DISTRIBUTION`이면 무시) — 실제 자식 프로세스로 `WatchdogRunner`의 대기·판정 경로를 돌린다. 켜는 동작은 가짜 실행기로 바꿔
+  "몇 번, 어떤 환경 변수로 켜려 했는지"만 기록(실제 앱을 띄우지 않음). 표시 파일은 임시 폴더.
+  - 자식: 지정 종료 코드로 끝나는 작은 프로세스(예: `cmd /c exit <코드>` 또는 하네스 자신을 `--watchdog-test child <코드>`로) + 그 pid로 쓴 임시 표시 파일.
+  - 시나리오: `c0000005`·`e0434352` → 켬(3초 대기 실측), `0`·`1` → 안 켬, 표시 파일을 대기 중 지움 → 안 켬(실수 ⑧), 기동 시각 다른 값 → 아무것도 안 함(pid 재사용),
+    이력 3개 → `S14`(로그는 임시 로그 폴더 또는 캡처 싱크로 확인), 이미 끝난 pid → 위험 #5 경로.
+- **개발 빌드 E2E**(Release, `asInvoker` 임시): ① `--crash-test failfast` → 1회 재시작(3초·`S13`·"자동 재시작으로 기동(1/3회)"), ② 반복 제한 —
+  재시작된 앱은 `--tray`로 뜨므로 스스로 다시 죽지 않는다. 확정 #7의 개발용 환경 변수(`KFTCTAXCAP_DEV_CRASH_TEST`)로 재시작된 앱도 같은 방식으로 죽게 해
+  1~3번째 재시작, 4번째 `S14` `ALERT`·재시작 없음을 확인한다. 환경 변수는 감시를 거쳐 그대로 이어져야 하고(앱은 이 변수를 지우지 않는다), 확인 뒤 사용자 환경에 남기지 않는다.
+
+**완료 조건**
+- [ ] `--watchdog-test e2e` 시나리오 전부 통과(Release)
+- [ ] 개발 빌드에서 재시작 1~3번째·4번째 중단을 로그로 확인(줄 발췌를 보고서에)
+- [ ] `KFTC_DISTRIBUTION` 빌드에서 `--watchdog-test`·`KFTCTAXCAP_DEV_CRASH_TEST`가 무시됨
+
+### Opus 확인 포인트 (P60-3, V1)
+- 가짜 실행기 외에는 실제 `WatchdogRunner` 경로를 그대로 쓰는지(하네스 전용 판정 복제 없음)
+- 3초 대기를 실측했는지(시각 차이 기록)
+
+## CP2 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
+1. E2E 하네스가 실제 자식 프로세스·실제 감시 경로로 판정을 돌리며, 하네스 코드와 `KFTCTAXCAP_DEV_CRASH_TEST`가 배포 빌드에서 꺼져 있는가.
+2. 개발 빌드 E2E 결과(재시작 횟수·`S14`·`S13`·"자동 재시작으로 기동" 줄)가 PRD §8.5와 일치하는가.
+
+## P60-4. 실기 검증 준비 (메인)
+
+- `make_installer.ps1 -Dev -Version 1.0.1`(이 PC의 현재 설치본과 같은 번호 — 덮어 설치)과 업데이트 시험용 `-Dev -Version 1.0.2 -UpdatePackage`를 만든다(`installer\dev_out\`).
+- 업데이트 시험은 Phase 49 E2E 방식(로컬 가짜 서버 `KFTCTaxCAP.RtmsMock`에 1.0.2 패키지)으로 한다 — 절차는 `docs/app_update/development_plan.md` P49 실제 설치 E2E를 따른다.
+
+## P60-5. 실기 검증 (메인 + 사용자)
+
+`-Dev` 1.0.1 설치(UAC — 사용자 승인) 후:
+- **재시작**: `--crash-test` 6종 각각 → 3초 뒤 트레이로 켜짐(시각 차이 기록), `S13` + "자동 재시작으로 기동(1/3회)", 덤프 생성. 각 시험 사이에 재시작된 앱을
+  홈 "프로그램 종료"로 끄므로 이력은 매번 새로 시작한다. 반복 제한은 확정 #7 방식으로 4연속 → 3회 재시작 + `S14` `ALERT`.
+- **안 켜짐**: 홈 "프로그램 종료", 작업 관리자 "작업 끝내기"(종료 코드 실측 — 위험 #2), `taskkill /f`, 로그오프(사용자), 재설치(`-Dev` 1.0.1 다시 — 설치 중 앱이 되살아나지 않고 설치 완료),
+  업데이트(가짜 서버 1.0.2 — 설치 완료·새 앱 1.0.2가 새 감시를 띄움·"자동 재시작으로 기동" 줄 없음), 제거(두 프로세스 모두 끝나고 되살아나지 않음).
+- **감시 프로세스**: 평상시 CPU 0, 메모리(개인 작업 집합) 실측, 감시만 강제 종료 → 앱 영향 없음, PC 재시작 뒤 작업 스케줄러 `--tray` 기동에도 감시가 붙음.
+- **기동 시간**: "애플리케이션 기동 시작" → "8002 포트 리스닝"(Phase 59 기록 0.16초와 비교).
+- 검증 뒤 이 PC 설치 상태는 사용자와 정한다.
+
+## P60-6. 회귀 · 문서 (메인, V3)
+
+- 회귀 하네스 전부(Phase 51 목록 + `--crash-report-test self` + `--watchdog-test self|e2e`), `dotnet build` Debug/Release 경고 0/오류 0, manifest `requireAdministrator` 원복.
+- 문서: PRD §8(실측 — 메모리·종료 코드·WER 창 여부, 확정 #2~#5 반영 문구), §5 #23 상태, PRD §6에 "Phase 60 완료 시" 항목 추가·처리, PRD §7 관련 문구(감시 프로세스가 2개째 `KFTCTaxCAP.exe`임),
+  `docs/home_reader_setup/PRD_WPF.md` §1.3 "watchdog은 아직 없다" 문구 갱신, `App.xaml.cs` `:216` 주석("자동 재실행은 후속 작업"), CLAUDE.md Phase 번호 목록(3차에 60),
+  ROADMAP Phase 60 체크·완료 기록, 이 문서 "검증 기록"·"다음 Phase 인계". 사용자에게 결과 보고 후 멈춘다(S4 — 세션 초기화 권장).
