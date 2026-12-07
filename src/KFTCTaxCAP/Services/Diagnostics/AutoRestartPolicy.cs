@@ -271,7 +271,8 @@ internal sealed class AutoRestartDecision
 /// 2. 표시 파일 없음 → <see cref="AutoRestartDecisionKind.SkipNoMarker"/>
 /// 3. 표시 파일 깨짐·pid 다름 → <see cref="AutoRestartDecisionKind.SkipMarkerMismatch"/>
 /// 4. <c>session-ending</c> → <see cref="AutoRestartDecisionKind.SkipSessionEnding"/>
-/// 5. 종료 코드 &lt; 0x80000000(부호 없는 비교) → <see cref="AutoRestartDecisionKind.SkipNotCrash"/>
+/// 5. 일부러 끈 종료 코드(정확히 <c>0</c>·<c>1</c>·<c>0xFFFFFFFF</c> — 블랙리스트, 2026-12-07 사용자 확정) → <see cref="AutoRestartDecisionKind.SkipNotCrash"/>.
+///    그 밖의 종료 코드(<c>c0000005</c>·<c>80131623</c>·DLL <c>exit(3)</c> 등)는 모두 켜는 쪽.
 /// 6. 정리한 이력 ≥ 3 → <see cref="AutoRestartDecisionKind.StopLimitReached"/> — 3번째 재시작까지 하고 4번째 비정상 종료에서 멈춘다
 /// 7. 그 밖 → <see cref="AutoRestartDecisionKind.Restart"/>
 /// </summary>
@@ -283,14 +284,17 @@ internal static class AutoRestartPolicy
     /// <summary>창 안 최대 재시작 횟수.</summary>
     public const int Limit = 3;
 
-    /// <summary>예외 종료 코드 하한(부호 없는 값). 이 값 이상이면 예외 코드.</summary>
-    public const uint CrashExitCodeMin = 0x80000000u;
+    /// <summary>
+    /// 일부러 끈 것으로 보는 종료 코드(PRD §8.1 블랙리스트) — <c>0</c>(정상), <c>1</c>(작업 관리자·<c>taskkill /f</c>),
+    /// <c>0xFFFFFFFF</c>(<c>Stop-Process</c>·.NET <c>Process.Kill</c>). 이 셋 말고는 모두 다시 켠다.
+    /// </summary>
+    public static readonly IReadOnlyList<uint> DeliberateExitCodes = new uint[] { 0u, 1u, 0xFFFFFFFFu };
 
     /// <summary>앱 종료 뒤 재확인 전 대기(PRD §8.1 — 호출부가 쓴다).</summary>
     public static readonly TimeSpan RecheckDelay = TimeSpan.FromSeconds(3);
 
-    /// <summary>예외 종료 코드인가(<c>c0000005</c>·<c>c00000fd</c>·<c>e0434352</c>·<c>80131623</c> 등). 부호 없는 비교.</summary>
-    public static bool IsCrashExitCode(uint exitCode) => exitCode >= CrashExitCodeMin;
+    /// <summary>일부러 끈 종료 코드(<see cref="DeliberateExitCodes"/> — 정확히 <c>0</c>·<c>1</c>·<c>0xFFFFFFFF</c>)인가. 부호 없는 값으로 정확히 비교.</summary>
+    public static bool IsDeliberateExitCode(uint exitCode) => exitCode == 0u || exitCode == 1u || exitCode == 0xFFFFFFFFu;
 
     /// <summary>로그용 종료 코드 표기(<c>0x80131623</c>, 모름이면 <c>(모름)</c>).</summary>
     public static string FormatExitCode(uint? exitCode) =>
@@ -344,10 +348,10 @@ internal static class AutoRestartPolicy
                 return new AutoRestartDecision(AutoRestartDecisionKind.SkipSessionEnding,
                     $"표시 파일 상태 session-ending(Windows 종료·로그오프) — 종료 코드 {codeText}, 다시 켜지 않음", exitCode, pruned, null);
 
-            // 5. 예외 코드 아님(정상·강제 종료) — 부호 없는 비교
-            if (!IsCrashExitCode(code))
+            // 5. 일부러 끈 종료 코드(0·1·0xFFFFFFFF) — 블랙리스트
+            if (IsDeliberateExitCode(code))
                 return new AutoRestartDecision(AutoRestartDecisionKind.SkipNotCrash,
-                    $"종료 코드 {codeText}는 예외 코드가 아님(정상·강제 종료) — 다시 켜지 않음", exitCode, pruned, null);
+                    $"일부러 끈 종료 코드(0/1/0xFFFFFFFF) {codeText} — 다시 켜지 않음", exitCode, pruned, null);
 
             string countText = pruned.TimesUtc.Count.ToString(CultureInfo.InvariantCulture);
             string limitText = Limit.ToString(CultureInfo.InvariantCulture);

@@ -21,7 +21,10 @@ internal enum AutoRestartDecisionKind
     /// <summary>4. 표시 파일 상태가 <c>session-ending</c> — Windows 종료·로그오프. 다시 켜지 않음.</summary>
     SkipSessionEnding,
 
-    /// <summary>5. 종료 코드가 예외 코드가 아님(부호 없는 값 &lt; 0x80000000 — 0 정상, 1 강제 종료 등). 다시 켜지 않음.</summary>
+    /// <summary>
+    /// 5. 종료 코드가 "일부러 끈 종료 코드" — <c>0</c>, <c>1</c>(작업 관리자·<c>taskkill /f</c>), <c>0xFFFFFFFF</c>(<c>Stop-Process</c>·<c>Process.Kill</c>). 다시 켜지 않음.
+    /// 그 밖의 종료 코드는 모두 켠다(블랙리스트, 2026-12-07 사용자 확정 — 처음엔 0x80000000 미만이면 안 켜는 화이트리스트였다).
+    /// </summary>
     SkipNotCrash,
 
     /// <summary>6. 최근 10분 재시작 이력(정리 뒤)이 이미 3개 이상 — 중단, <c>S14</c> <c>ALERT</c>.</summary>

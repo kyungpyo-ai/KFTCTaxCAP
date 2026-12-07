@@ -343,14 +343,21 @@ internal static class AutoRestartSelfTest
 
     private static void UnsignedExitCode(Counter c)
     {
-        uint[] crash = { 0xC0000005, 0xC00000FD, 0xE0434352, 0x80131623, 0x80000000, 0xFFFFFFFF };
-        uint[] notCrash = { 0, 1, 2, 0x7FFFFFFF };
-        bool ok = crash.All(AutoRestartPolicy.IsCrashExitCode) && !notCrash.Any(AutoRestartPolicy.IsCrashExitCode);
-        Check(c, "C-IsCrashExitCode 부호 없는 비교", ok, "예외 6종 true, 0·1·2·0x7FFFFFFF false");
+        // 블랙리스트(2026-12-07): 정확히 0·1·0xFFFFFFFF만 일부러 끈 종료. 경계 바로 옆 값은 켜는 쪽.
+        uint[] deliberate = { 0u, 1u, 0xFFFFFFFFu };
+        uint[] restartable = { 2u, 3u, 0x7FFFFFFF, 0x80000000, 0xC0000005, 0xC00000FD, 0xE0434352, 0x80131623, 0x40010004, 0xFFFFFFFE };
+        bool ok = deliberate.All(AutoRestartPolicy.IsDeliberateExitCode) && !restartable.Any(AutoRestartPolicy.IsDeliberateExitCode)
+                  && AutoRestartPolicy.DeliberateExitCodes.OrderBy(x => x).SequenceEqual(deliberate.OrderBy(x => x));
+        Check(c, "C-IsDeliberateExitCode 정확히 0·1·0xFFFFFFFF", ok, "0·1·0xFFFFFFFF true, 2·3·0x7FFFFFFF·0x80000000·예외 코드·0x40010004·0xFFFFFFFE false");
 
-        // GetExitCodeProcess가 int로 돌려준 음수 값을 uint로 바꿔 넣는 경우(unchecked) — 0xC0000005
+        // GetExitCodeProcess 값을 int로 받은 경우(unchecked): -1 → 0xFFFFFFFF(일부러 끈 종료), 0xC0000005 음수 → 켜는 쪽
+        int minusOne = -1;
+        Check(c, "C-int -1 → uint 0xFFFFFFFF = 일부러 끈 종료", AutoRestartPolicy.IsDeliberateExitCode(unchecked((uint)minusOne)), "int -1");
         int asInt = unchecked((int)0xC0000005);
-        Check(c, "C-int 음수 → uint 변환 뒤 예외 코드", AutoRestartPolicy.IsCrashExitCode(unchecked((uint)asInt)), $"int {N(asInt)}");
+        Check(c, "C-int 음수 0xC0000005 → uint 변환 뒤 켜는 쪽", !AutoRestartPolicy.IsDeliberateExitCode(unchecked((uint)asInt)), $"int {N(asInt)}");
+
+        AutoRestartDecision kill = AutoRestartPolicy.Decide(Pid, 0xFFFFFFFF, MarkerRun(Pid), RestartHistory.Empty, Now);
+        Check(c, "C-Decide 0xFFFFFFFF 사유 문구", kill.Kind == AutoRestartDecisionKind.SkipNotCrash && kill.Reason.Contains("일부러 끈 종료 코드"), kill.Reason);
         Check(c, "C-FormatExitCode", AutoRestartPolicy.FormatExitCode(0x80131623) == "0x80131623" && AutoRestartPolicy.FormatExitCode(null) == "(모름)",
             AutoRestartPolicy.FormatExitCode(0x80131623));
     }

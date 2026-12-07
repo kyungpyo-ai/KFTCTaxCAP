@@ -64,17 +64,20 @@ internal static class AutoRestartFixtures
 
         return new List<AutoRestartFixture>
         {
-            // ① 종료 코드 × 표시 파일 run(같은 pid) × 이력 없음
+            // ① 종료 코드 × 표시 파일 run(같은 pid) × 이력 없음 — 안 켜는 코드는 0·1·0xFFFFFFFF 셋뿐(블랙리스트, 2026-12-07)
             D("①-1 0xC0000005(접근 위반) + run + 이력 없음 → 재시작(이력 1)", 0xC0000005, MarkerRun, null, R, 1),
             D("①-2 0xC00000FD(스택 오버플로) + run + 이력 없음 → 재시작(이력 1)", 0xC00000FD, MarkerRun, null, R, 1),
             D("①-3 0xE0434352(CLR 예외) + run + 이력 없음 → 재시작(이력 1)", 0xE0434352, MarkerRun, null, R, 1),
             D("①-4 0x80131623(FailFast) + run + 이력 없음 → 재시작(이력 1)", 0x80131623, MarkerRun, null, R, 1),
-            D("①-5 종료 코드 0 + run → 예외 코드 아님(안 켬)", 0u, MarkerRun, null, AutoRestartDecisionKind.SkipNotCrash),
-            D("①-6 종료 코드 1(강제 종료) + run → 예외 코드 아님(안 켬)", 1u, MarkerRun, null, AutoRestartDecisionKind.SkipNotCrash),
-            D("①-7 경계 0x7FFFFFFF + run → 예외 코드 아님(안 켬)", 0x7FFFFFFF, MarkerRun, null, AutoRestartDecisionKind.SkipNotCrash),
-            D("①-8 경계 0x80000000 + run → 예외 코드(재시작, 이력 1)", 0x80000000, MarkerRun, null, R, 1),
-            D("①-9 0xFFFFFFFF(최대값) + run → 예외 코드(재시작, 이력 1)", 0xFFFFFFFF, MarkerRun, null, R, 1),
-            D("①-10 종료 코드 2 + run → 예외 코드 아님(안 켬)", 2u, MarkerRun, null, AutoRestartDecisionKind.SkipNotCrash),
+            D("①-5 종료 코드 0 + run → 일부러 끈 종료(안 켬)", 0u, MarkerRun, null, AutoRestartDecisionKind.SkipNotCrash),
+            D("①-6 종료 코드 1(작업 관리자·taskkill /f) + run → 일부러 끈 종료(안 켬)", 1u, MarkerRun, null, AutoRestartDecisionKind.SkipNotCrash),
+            D("①-7 0x7FFFFFFF + run → 안 켜는 코드(0·1·0xFFFFFFFF) 아님 → 재시작(이력 1)", 0x7FFFFFFF, MarkerRun, null, R, 1),
+            D("①-8 0x80000000 + run → 재시작(이력 1)", 0x80000000, MarkerRun, null, R, 1),
+            D("①-9 0xFFFFFFFF(Stop-Process·Process.Kill) + run → 일부러 끈 종료(안 켬)", 0xFFFFFFFF, MarkerRun, null, AutoRestartDecisionKind.SkipNotCrash),
+            D("①-10 종료 코드 2 + run → 안 켜는 코드 아님 → 재시작(이력 1)", 2u, MarkerRun, null, R, 1),
+            D("①-11 종료 코드 3(DLL exit(3)) + run → 재시작(이력 1)", 3u, MarkerRun, null, R, 1),
+            D("①-12 0x40010004(작은 양수 NTSTATUS) + run → 재시작(이력 1)", 0x40010004, MarkerRun, null, R, 1),
+            D("①-13 0xFFFFFFFE(0xFFFFFFFF 바로 아래) + run → 재시작(이력 1)", 0xFFFFFFFE, MarkerRun, null, R, 1),
 
             // ② 표시 파일 상태 × 0xC0000005
             D("②-1 표시 파일 없음 + 0xC0000005 → 정상 종료로 봄(안 켬)", 0xC0000005, null, null, AutoRestartDecisionKind.SkipNoMarker),
@@ -127,6 +130,9 @@ internal static class AutoRestartFixtures
             D("순서-2 종료 코드 0 + 표시 파일 없음 + 이력 3개 → SkipNoMarker", 0u, null, Hist3, AutoRestartDecisionKind.SkipNoMarker),
             D("순서-3 종료 코드 1 + run + 이력 3개 → SkipNotCrash(중단 아님)", 1u, MarkerRun, Hist3, AutoRestartDecisionKind.SkipNotCrash),
             D("순서-4 종료 코드 0 + run + 이력 3개 → SkipNotCrash", 0u, MarkerRun, Hist3, AutoRestartDecisionKind.SkipNotCrash),
+            D("순서-4a 0xFFFFFFFF + run + 이력 3개 → SkipNotCrash(반복 제한보다 먼저)", 0xFFFFFFFF, MarkerRun, Hist3, AutoRestartDecisionKind.SkipNotCrash),
+            D("순서-4b 종료 코드 2 + run + 이력 3개 → 켜는 코드라 반복 제한에 걸려 중단", 2u, MarkerRun, Hist3, AutoRestartDecisionKind.StopLimitReached),
+            D("순서-4c 0xFFFFFFFF + 표시 파일 없음 → SkipNoMarker가 먼저", 0xFFFFFFFF, null, null, AutoRestartDecisionKind.SkipNoMarker),
             D("순서-5 session-ending + 0xC0000005 + 이력 3개 → SkipSessionEnding", 0xC0000005, MarkerSessionEnding, Hist3, AutoRestartDecisionKind.SkipSessionEnding),
             D("순서-6 표시 파일 깨짐 + 0xC0000005 + 이력 3개 → SkipMarkerMismatch", 0xC0000005, "garbage", Hist3, AutoRestartDecisionKind.SkipMarkerMismatch),
             D("순서-7 session-ending + 종료 코드 1 → session-ending이 먼저", 1u, MarkerSessionEnding, null, AutoRestartDecisionKind.SkipSessionEnding),
