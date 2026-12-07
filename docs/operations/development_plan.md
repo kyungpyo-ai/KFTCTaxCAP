@@ -5700,6 +5700,13 @@ innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe�
 1. E2E 하네스가 실제 자식 프로세스·실제 감시 경로로 판정을 돌리며, 하네스 코드와 `KFTCTAXCAP_DEV_CRASH_TEST`가 배포 빌드에서 꺼져 있는가.
 2. 개발 빌드 E2E 결과(재시작 횟수·`S14`·`S13`·"자동 재시작으로 기동" 줄)가 PRD §8.5와 일치하는가.
 
+## CP2 결과 (2026-12-07, `checkpoint-reviewer` 독립 검증, 커밋 `5706abb`)
+
+- **판정: 통과**(확인 항목 1·2, High 0·Medium 0). 빌드 3종 경고 0, `--watchdog-test e2e` 54/54·`self` 123/123, 배포 플래그 exe에 개발용 환경 변수 + `--watchdog-test` → 둘 다 무시 실측,
+  오늘 로그 13:19~13:21 4연속(1/3·2/3·3/3 + `S14`)이 PRD §8.5와 일치.
+- L-1 e2e 시나리오 9·10이 실제 앱 로그에 하네스 태그 없는 `[S14]`·`ERROR` 줄을 남김 → **수정**(에이전트 B): `WatchdogRunOptions.UseCurrentSinks`(기본 false — 실제 감시 동작 불변),
+  하네스는 감시 실행 동안만 메모리 캡처 싱크. e2e 57/57, 실행 구간 실제 로그 `[S14]`·"감시 시작 전 종료" 0줄 — 메인 V1 재실행 동일(13:34).
+
 ## P60-4. 실기 검증 준비 (메인)
 
 - `make_installer.ps1 -Dev -Version 1.0.1`(이 PC의 현재 설치본과 같은 번호 — 덮어 설치)과 업데이트 시험용 `-Dev -Version 1.0.2 -UpdatePackage`를 만든다(`installer\dev_out\`).

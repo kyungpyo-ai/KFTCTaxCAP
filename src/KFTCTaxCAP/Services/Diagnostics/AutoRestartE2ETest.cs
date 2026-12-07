@@ -17,7 +17,9 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// <see cref="WatchdogLauncher.TryCreateProcess"/>(핸들 상속 없음)로 띄우고, 하네스가 자식 핸들을 따로 열어 두어 시험 동안 pid가 재사용되지 않게 한다.
 /// 기동 시각은 그 핸들의 <c>GetProcessTimes</c> 원값(FILETIME UTC) — 감시가 비교하는 값과 같은 출처다.
 ///
-/// 감시는 <c>S14</c>·<c>ERROR</c>를 실제 앱 로그(<see cref="FileLogger"/>)에 쓴다 — 시나리오 전후로 오늘 로그 파일의 늘어난 부분을 읽어 확인한다.
+/// 감시가 쓰는 줄(<c>S14</c> 판정·<c>ALERT</c>, <c>ERROR</c>)은 <b>캡처 싱크</b>로 받는다 — <see cref="WatchdogRunOptions.UseCurrentSinks"/>를 켜고
+/// 감시 실행 동안만 <see cref="FileLogger"/>를 메모리 싱크로 바꿨다가 끝나면 <c>new FileLogSink()</c>로 되돌린다(CP2 L-1 — 시험 줄이 실제 앱 로그에
+/// 남아 실제 장애와 구별되지 않던 문제). 하네스의 PASS/FAIL 줄은 캡처 구간 밖에서 실제 로그에 쓰고, 캡처한 줄은 레벨·코드만 요약한다(코드 슬롯 없이).
 /// 창을 띄우지 않는다. Release 빌드 결과만 완료 조건 증적으로 삼는다. 예외를 밖으로 던지지 않는다.
 /// </summary>
 internal static class AutoRestartE2ETest
@@ -93,8 +95,8 @@ internal static class AutoRestartE2ETest
         if (child is null)
             return;
 
-        WatchdogRunResult r = WatchdogRunner.Execute(child.Pid, child.StartFileTimeUtc, Options(markerPath, string.Empty, fake));
-        LogResult(r);
+        WatchdogRunResult r = RunCaptured(child.Pid, child.StartFileTimeUtc, Options(markerPath, string.Empty, fake), out List<LogRecord> captured);
+        LogResult(r, fake, captured);
 
         s.Check("결과 Restarted", r.Outcome == WatchdogOutcome.Restarted, $"Outcome={r.Outcome}, {r.Detail}");
         s.Check("종료 코드", r.ExitCode == exitCode, $"기대 {Hex(exitCode)}, 실제 {Hex(r.ExitCode)}");
@@ -108,7 +110,7 @@ internal static class AutoRestartE2ETest
                 $"받은 값 \"{fake.LastEnv}\" → exit={Hex(h.LastExitCode)}, at {N(h.TimesUtc.Count)}개");
             CheckDelay(s, child, fake.FirstCallUtc);
         }
-        s.Check("감시 쪽 S14 줄 없음", !s.NewLogHas("[ERROR]", "[S14]") && !s.NewLogHas("[ALERT]", "[S14]"), "새 로그에서 S14 ERROR/ALERT 검색");
+        s.Check("감시 로그 0줄", captured.Count == 0, $"캡처 {N(captured.Count)}줄 {Summarize(captured)}");
     }
 
     /// <summary>일부러 끈 종료 코드 — NotRestarted, 2차 판정 없음, 가짜 실행기 0회, 감시 로그 없음.</summary>
@@ -121,16 +123,17 @@ internal static class AutoRestartE2ETest
             return;
 
         DateTime begin = DateTime.UtcNow;
-        WatchdogRunResult r = WatchdogRunner.Execute(child.Pid, child.StartFileTimeUtc, Options(markerPath, string.Empty, fake));
-        LogResult(r);
+        WatchdogRunResult r = RunCaptured(child.Pid, child.StartFileTimeUtc, Options(markerPath, string.Empty, fake), out List<LogRecord> captured);
+        TimeSpan took = DateTime.UtcNow - begin;
+        LogResult(r, fake, captured);
 
         s.Check("결과 NotRestarted", r.Outcome == WatchdogOutcome.NotRestarted, $"Outcome={r.Outcome}, {r.Detail}");
         s.Check("종료 코드", r.ExitCode == exitCode, $"기대 {Hex(exitCode)}, 실제 {Hex(r.ExitCode)}");
         s.Check("1차에서 끝남(대기·2차 없음)", r.FirstDecision is not null && !r.FirstDecision.IsRestart && r.SecondDecision is null,
             $"1차={r.FirstDecision?.Kind}, 2차={(r.SecondDecision is null ? "없음" : r.SecondDecision.Kind.ToString())}");
         s.Check("가짜 실행기 0회", fake.Calls == 0, $"호출 {N(fake.Calls)}회");
-        s.Check("감시 쪽 ERROR·S14 줄 없음", !s.NewLogHasWatchdogError(), "새 로그에서 [자동 재시작] ERROR·S14 검색");
-        FileLogger.Info(LogCategory.App, $"{Tag}   (감시 소요 {Sec(DateTime.UtcNow - begin)} — 자식 대기 포함)");
+        s.Check("감시 로그 0줄", captured.Count == 0, $"캡처 {N(captured.Count)}줄 {Summarize(captured)}");
+        FileLogger.Info(LogCategory.App, $"{Tag}   (감시 소요 {Sec(took)} — 자식 대기 포함)");
     }
 
     /// <summary>실수 ⑧: 1차는 켬인데 3초 대기 중 표시 파일이 지워짐 → 2차에서 안 켬.</summary>
@@ -163,9 +166,9 @@ internal static class AutoRestartE2ETest
         }) { IsBackground = true, Name = "watchdog-e2e marker deleter" };
         deleter.Start();
 
-        WatchdogRunResult r = WatchdogRunner.Execute(child.Pid, child.StartFileTimeUtc, Options(markerPath, string.Empty, fake));
+        WatchdogRunResult r = RunCaptured(child.Pid, child.StartFileTimeUtc, Options(markerPath, string.Empty, fake), out List<LogRecord> captured);
         deleter.Join(15000);
-        LogResult(r);
+        LogResult(r, fake, captured);
 
         s.Check("표시 파일을 대기 중에 지움", deletedUtc is not null && deletedAfterExit is not null && deletedAfterExit.Value < TimeSpan.FromSeconds(3),
             $"자식 종료 뒤 {(deletedAfterExit is null ? "(못 지움)" : Sec(deletedAfterExit.Value))}에 삭제");
@@ -174,6 +177,7 @@ internal static class AutoRestartE2ETest
             r.FirstDecision?.IsRestart == true && r.SecondDecision is not null && r.SecondDecision.Kind == AutoRestartDecisionKind.SkipNoMarker,
             $"1차={r.FirstDecision?.Kind}, 2차={r.SecondDecision?.Kind}");
         s.Check("가짜 실행기 0회", fake.Calls == 0, $"호출 {N(fake.Calls)}회");
+        s.Check("감시 로그 0줄", captured.Count == 0, $"캡처 {N(captured.Count)}줄 {Summarize(captured)}");
     }
 
     /// <summary>pid 재사용 방어: 기동 시각이 1틱이라도 다르면 감시하지 않는다(종료를 기다리지 않고 바로 돌아옴).</summary>
@@ -186,15 +190,16 @@ internal static class AutoRestartE2ETest
             return;
 
         DateTime begin = DateTime.UtcNow;
-        WatchdogRunResult r = WatchdogRunner.Execute(child.Pid, child.StartFileTimeUtc + 1, Options(markerPath, string.Empty, fake));
+        WatchdogRunResult r = RunCaptured(child.Pid, child.StartFileTimeUtc + 1, Options(markerPath, string.Empty, fake), out List<LogRecord> captured);
         TimeSpan took = DateTime.UtcNow - begin;
         bool childAliveAtReturn = WatchdogLauncher.Native.WaitForSingleObject(child.Handle, 0) != WatchdogLauncher.Native.WAIT_OBJECT_0;
-        LogResult(r);
+        LogResult(r, fake, captured);
 
         s.Check("결과 StartTimeMismatch", r.Outcome == WatchdogOutcome.StartTimeMismatch, $"Outcome={r.Outcome}, {r.Detail}");
         s.Check("기다리지 않고 바로 돌아옴(자식 살아 있음)", childAliveAtReturn, $"소요 {Sec(took)}, 반환 시 자식 {(childAliveAtReturn ? "살아 있음" : "이미 끝남")}");
         s.Check("판정·종료 코드 없음", r.FirstDecision is null && r.ExitCode is null, $"1차={r.FirstDecision?.Kind.ToString() ?? "없음"}, 종료 코드={Hex(r.ExitCode)}");
         s.Check("가짜 실행기 0회", fake.Calls == 0, $"호출 {N(fake.Calls)}회");
+        s.Check("감시 로그 0줄", captured.Count == 0, $"캡처 {N(captured.Count)}줄 {Summarize(captured)}");
         WatchdogLauncher.Native.WaitForSingleObject(child.Handle, 10000);
     }
 
@@ -210,15 +215,18 @@ internal static class AutoRestartE2ETest
         if (child is null)
             return;
 
-        WatchdogRunResult r = WatchdogRunner.Execute(child.Pid, child.StartFileTimeUtc, Options(markerPath, history, fake));
-        LogResult(r);
+        WatchdogRunResult r = RunCaptured(child.Pid, child.StartFileTimeUtc, Options(markerPath, history, fake), out List<LogRecord> captured);
+        LogResult(r, fake, captured);
 
         s.Check("결과 LimitReached", r.Outcome == WatchdogOutcome.LimitReached, $"Outcome={r.Outcome}, {r.Detail}");
         s.Check("판정 StopLimitReached·2차 없음", r.FirstDecision?.Kind == AutoRestartDecisionKind.StopLimitReached && r.SecondDecision is null,
             $"1차={r.FirstDecision?.Kind}, 2차={(r.SecondDecision is null ? "없음" : r.SecondDecision.Kind.ToString())}");
         s.Check("가짜 실행기 0회", fake.Calls == 0, $"호출 {N(fake.Calls)}회");
-        s.Check("앱 로그 S14 ERROR 판정 줄", s.NewLogHas("[ERROR]", "[S14]"), s.NewLogLine("[ERROR]", "[S14]") ?? "(없음)");
-        s.Check("앱 로그 S14 ALERT 줄", s.NewLogHas("[ALERT]", "[S14]"), s.NewLogLine("[ALERT]", "[S14]") ?? "(없음)");
+        int errS14 = Count(captured, LogLevel.Error, InternalFaultCodes.AutoRestartLimit);
+        int alertS14 = Count(captured, LogLevel.Alert, InternalFaultCodes.AutoRestartLimit);
+        s.Check("캡처 싱크에 S14 ERROR 판정 줄 1개", errS14 == 1, $"{N(errS14)}개 {Summarize(captured)}");
+        s.Check("캡처 싱크에 S14 ALERT 줄 1개(FaultAlertJudge)", alertS14 == 1, $"{N(alertS14)}개");
+        s.Check("캡처 줄은 이 둘뿐", captured.Count == 2, $"캡처 {N(captured.Count)}줄");
     }
 
     /// <summary>위험 #5: 감시가 열기 전에 대상이 이미 끝남(표시 파일은 그 pid·run) → OpenFailed, ERROR "감시 시작 전 종료", 안 켬.</summary>
@@ -250,14 +258,15 @@ internal static class AutoRestartE2ETest
         }
         s.Check("대상 pid가 더는 열리지 않음", gone, $"pid {N(pid)}");
 
-        WatchdogRunResult r = WatchdogRunner.Execute(pid, start, Options(markerPath, string.Empty, fake));
-        LogResult(r);
+        WatchdogRunResult r = RunCaptured(pid, start, Options(markerPath, string.Empty, fake), out List<LogRecord> captured);
+        LogResult(r, fake, captured);
 
         s.Check("결과 OpenFailed", r.Outcome == WatchdogOutcome.OpenFailed, $"Outcome={r.Outcome}, {r.Detail}");
         s.Check("판정 SkipExitCodeUnknown", r.FirstDecision?.Kind == AutoRestartDecisionKind.SkipExitCodeUnknown, $"1차={r.FirstDecision?.Kind}");
         s.Check("가짜 실행기 0회", fake.Calls == 0, $"호출 {N(fake.Calls)}회");
-        string? line = s.NewLogLine("[ERROR]", "감시 시작 전 종료");
-        s.Check("앱 로그 ERROR \"감시 시작 전 종료\"", line is not null, line ?? "(없음)");
+        // 감시 문구("감시 시작 전 종료")를 실제 로그에 옮겨 적지 않는다 — 판정만 기록한다.
+        bool hasOpenFailedError = captured.Exists(x => x.Level == LogLevel.Error && x.Code is null && x.Message.Contains("감시 시작 전"));
+        s.Check("캡처 싱크에 위험 #5 ERROR 줄", hasOpenFailedError && captured.Count == 1, $"캡처 {N(captured.Count)}줄 {Summarize(captured)}");
     }
 
     // ================================================================ 도구
@@ -267,7 +276,38 @@ internal static class AutoRestartE2ETest
         MarkerPath = markerPath,
         HistoryEnvOverride = historyEnv,
         StartApp = fake.Start,
+        UseCurrentSinks = true,
     };
+
+    /// <summary>감시 한 번을 캡처 싱크 아래에서 돌린다 — 끝나면(예외여도) 실제 싱크(<c>new FileLogSink()</c>, 앱 기동 때와 같은 구성)로 되돌린다.</summary>
+    private static WatchdogRunResult RunCaptured(int pid, long startFileTimeUtc, WatchdogRunOptions options, out List<LogRecord> captured)
+    {
+        var sink = new CapturingSink();
+        FileLogger.ConfigureSinks(sink);
+        try
+        {
+            return WatchdogRunner.Execute(pid, startFileTimeUtc, options);
+        }
+        finally
+        {
+            FileLogger.ConfigureSinks(new FileLogSink());
+            captured = sink.Snapshot();
+        }
+    }
+
+    private static int Count(List<LogRecord> records, LogLevel level, string code) =>
+        records.FindAll(x => x.Level == level && string.Equals(x.Code, code, StringComparison.Ordinal)).Count;
+
+    /// <summary>캡처한 줄 요약 — 레벨·코드만(문구·코드 슬롯은 실제 로그에 옮기지 않는다).</summary>
+    private static string Summarize(List<LogRecord> records)
+    {
+        if (records.Count == 0)
+            return "(없음)";
+        var parts = new List<string>();
+        foreach (LogRecord x in records)
+            parts.Add($"{x.Level.ToString().ToUpperInvariant()}/{x.Code ?? "코드없음"}");
+        return "(" + string.Join(", ", parts) + ")";
+    }
 
     /// <summary>자식을 띄우고 그 pid·기동 시각으로 임시 표시 파일(<c>state=run</c>)을 쓴다. 실패하면 FAIL 기록 후 null.</summary>
     private static ChildProcess? SpawnAndMark(Scenario s, uint exitCode, string markerPath)
@@ -310,10 +350,15 @@ internal static class AutoRestartE2ETest
             $"{callUtc.Value.ToLocalTime().ToString("HH:mm:ss.fff", CultureInfo.InvariantCulture)} = {Sec(delay)}(허용 {Sec(DelayMin)}~{Sec(DelayMax)})");
     }
 
-    private static void LogResult(WatchdogRunResult r) =>
+    private static void LogResult(WatchdogRunResult r, FakeStarter fake, List<LogRecord> captured)
+    {
+        if (fake.Calls > 0)
+            FileLogger.Info(LogCategory.App,
+                $"{Tag}   가짜 실행기 호출 {N(fake.Calls)}회 — 받은 이력 \"{fake.LastEnv}\"(실제로 띄우지 않음)");
         FileLogger.Info(LogCategory.App,
             $"{Tag}   감시 결과 Outcome={r.Outcome}, 종료 코드={Hex(r.ExitCode)}, 1차={r.FirstDecision?.Kind.ToString() ?? "없음"}, " +
-            $"2차={r.SecondDecision?.Kind.ToString() ?? "없음"} — {r.Detail}");
+            $"2차={r.SecondDecision?.Kind.ToString() ?? "없음"} — {r.Detail} | 감시 로그(캡처) {N(captured.Count)}줄 {Summarize(captured)}");
+    }
 
     private static string N(int n) => n.ToString(CultureInfo.InvariantCulture);
 
@@ -329,15 +374,12 @@ internal static class AutoRestartE2ETest
         public int ScenariosPassed;
     }
 
-    /// <summary>시나리오 하나 — 시작 때 오늘 로그 파일 길이를 기억해 두고, 확인 때 늘어난 부분만 읽는다.</summary>
+    /// <summary>시나리오 하나 — 확인 결과를 실제 로그에 PASS/FAIL로 남긴다(캡처 구간 밖에서만 부른다).</summary>
     private sealed class Scenario : IDisposable
     {
         private readonly Counter _counter;
         private readonly string _name;
-        private readonly string _logPath;
-        private readonly long _logStart;
         private int _failed;
-        private string? _newLogCache;
 
         public Scenario(Counter counter, string name)
         {
@@ -345,13 +387,10 @@ internal static class AutoRestartE2ETest
             _name = name;
             _counter.Scenarios++;
             FileLogger.Info(LogCategory.App, $"{Tag} ── {name}");
-            _logPath = Path.Combine(LogPaths.LogDirectory, LogPaths.BuildFileName(DateTime.Now));
-            _logStart = SafeLength(_logPath);
         }
 
         public void Check(string label, bool ok, string detail)
         {
-            _newLogCache = null;
             if (ok)
             {
                 _counter.Passed++;
@@ -365,72 +404,38 @@ internal static class AutoRestartE2ETest
             }
         }
 
-        public bool NewLogHas(string a, string b) => NewLogLine(a, b) is not null;
-
-        /// <summary>감시가 쓴 줄(<c>[자동 재시작]</c> ERROR 또는 S14)이 있는가 — 하네스 자신의 줄은 제외.</summary>
-        public bool NewLogHasWatchdogError()
-        {
-            foreach (string line in NewLines())
-            {
-                if (line.Contains(Tag))
-                    continue;
-                if ((line.Contains("[ERROR]") && line.Contains("[자동 재시작]")) || line.Contains("[S14]"))
-                    return true;
-            }
-            return false;
-        }
-
-        /// <summary>시나리오 시작 뒤 새로 쓰인 줄 중 두 문자열을 모두 담은 첫 줄(하네스 자신의 줄 제외).</summary>
-        public string? NewLogLine(string a, string b)
-        {
-            foreach (string line in NewLines())
-            {
-                if (!line.Contains(Tag) && line.Contains(a) && line.Contains(b))
-                    return line.Trim();
-            }
-            return null;
-        }
-
-        private IEnumerable<string> NewLines()
-        {
-            _newLogCache ??= ReadFrom(_logPath, _logStart);
-            return _newLogCache.Split(new[] { "\r\n", "\n" }, StringSplitOptions.RemoveEmptyEntries);
-        }
-
         public void Dispose()
         {
             if (_failed == 0)
                 _counter.ScenariosPassed++;
             FileLogger.Info(LogCategory.App, $"{Tag} ── {_name} → {(_failed == 0 ? "PASS" : "FAIL")}");
         }
+    }
 
-        private static long SafeLength(string path)
+    /// <summary>캡처 싱크 — 받은 기록을 메모리에만 모은다(파일·화면에 쓰지 않음).</summary>
+    private sealed class CapturingSink : ILogSink
+    {
+        private readonly object _gate = new();
+        private readonly List<LogRecord> _records = new();
+
+        public void Write(LogRecord record)
         {
-            try
-            {
-                return File.Exists(path) ? new FileInfo(path).Length : 0;
-            }
-            catch (Exception)
-            {
-                return 0;
-            }
+            lock (_gate)
+                _records.Add(record);
         }
 
-        private static string ReadFrom(string path, long offset)
+        public void WriteThenBoundary(LogRecord record, string boundaryLabel) => Write(record);
+
+        public void WriteBoundaryThenWrite(LogRecord record, string boundaryLabel) => Write(record);
+
+        public void WriteStartupBanner()
         {
-            try
-            {
-                using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite | FileShare.Delete);
-                if (offset > fs.Length)
-                    offset = 0;
-                fs.Seek(offset, SeekOrigin.Begin);
-                using var reader = new StreamReader(fs, new UTF8Encoding(false));
-                return reader.ReadToEnd();
-            }
-            catch (Exception)
-            {
-                return string.Empty;
-            }
+        }
+
+        public List<LogRecord> Snapshot()
+        {
+            lock (_gate)
+                return new List<LogRecord>(_records);
         }
     }
 
@@ -449,7 +454,7 @@ internal static class AutoRestartE2ETest
             LastEnv = historyEnv;
             appPid = 99999;
             error = string.Empty;
-            FileLogger.Info(LogCategory.App, $"{Tag}   가짜 실행기 호출 #{Calls.ToString(CultureInfo.InvariantCulture)} — 이력 \"{historyEnv}\"(실제로 띄우지 않음)");
+            // 여기서는 로그를 쓰지 않는다(캡처 구간 안) — 호출 결과는 감시가 끝난 뒤 LogResult가 남긴다.
             return true;
         }
     }

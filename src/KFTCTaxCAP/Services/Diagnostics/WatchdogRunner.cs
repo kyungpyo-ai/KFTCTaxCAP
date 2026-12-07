@@ -73,6 +73,12 @@ internal sealed class WatchdogRunOptions
 
     /// <summary>현재 UTC(null = <see cref="DateTime.UtcNow"/>).</summary>
     public Func<DateTime>? UtcNow { get; set; }
+
+    /// <summary>
+    /// true면 로그를 쓸 때 싱크를 구성하지 않고 지금 <see cref="FileLogger"/>에 걸린 싱크를 그대로 쓴다(E2E 하네스가 캡처 싱크를 걸어 둔다 —
+    /// 시험 줄이 실제 앱 로그에 남아 실제 장애와 섞이지 않게, CP2 L-1). 기본 false = 실제 감시 프로세스 동작(<c>new FileLogSink()</c>로 한 번 구성).
+    /// </summary>
+    public bool UseCurrentSinks { get; set; }
 }
 
 internal delegate bool StartAppDelegate(string historyEnv, out int appPid, out string error);
@@ -172,7 +178,7 @@ internal static class WatchdogRunner
                     AutoRestartDecision d = AutoRestartPolicy.Decide(targetPid, null, marker, history, Now(options));
                     result.FirstDecision = d;
                     if (IsOwnRunMarker(marker, targetPid))
-                        LogError($"{Tag} 자동 재시작 실패 — 감시 시작 전 종료(대상 pid {pidText}, 종료 코드를 알 수 없음)");
+                        LogError(options, $"{Tag} 자동 재시작 실패 — 감시 시작 전 종료(대상 pid {pidText}, 종료 코드를 알 수 없음)");
                 }
                 return result;
             }
@@ -206,7 +212,7 @@ internal static class WatchdogRunner
             result.FirstDecision = firstDecision;
 
             if (!firstDecision.IsRestart)
-                return Finish(result, firstDecision, first, targetPid);
+                return Finish(result, firstDecision, first, targetPid, options);
 
             // 실수 ⑧: 3초 대기 뒤 표시 파일을 다시 읽어 다시 판정(그사이 설치 프로그램이 지웠거나 다른 인스턴스가 떴으면 켜지 않는다).
             if (options.RecheckDelay > TimeSpan.Zero)
@@ -217,7 +223,7 @@ internal static class WatchdogRunner
             result.SecondDecision = secondDecision;
 
             if (!secondDecision.IsRestart)
-                return Finish(result, secondDecision, second, targetPid);
+                return Finish(result, secondDecision, second, targetPid, options);
 
             string env = secondDecision.NewHistory!.Format();
             StartAppDelegate start = options.StartApp ?? WatchdogLauncher.TryStartApp;
@@ -232,7 +238,7 @@ internal static class WatchdogRunner
             {
                 result.Outcome = WatchdogOutcome.RestartFailed;
                 result.Detail = $"다시 켜기 실패 — {error}";
-                LogError($"{Tag} 자동 재시작 실패 — {error} (이전 실행 pid {pidText}, 종료 코드 {AutoRestartPolicy.FormatExitCode(exitCode)})");
+                LogError(options, $"{Tag} 자동 재시작 실패 — {error} (이전 실행 pid {pidText}, 종료 코드 {AutoRestartPolicy.FormatExitCode(exitCode)})");
             }
             return result;
         }
@@ -250,14 +256,14 @@ internal static class WatchdogRunner
         }
     }
 
-    private static WatchdogRunResult Finish(WatchdogRunResult result, AutoRestartDecision decision, AbnormalExitMarker? marker, int targetPid)
+    private static WatchdogRunResult Finish(WatchdogRunResult result, AutoRestartDecision decision, AbnormalExitMarker? marker, int targetPid, WatchdogRunOptions options)
     {
         result.Detail = decision.Reason;
         switch (decision.Kind)
         {
             case AutoRestartDecisionKind.StopLimitReached:
                 result.Outcome = WatchdogOutcome.LimitReached;
-                EnsureSinks();
+                EnsureSinks(options);
                 FileLogger.Error(LogCategory.App, $"{Tag} {decision.Reason}", InternalFaultCodes.AutoRestartLimit, null);
                 try
                 {
@@ -273,7 +279,7 @@ internal static class WatchdogRunner
                 result.Outcome = WatchdogOutcome.NotRestarted;
                 // 위험 #5와 같은 처리 — 표시 파일이 그 pid·run일 때만 ERROR.
                 if (IsOwnRunMarker(marker, targetPid))
-                    LogError($"{Tag} 자동 재시작 실패 — {decision.Reason}");
+                    LogError(options, $"{Tag} 자동 재시작 실패 — {decision.Reason}");
                 break;
 
             default:
@@ -289,19 +295,21 @@ internal static class WatchdogRunner
     /// <summary>앱이 끝난 뒤에만 부른다. 읽기만 한다(실패하면 WARN 한 줄 후 null — 없음으로 보고 켜지 않는 쪽).</summary>
     private static AbnormalExitMarker? ReadMarker(WatchdogRunOptions options)
     {
-        EnsureSinks();
+        EnsureSinks(options);
         return new AbnormalExitMarkerFile(options.MarkerPath).ReadPrevious();
     }
 
-    private static void LogError(string message)
+    private static void LogError(WatchdogRunOptions options, string message)
     {
-        EnsureSinks();
+        EnsureSinks(options);
         FileLogger.Error(LogCategory.App, message);
     }
 
-    /// <summary>앱 기동 때와 같은 싱크 구성(한 번만). 앱이 끝난 뒤에만 불린다.</summary>
-    private static void EnsureSinks()
+    /// <summary>앱 기동 때와 같은 싱크 구성(한 번만). 앱이 끝난 뒤에만 불린다. <see cref="WatchdogRunOptions.UseCurrentSinks"/>면 아무것도 안 한다.</summary>
+    private static void EnsureSinks(WatchdogRunOptions options)
     {
+        if (options.UseCurrentSinks)
+            return;
         if (Interlocked.Exchange(ref _sinksConfigured, 1) == 0)
             FileLogger.ConfigureSinks(new FileLogSink());
     }
