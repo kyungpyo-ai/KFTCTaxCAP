@@ -38,3 +38,10 @@
   (C# 샘플은 "리더기 1대 연동 수준"으로 만들어져 이중화가 빠져 있다 — 그래서 MFC 쪽을 함께 가져왔다.)
 
 문서는 `docs/reader_dll/`(연동 가이드, API 명세, 오류 코드, SPEC PDF) 참고.
+
+## PDB 짝 규칙 (Phase 59, 2026-12-04~)
+
+이 폴더를 새 DLL로 바꿀 때는 **같은 빌드의 `ReaderSerial.pdb`를 함께 가져온다**(`docs/operations/PRD.md` §7.5.3). 현장 덤프에서 DLL 내부 함수·소스 줄을
+보려면 DLL에 박힌 PDB 식별자(GUID+age)와 같은 PDB가 있어야 하고, C++ 빌드는 다시 만들면 age가 바뀌어 나중에 되살릴 수 없다.
+`scripts/make_installer.ps1`이 설치 파일을 만들기 전에 짝을 검사한다 — 다르면 실패, 없으면 경고. 짝이 맞으면 `delivery\symbols\<버전>\`에 함께 보관된다.
+지금 스냅샷(2026-11-17 교체, age 32)은 짝 PDB가 없다 — 다음 DLL 전달분(8차 Phase 57)부터 적용.

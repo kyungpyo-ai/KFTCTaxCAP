@@ -59,3 +59,5 @@
 (`docs/reader_dll_integration/PRD.md` 등, 아직 미작성 — CLAUDE.md 안내대로 `docs/home_reader_setup/ROADMAP.md`를
 Phase 7부터 이어서 사용)로 요구사항을 정의한 뒤 시작한다. SPEC 확인/DLL 연동 관련 서브에이전트는
 `.claude/agents/reader-pinpad-spec-expert.md`, `.claude/agents/reader-dll-integration-developer.md` 참고.
+
+> **DLL 스냅샷은 PDB와 짝으로 가져온다**(Phase 59, `docs/operations/PRD.md` §7.5.3) — `vendor/ReaderSerial/README.md` "PDB 짝 규칙" 참고.

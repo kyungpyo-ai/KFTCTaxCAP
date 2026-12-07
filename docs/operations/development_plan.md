@@ -5276,9 +5276,9 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 가짜 이벤트 데이터(1000/1026/1001/41/6008의 속성 배열·메시지)는 **에이전트 A'가 이 PC 이벤트 로그의 실제 항목 형식을 보고** 만든다(판정 구현 열람 금지).
 
 **완료 조건**
-- [ ] `--crash-report-test self` ①~⑧ 통과(Release)
-- [ ] 판정·표시 파일 코드가 WPF 타입을 참조하지 않음(grep)
-- [ ] `dotnet build` Debug/Release 경고 0/오류 0
+- [x] `--crash-report-test self` ①~⑧ 통과(Release)
+- [x] 판정·표시 파일 코드가 WPF 타입을 참조하지 않음(grep)
+- [x] `dotnet build` Debug/Release 경고 0/오류 0
 
 ### Opus 확인 포인트 (P59-1, V1)
 - 시각 비교가 같은 기준(로컬)인지, 기동 시각 초 단위 절사로 같은 초의 이벤트를 놓치지 않는지(기동 시각 이상 `>=`)
@@ -5303,11 +5303,11 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
   다음 번호를 `S14`로, 변경 이력에 한 줄.
 
 **완료 조건**
-- [ ] 인자 없는 실행 → 표시 파일 생성, 정상 종료 → 삭제(파일로 확인)
-- [ ] 하네스 인자 실행·중복 실행에서 표시 파일이 바뀌지 않음
-- [ ] 표시 파일을 손으로 남겨 두고(기동 시각 과거) 기동 → 백그라운드 판정 줄이 로그에 남고, 결제 서버 시작 로그 시각이 판정 전과 비교해 늦어지지 않음
-- [ ] 실제 이벤트 로그 질의가 이 PC에서 예외 없이 돈다(결과 0건이어도)
-- [ ] `--crash-report-test self`, `--payment-flow-test` 통과, 빌드 경고 0/오류 0, manifest 원복
+- [x] 인자 없는 실행 → 표시 파일 생성, 정상 종료 → 삭제(파일로 확인)
+- [x] 하네스 인자 실행·중복 실행에서 표시 파일이 바뀌지 않음
+- [x] 표시 파일을 손으로 남겨 두고(기동 시각 과거) 기동 → 백그라운드 판정 줄이 로그에 남고, 결제 서버 시작 로그 시각이 판정 전과 비교해 늦어지지 않음
+- [x] 실제 이벤트 로그 질의가 이 PC에서 예외 없이 돈다(결과 0건이어도)
+- [x] `--crash-report-test self`, `--payment-flow-test` 통과, 빌드 경고 0/오류 0, manifest 원복
 
 ### Opus 확인 포인트 (P59-2, V1)
 - `OnExit`가 불리지 않는 정상 경로가 있는지(예: 업데이트 핸드오프, 단일 인스턴스 실패 종료) — 있으면 거짓 비정상 종료가 남는다
@@ -5350,9 +5350,9 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
   실측: Application Error 1000(모듈 `unknown`, 오프셋 `0x00000001`)과 함께 .NET Runtime 1026도 남는다("예외 코드 c0000005, 예외 주소 00000001", 관리 스택 없음).
 
 **완료 조건**
-- [ ] 6종 각각 실행하면 프로세스가 끝나고(종료 코드 기록), 다음 인자 없는 기동에서 "충돌" 판정 줄이 남는다(이 단계는 이 PC의 전역 WER 설정으로도 확인 가능)
-- [ ] 배포 플래그 빌드에서 `--crash-test`가 무시됨(코드 + `-p:KftcDistribution=true` 빌드 실행)
-- [ ] 실행 중 인스턴스가 있으면 죽지 않음
+- [x] 6종 각각 실행하면 프로세스가 끝나고(종료 코드 기록), 다음 인자 없는 기동에서 "충돌" 판정 줄이 남는다(이 단계는 이 PC의 전역 WER 설정으로도 확인 가능)
+- [x] 배포 플래그 빌드에서 `--crash-test`가 무시됨(코드 + `-p:KftcDistribution=true` 빌드 실행)
+- [x] 실행 중 인스턴스가 있으면 죽지 않음
 
 ### Opus 확인 포인트 (P59-3, V1)
 - `native-thread`가 실제로 네이티브 스레드에서 죽는지(관리 스레드 아님), P/Invoke 선언 x86 호출 규약
@@ -5376,9 +5376,9 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 - 미커밋 변경(`dirty`)이 있는 정식 빌드는 `BUILD.txt`에 표시하고 경고(소스와 PDB가 어긋날 수 있음).
 
 **완료 조건**
-- [ ] `-Dev` 실행으로 `installer\dev_out\symbols\<버전>\`에 7종(PDB 2 + exe 2 + DLL 2 + BUILD.txt) 생성, 설치 파일에 pdb 없음(ISCC 로그·설치 폴더)
-- [ ] 짝이 다른 `ReaderSerial.pdb`(DLL 저장소 12-03 빌드, age 34)를 임시로 두면 실패, 치우면 경고만 — 시험 뒤 원상복구
-- [ ] 정식 경로의 "같은 버전 폴더 있으면 실패"를 임시 폴더로 확인(실제 `delivery\`에 1.0.0 정식 설치 파일을 다시 만들지 않는다)
+- [x] `-Dev` 실행으로 `installer\dev_out\symbols\<버전>\`에 7종(PDB 2 + exe 2 + DLL 2 + BUILD.txt) 생성, 설치 파일에 pdb 없음(ISCC 로그·설치 폴더)
+- [x] 짝이 다른 `ReaderSerial.pdb`(DLL 저장소 12-03 빌드, age 34)를 임시로 두면 실패, 치우면 경고만 — 시험 뒤 원상복구
+- [x] 정식 경로의 "같은 버전 폴더 있으면 실패"를 임시 폴더로 확인(실제 `delivery\`에 1.0.0 정식 설치 파일을 다시 만들지 않는다)
 
 ### Opus 확인 포인트 (P59-4, V1)
 - Inno `HKLM64`·`IsWin64` 문법, 32비트 OS 분기
@@ -5390,6 +5390,12 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 - 1.0.0 정식 설치 파일을 만든 커밋을 별도 작업 폴더(`git worktree`)로 꺼내 같은 방식(`-p:KftcDistribution=true`, 같은 `SourceRevisionId`)으로 빌드.
 - `delivery\KFTCTaxCAP_Setup_1.0.0.exe`를 임시 폴더에 무인 추출하거나 설치본의 `KFTCTaxCAP.exe`와 SHA-256 비교. 같으면 그 PDB를 `delivery\symbols\1.0.0\`에, 다르면
   "재현 불가"로 기록하고 그만둔다. `ReaderSerial.pdb`는 해당 없음(C++ 빌드는 결정적이지 않다 — PRD §7.5.3).
+
+**결과(2026-12-04)** — ① **보안인증 제출본**(`delivery\보안인증\1.0.0_20261201`, 커밋 `ccce37a` + KioskSim 제외 3곳): 제출 소스를
+`-p:KftcDistribution=true -p:KftcUpdateDisabled=false -p:SourceRevisionId=ccce37a`에 `-p:PathMap=<소스>\=<원래 빌드 경로>\`(PDB 경로가 exe에 박혀 해시에 들어간다)로
+빌드 → exe 2개 SHA-256 **일치** → `delivery\symbols\1.0.0_보안인증제출본_ccce37a\`. ② **12-04 설치 파일**(`KFTCTaxCAP_Setup_1.0.0.exe`, 제출 뒤 식별번호 커밋 `76ccaec`):
+innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe와 대조 불가 → `76ccaec`/`76ccaec-dirty` 두 후보를 `delivery\symbols\1.0.0_설치파일_후보_미검증\`에
+보관(README — 디버거는 GUID가 맞는 것만 쓴다). `delivery/symbols/`는 CP2 M-1 결정으로 `.gitignore` 예외(`b98b679`).
 
 ## CP2 확인 항목 (`checkpoint-reviewer`에 그대로 전달)
 1. `--crash-test`가 배포 빌드에서 완전히 꺼져 있고, 정식 인스턴스로 동작해 판정까지 이어지는가.
@@ -5414,3 +5420,39 @@ B-1 수명 규칙: 파서가 만든 필드는 `CardReadData`가 `PinnedChars`를
 - 회귀 하네스 전부(Phase 51 목록 + `--crash-report-test self`), `dotnet build` Debug/Release 경고 0/오류 0, manifest `requireAdministrator` 원복.
 - 문서: PRD §7(실측값 — 덤프 크기, `DumpCount` 기준, 레지스트리 보기), §5 #19~#22 상태, PRD §6 "Phase 59 완료 시" 항목, ROADMAP Phase 59 체크·완료 기록,
   이 문서 "검증 기록"·"다음 Phase 인계". 사용자에게 결과 보고 후 멈춘다(S4 — 세션 초기화 권장).
+
+## P59 검증 기록 (2026-12-07, 설치본 `-Dev -Version 1.0.1` `b98b679`, Win11 64비트 26300)
+
+- **설치**: 무인 설치(UAC 1회) → `HKLM64 …\LocalDumps\KFTCTaxCAP.exe`·`KFTCTaxCAP.Updater.exe`에 `DumpFolder`·`DumpType=2`·`DumpCount=3`,
+  `/reg:32`에는 없음, `Dump` 폴더 생성. 기존 설치(옛 테스트 1.0.3)는 설치 프로그램이 종료시킴.
+- **`--crash-test` 6종**(관리자 PowerShell 한 번으로 연속 실행, 각 다음 기동이 이전 것을 판정):
+
+| 종류 | 종료 코드 | 덤프 | 판정 |
+|---|---|---|---|
+| ui | e0434352 | 367.4MB | 충돌, KERNELBASE + ALERT |
+| thread | e0434352 | 368.8MB | 충돌 + ALERT |
+| av | c0000005 | 368.6MB | 충돌, ntdll.dll + ALERT |
+| native-thread | c0000005 | 368.5MB | 충돌, unknown + ALERT |
+| stackoverflow | c00000fd | 369.4MB | 충돌 + ALERT |
+| failfast | 80131623 | 368.5MB | 충돌 + ALERT |
+
+  판정 줄에 WER 1001의 임시 덤프 경로와 실제 `Dump\` 덤프 파일 경로가 함께 남는다. `DumpCount=3` — 6번 뒤 최근 3개만 남음.
+- **강제 종료**(`taskkill /f`) → "원인 기록 없음 — 강제 종료·WER 꺼짐 가능성" + ALERT. **로그오프**(사용자) → 종료 때 "Windows 로그오프로 앱 종료"
+  로그·표시 파일 `session-ending`, 다음 기동 "Windows 종료·로그오프 중 종료" `INFO`(ALERT 없음).
+- **소스 줄**: 사용자 VS 2022 — `KFTCTaxCAP.exe.3140.dmp`(failfast) + 기호 경로 `installer\dev_out\symbols\1.0.1` → `CrashTest.cs` 113줄, 호출 스택
+  `Crash` 36줄·`App.StartCrashTest` 1346줄. `scripts\analyze_dump.ps1`(이번에 추가, PRD §7.6.1)로 failfast·stackoverflow(106줄 반복)·native-thread(`0x1` ←
+  `BaseThreadInitThunk`) 확인. ui·av 덤프는 `DumpCount`로 밀려 VS 확인은 failfast로 대신함.
+- **제거**(무인) → 앱 종료, 표시 파일 삭제, 우리 두 키만 삭제(전역 `LocalDumps` 값 유지), `Dump` 폴더·덤프 유지. 재설치 뒤 기동에 판정 없음.
+  이 PC는 사용자 결정으로 1.0.1_dev 설치 상태로 둠.
+- **기동 시간**: "애플리케이션 기동 시작" → "8002 포트 리스닝" 0.16초(10:29:55.240 → .419), Phase 59 이전 0.12~0.14초와 같은 수준.
+- **회귀**: `--crash-report-test self` 종합 통과(⑩ 실제 이벤트 Application 320건/상한 500, 212ms — 대부분 이번 시험의 WER 1001), `--payment-flow-test`
+  통과 432·실패 0, `dotnet build` Release 경고 0/오류 0, manifest `requireAdministrator` 원복(`git checkout`) 뒤 Release 재빌드.
+- **미실측**: 업데이트 핸드오프(코드상 정상 종료와 같은 표시 파일 삭제 경로 — 사용자 결정으로 생략), `DumpCount` 실행 파일별/폴더 기준(우리 덤프만 있어 구분 불가),
+  Win7(장비 없음), 로딩창 exe 덤프(Updater `Program.cs:69`가 UI 예외를 삼킴 — 네이티브 충돌만 덤프, CP2 참고).
+- **참고**: 이벤트 조회 상한 500에 비해 30일 Application 320건 — 이 PC는 시험 때문에 많다. 현장에서 상한을 넘으면 최근 500건만 보며(PRD §7.4.2) 판정에는 이전 기동 이후 이벤트만 쓰므로 영향이 작다.
+
+## Phase 59 다음 인계
+
+- 열린 것: PRD §5 #22 `KFTC_GIRO.dll` PDB(외부 — PDB 생성 옵션 재빌드 요청), 8차 Phase 57에서 `ReaderSerial.dll`+`.pdb` 짝 반입(`make_installer`가 짝 검사), 다음 정식 배포는 csproj `<Version>` 1.0.1로 올린 뒤(1.0.0 그대로면 L-1 검사가 막는다).
+- 현장 덤프를 받으면: 덤프 경로만 받아 `scripts\analyze_dump.ps1`로 분석(PRD §7.6.1). 이 PC에 WinDbg(`Microsoft.WinDbg`)·innoextract 설치됨.
+- 메인 세션 초기화 권장(S4).

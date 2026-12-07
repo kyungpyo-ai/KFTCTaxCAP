@@ -603,20 +603,25 @@ Phase로 한다.
 **확정(2026-12-04)**: PRD §5 #19(`S13`, 충돌·원인 기록 없음만 알림), #20(`delivery\symbols\` 커밋). 범위는 ①덤프 ②판정 로그
 ③PDB 보관 + `--crash-test`(수집 bat·분석 안내 문서 제외). #21 — `ReaderSerial.pdb`는 다음 DLL 전달분(8차 Phase 57)부터 짝으로 받는다.
 
-- [ ] 설치 스크립트 — WER LocalDumps 값 2개 키(`KFTCTaxCAP.exe`·`KFTCTaxCAP.Updater.exe`, 64/32비트 보기), `Dump` 폴더, 제거 시 키 삭제 (PRD §7.3)
-- [ ] 실행 중 표시 파일 — 기동·정상 종료·`SessionEnding`, 중복 인스턴스 제외, 실패 무시 (PRD §7.4.1)
-- [ ] 다음 기동 때 판정 — 이벤트 로그(Application 1000/1026/1001, System 41/6008)·덤프 폴더 조회, 백그라운드 1회, 판정 4종 로그 (PRD §7.4.2),
+- [x] 설치 스크립트 — WER LocalDumps 값 2개 키(`KFTCTaxCAP.exe`·`KFTCTaxCAP.Updater.exe`, 64/32비트 보기), `Dump` 폴더, 제거 시 키 삭제 (PRD §7.3)
+- [x] 실행 중 표시 파일 — 기동·정상 종료·`SessionEnding`, 중복 인스턴스 제외, 실패 무시 (PRD §7.4.1)
+- [x] 다음 기동 때 판정 — 이벤트 로그(Application 1000/1026/1001, System 41/6008)·덤프 폴더 조회, 백그라운드 1회, 판정 4종 로그 (PRD §7.4.2),
       판정 자가검사 `--crash-report-test self`(가짜 이벤트)
-- [ ] `fault_alert_catalog.md` `S13` 반영 (PRD §5 #19 확정 뒤)
-- [ ] `make_installer.ps1` — `delivery\symbols\<버전>\` 보관(덮어쓰기 금지), `ReaderSerial.pdb` 짝 검사 (PRD §7.5)
-- [ ] 개발용 인자 `--crash-test ui|thread|av|native-thread|stackoverflow|failfast` (PRD §7.7)
-- [ ] 검증 — `-Dev` 설치본에서 6종 덤프·판정 줄·VS 소스 줄 확인, 강제 종료·로그오프·정상 종료·업데이트 핸드오프 판정, 기동 시간 비교 (PRD §7.7)
-- [ ] 문서 갱신 (PRD §6 "Phase 59 완료 시")
+- [x] `fault_alert_catalog.md` `S13` 반영 (PRD §5 #19 확정 뒤)
+- [x] `make_installer.ps1` — `delivery\symbols\<버전>\` 보관(덮어쓰기 금지), `ReaderSerial.pdb` 짝 검사 (PRD §7.5)
+- [x] 개발용 인자 `--crash-test ui|thread|av|native-thread|stackoverflow|failfast` (PRD §7.7)
+- [x] 검증 — `-Dev` 설치본에서 6종 덤프·판정 줄·VS 소스 줄 확인, 강제 종료·로그오프·정상 종료·업데이트 핸드오프 판정, 기동 시간 비교 (PRD §7.7)
+- [x] 문서 갱신 (PRD §6 "Phase 59 완료 시")
 
 **완료 기준**: `-Dev` 설치본에서 `--crash-test` 6종 모두 덤프가 남고, 다음 기동 때 "충돌" 판정 줄(모듈·예외 코드, C# 예외면 스택)이
 로그에 남으며, `delivery\symbols`(또는 `dev_out\symbols`)의 PDB로 Visual Studio에서 테스트 함수의 소스 줄이 보인다. 강제 종료·로그오프·
 정상 종료가 각각 맞게 판정된다. 평상시 추가 동작이 표시 파일 쓰기·삭제뿐임을 코드로 확인하고, 회귀 하네스 전부 통과,
 `dotnet build` 경고 0/오류 0. Win7 실기는 못 하면 사실대로 기록한다.
+
+**완료(2026-12-07)** — 커밋 `2727712`~`30d497b`. `-Dev -Version 1.0.1` 설치본(Win11 64비트)에서 6종 모두 덤프(약 370MB)·"충돌" 판정·`ALERT`,
+강제 종료 "원인 기록 없음"·로그오프 "세션 종료"(알림 없음), 제거 시 우리 키만 삭제, VS 2022 소스 줄(사용자)·덤프 분석 스크립트 `scripts\analyze_dump.ps1`(추가)로
+같은 결과. 회귀 `--crash-report-test self` 통과·`--payment-flow-test` 432/0. CP1·CP2 조건부 통과 → 지적 모두 반영. 1.0.0 PDB: 보안인증 제출본은
+해시 일치로 재생성, 12-04 설치 파일은 후보만(미검증). 미실측: 업데이트 핸드오프(사용자 결정 생략), Win7. 상세 PRD §7.7 실측 결과.
 
 ---
 
