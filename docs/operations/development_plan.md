@@ -5638,6 +5638,11 @@ innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe�
 - [ ] 감시 프로세스가 가진 핸들 중 앱에서 온 것이 없음(Sysinternals `handle.exe` 또는 `Get-Process` 핸들 수 비교 — 방법은 구현자가 기록), WER 창 여부 기록
 - [ ] `--watchdog-test self`·`--crash-report-test self`·`--payment-flow-test` 통과, 빌드 경고 0/오류 0, manifest 원복
 
+**중간 결과(2026-12-07, 커밋 전 V1 확인)** — `WatchdogLauncher.cs`·`WatchdogRunner.cs`·`App.xaml.cs` 배선·`S14`(카탈로그 먼저). 빌드 Debug/Release/배포 플래그 경고 0/오류 0,
+배포 빌드 `--watchdog` 감시 모드 동작, 테스트 프로세스(ping) 대기·기동 시각 불일치·인자 오류·없는 pid, 감시 쪽 로그 0줄, `--watchdog-test self` 123/123·`--crash-report-test self`·`--payment-flow-test` 432/0.
+**남은 것**: 뮤텍스가 필요한 실행 4항목(인자 없는 실행 2개, `--crash-test failfast` 재시작, taskkill 2종, 핸들·WER 창) — 사용자 세션의 설치본 인스턴스가 떠 있어 보류.
+구현이 정한 것: 앱 쪽 기동 시각도 `GetProcessTimes` 원값, 표시 파일 쓰기 성공 때만 감시 띄움, 위험 #5 `ERROR`는 `OpenProcess`가 `ERROR_INVALID_PARAMETER`(프로세스 없음)일 때만, 앱 쪽 INFO "[자동 재시작] 감시 프로세스 시작 — pid …" 추가.
+
 ### Opus 확인 포인트 (P60-2, V1)
 - 감시 분기가 `#if KFTC_DISTRIBUTION` 인자 버리기·`--tray` 처리보다 앞인지
 - `CreateProcess` 선언(x86, `CharSet.Unicode`, 환경 블록 이중 널 끝, `lpCommandLine` 쓰기 가능 버퍼)·핸들 누수

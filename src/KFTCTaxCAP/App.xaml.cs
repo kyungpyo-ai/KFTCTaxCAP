@@ -145,6 +145,18 @@ public partial class App : Application
     /// <summary>확인 결과를 처리했음 — 늦게 도착한 표시 요청을 무시한다.</summary>
     private bool _autoCheckFinished;
 
+    /// <summary>
+    /// Phase 60(docs/operations/PRD.md §8.2) — 이 프로세스가 감시 모드(<c>--watchdog</c>)로 떴음. <see cref="OnExit"/>·<see cref="OnSessionEnding"/>이
+    /// 로그·정리를 하지 않게 한다(감시는 앱이 살아 있는 동안 아무것도 쓰지 않는다 — 실수 ④).
+    /// </summary>
+    private bool _isWatchdog;
+
+    /// <summary>
+    /// Phase 60 — 감시 프로세스가 환경 변수로 넘긴 재시작 이력(기동 직후 읽고 환경 변수는 지운다). 없거나 형식 밖이면 <see cref="RestartHistory.Empty"/>.
+    /// 10분 창으로 정리해 두고, 이 앱이 띄우는 자기 감시 프로세스에 <c>at</c>만 넘긴다.
+    /// </summary>
+    private RestartHistory _restartHistory = RestartHistory.Empty;
+
     [System.Runtime.InteropServices.DllImport("user32.dll")]
     private static extern bool AllowSetForegroundWindow(int dwProcessId);
 
@@ -152,6 +164,17 @@ public partial class App : Application
 
     protected override void OnStartup(StartupEventArgs e)
     {
+        // Phase 60(docs/operations/PRD.md §8.2, development_plan 착수 전 확정 #5): 감시 모드는 맨 앞에서 갈라진다 — --tray 처리·배포본 인자 버리기(#if
+        // KFTC_DISTRIBUTION)·단일 인스턴스 뮤텍스·로그 싱크·리소스 병합보다 먼저(실수 ③: 뒤에 두면 배포본에서 감시가 정식 앱으로 떠 단일 인스턴스에
+        // 막혀 조용히 끝난다). 감시는 대상 pid가 끝나기를 백그라운드에서 기다리고(UI 스레드는 디스패처를 돌린다 — 로그오프를 막지 않음) 끝나면 Shutdown(0).
+        if (WatchdogRunner.IsWatchdogArgs(e.Args))
+        {
+            _isWatchdog = true;
+            ShutdownMode = ShutdownMode.OnExplicitShutdown;
+            WatchdogRunner.Start(e.Args, code => Dispatcher.BeginInvoke(new Action(() => Shutdown(code))));
+            return;
+        }
+
         // 배포본(KFTC_DISTRIBUTION — scripts/make_installer.ps1이 켠다, 2026-10-15)은 개발용 진단 인자를 전부
         // 무시하고 인자 없는 정상 기동과 똑같이 동작한다. 하네스 중에는 실 VAN 호출·반복 거래처럼 현장에서
         // 실수로 돌면 안 되는 것이 있고, 인자가 있으면 아래 단일 인스턴스 가드도 건너뛰기 때문이다.
@@ -216,7 +239,7 @@ public partial class App : Application
 
         // 2026-10-15(외부 업체 테스트 배포 전): 처리되지 않은 예외의 원인(종류·메시지·호출 위치)을 로그에 남긴다.
         // 그전에는 앱이 기록 없이 꺼졌다. 종료 동작은 바꾸지 않는다 — 기록만 하고, 죽을 예외는 예전처럼 죽는다.
-        // 죽은 뒤 자동 재실행(watchdog)은 후속 작업이다(docs/home_reader_setup/PRD_WPF.md §1.3).
+        // 오류로 죽은 뒤 자동 재시작은 감시 프로세스(--watchdog, Phase 60 — docs/operations/PRD.md §8)가 맡는다(StartAbnormalExitMonitoring에서 띄운다).
         RegisterUnhandledExceptionLogging();
 
         // Phase 22(docs/operations/development_plan.md P22-5, PRD.md §1.2): 90일 보관 정리를 앱 기동
@@ -238,6 +261,13 @@ public partial class App : Application
         // Phase 49(P49-2, 계약 C13): 로딩창 exe가 넘긴 "화면 준비" 이벤트 이름 — 기동 직후 읽고 이 프로세스 환경에서 바로 지운다(이 앱이 띄우는
         // 자식 프로세스 — 다음 업데이트의 로딩창 exe 등 — 가 지난 이름을 물려받지 않게). 진단 인자가 아니므로 배포본도 읽는다. Set은 화면 준비 뒤.
         _appReadyEventName = Services.Update.AppReadySignal.TakeFromEnvironment();
+
+        // Phase 60(PRD §8.2·§8.4, 실수 ②): 감시 프로세스가 넘긴 재시작 이력 — 같은 이유로 기동 직후 읽고 이 프로세스 환경에서 바로 지운다(이 앱이 띄우는
+        // 다른 자식 — 업데이트 로딩창 exe → 새 앱 — 가 물려받아 "자동 재시작으로 기동"이 잘못 찍히지 않게). 감시에서 온 값(exit 있음)일 때만 기동 줄.
+        _restartHistory = WatchdogLauncher.TakeRestartHistoryFromEnvironment().Prune(DateTime.UtcNow);
+        if (_restartHistory.IsValid && _restartHistory.LastExitCode is uint previousExitCode)
+            FileLogger.Info(LogCategory.App,
+                $"자동 재시작으로 기동(최근 10분 {_restartHistory.TimesUtc.Count}/{AutoRestartPolicy.Limit}회) — 이전 실행 종료 코드 {AutoRestartPolicy.FormatExitCode(previousExitCode)}");
 
         // Phase 59(PRD §7.4): 실행 중 표시 파일 — 정식 인스턴스(단일 인스턴스 확보)만. 이전 것을 먼저 읽고 새로 쓴다. 판정은 백그라운드 1회.
         StartAbnormalExitMonitoring();
@@ -1494,8 +1524,13 @@ public partial class App : Application
                 startLocal = self.StartTime;
             }
 
-            marker.WriteCurrent(pid, startLocal, AppVersionInfo.InformationalVersion);
+            bool markerWritten = marker.WriteCurrent(pid, startLocal, AppVersionInfo.InformationalVersion);
             _abnormalExitMarker = marker;
+
+            // Phase 60(PRD §8.2, 착수 전 확정 #2·#3): 표시 파일을 쓴 정식 인스턴스만 감시 프로세스를 띄운다(CreateProcess, 핸들 상속 없음).
+            // 표시 파일을 못 썼으면 감시가 판정할 근거가 없어 띄우지 않는다. 실패해도 앱은 그대로 동작한다(WARN은 런처가 남긴다).
+            if (markerWritten)
+                WatchdogLauncher.StartWatchdog(pid, _restartHistory);
 
             if (previous is not null)
                 System.Threading.Tasks.Task.Run(() => AbnormalExitReporter.JudgeAndReport(previous));
@@ -1513,6 +1548,12 @@ public partial class App : Application
     /// </summary>
     protected override void OnSessionEnding(SessionEndingCancelEventArgs e)
     {
+        if (_isWatchdog)
+        {
+            base.OnSessionEnding(e);
+            return;
+        }
+
         try
         {
             if (_abnormalExitMarker is not null)
@@ -1533,6 +1574,13 @@ public partial class App : Application
     /// <summary>Phase 12(P12-1)/Phase 14(P14-2/P14-3) — 앱 종료 시 리소스를 정리한다(PRD §9).</summary>
     protected override void OnExit(ExitEventArgs e)
     {
+        // Phase 60: 감시 모드는 아무것도 정리할 것이 없고 로그도 쓰지 않는다(실수 ④).
+        if (_isWatchdog)
+        {
+            base.OnExit(e);
+            return;
+        }
+
         // P22-6(PRD.md §1.5 경계 표 "앱 수명" — 종료).
         FileLogger.Info(LogCategory.App, "애플리케이션 종료 시작");
         _showWindowWait?.Unregister(null);

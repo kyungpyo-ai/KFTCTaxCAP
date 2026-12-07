@@ -8,7 +8,7 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// 전문에 실리지 않는다(§1.12.2 #2). 같은 클래스에 섞으면 그 계약이 흐려진다.
 ///
 /// 호출부에 <c>"S01"</c> 같은 리터럴을 흩지 않기 위해 이 한 지점에 모은다. 다음 번호는
-/// <c>S14</c>이다(§2.2, §4 — S12는 전표 출력 실패, docs/receipt_print Phase 34. S13은 이전 실행 비정상 종료, Phase 59).
+/// <c>S15</c>이다(§2.2, §4 — S12는 전표 출력 실패, docs/receipt_print Phase 34. S13은 이전 실행 비정상 종료, Phase 59. S14는 자동 재시작 중단, Phase 60).
 /// </summary>
 internal static class InternalFaultCodes
 {
@@ -60,4 +60,10 @@ internal static class InternalFaultCodes
     /// <b><c>FaultAlertJudge.OnCodeObserved</c>는 충돌·원인 기록 없음에서만 부른다</b>(<c>fault_alert_catalog.md</c> §2.2 비고).
     /// </summary>
     internal const string AbnormalExit = "S13";
+
+    /// <summary>
+    /// 자동 재시작 중단 — 10분에 3회 넘게 비정상 종료(docs/operations/PRD.md §8.1·§8.4, Phase 60). 감시 프로세스(<c>WatchdogRunner</c>)가
+    /// 앱이 끝난 뒤 판정 줄(<c>ERROR</c>)과 <c>FaultAlertJudge.OnCodeObserved</c>(<c>ALERT</c>, 즉시 <c>Y</c>)로 남긴다(fault_alert_catalog.md §2.2).
+    /// </summary>
+    internal const string AutoRestartLimit = "S14";
 }
