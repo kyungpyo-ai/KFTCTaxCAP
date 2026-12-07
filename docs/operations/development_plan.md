@@ -4,7 +4,7 @@
 > 끝인지)**. 실제 코드 작성은 이 문서의 Task를 순서대로 따라간다.
 >
 > Phase 22(완료) · Phase 23(완료) · Phase 24(완료) · Phase 25(완료, 2026-09-03) ·
-> **Phase 27(완료, 2026-09-15)** · **Phase 31(계획 수립, 2026-09-28)** · Phase 51(완료) · Phase 59(완료, 2026-12-07) · **Phase 60(계획 수립, 2026-12-07)**.
+> **Phase 27(완료, 2026-09-15)** · **Phase 31(계획 수립, 2026-09-28)** · Phase 51(완료) · Phase 59(완료, 2026-12-07) · Phase 60(완료, 2026-12-07).
 > 2차 범위에서 확정한 방식대로(2026-08-20 사용자 확정) **한 Phase씩 착수 직전에 작성**한다.
 >
 > Phase 26은 2차 범위(`docs/payment_relay/development_plan.md`)에 있다 — 번호가 25 → 27로 이어지는
@@ -5750,3 +5750,18 @@ innoextract 1.9가 이 Inno 형식(로더 revision 2)을 못 읽어 안의 exe�
 - 문서: PRD §8(실측 — 메모리·종료 코드·WER 창 여부, 확정 #2~#5 반영 문구), §5 #23 상태, PRD §6에 "Phase 60 완료 시" 항목 추가·처리, PRD §7 관련 문구(감시 프로세스가 2개째 `KFTCTaxCAP.exe`임),
   `docs/home_reader_setup/PRD_WPF.md` §1.3 "watchdog은 아직 없다" 문구 갱신, `App.xaml.cs` `:216` 주석("자동 재실행은 후속 작업"), CLAUDE.md Phase 번호 목록(3차에 60),
   ROADMAP Phase 60 체크·완료 기록(위험 ③ 보안인증은 무관으로 확정됨), 이 문서 "검증 기록"·"다음 Phase 인계". 사용자에게 결과 보고 후 멈춘다(S4 — 세션 초기화 권장).
+
+### P60-6 회귀 (2026-12-07 14:39~14:48, Release·asInvoker 임시 → 원복, 커밋 `a7c4ff8` 작업 트리)
+
+빌드 Debug/Release 경고 0/오류 0. `--payment-flow-test` 432/0 · `--memscan-test scanner` 종합 통과 · `self` 60/0 · `--memory-clear-test` 10/0 · `--pos-client-resilience-test` 3종 통과 ·
+`--receipt-print-test self` 종합 통과 · keydown 128/0 · pin-encryption 26/0 · response-code 159/159 · log-file-reader 17/0 · secure-clear · random-value · realistic-value · field-chain · alert-dialog self 통과 ·
+`--crash-report-test self` 종합 통과 · `--watchdog-test self` 123/123 · `e2e` 57/57 · rtms self 138 · update self 120 · update-ui self 136 · update-auto self 80 · rtms mock 170 · update mock 149 · update-ui mock 75 · update-auto mock 78 — 전부 통과.
+실행하지 않음(Phase 51과 같음): `--memscan-test hw`·`--van-call-test`·`--pos-client-test`(실장비·실 VAN), `--repeat-transactions-test`. manifest `requireAdministrator` 원복 뒤 Release 재빌드.
+참고: 대부분의 하네스는 끝나도 스스로 종료하지 않는다(완료 줄을 보고 끝내야 한다 — 기존 동작).
+
+## Phase 60 다음 인계
+
+- 1.0.1에 담긴다(2026-12-07 사용자 — 1.0.1은 아직 배포 전, 새 번호 없음). 다음 정식 배포 때 csproj `<Version>`을 1.0.1로 올린다.
+- 이 PC 상태: `-Dev` 1.0.1(`213ae7d`) 설치·실행 중(작업 스케줄러 `--tray` 기동, 감시 붙음). `Dump\`에 시험 덤프 최근 3개.
+- 열린 것: Win7 실기(장비 없음), 작업 관리자 종료 코드 값 자체(안 켜짐으로 판정 확인), PC 재부팅 뒤 기동(로그오프·로그온으로 대신). CP1 L-2(감시 `S14` 쓰기와 다른 인스턴스 로그 경합, 드묾)·L-4(감시 덤프가 앱 덤프 한 칸 차지 가능) 기록만.
+

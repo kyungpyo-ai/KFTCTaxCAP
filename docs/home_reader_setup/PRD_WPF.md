@@ -20,7 +20,7 @@
   방식으로 진행하며, 요구사항은 **별도 PRD 문서**로 새로 정의한다 — 이 PRD는 UX/UI 구현까지가
   목표. 상세: 7장 안내, `ROADMAP.md` Phase 6 상단 안내.
 - 설치 프로그램(Inno Setup), 자동 업데이트(updater.exe), watchdog/crash dump 등 앱 인프라 — 후속 검토
-  - 2026-10-15 진행 상황: 설치 프로그램은 `installer/` + `scripts/make_installer.ps1`로 만들었고, 처리되지 않은 예외는 전역 처리기(`App.xaml.cs`)가 원인을 로그에 남긴다(종료 동작 자체는 바꾸지 않음). **watchdog(죽으면 자동 재실행)은 아직 없다** — 원본 `KFTCOneCAPDlg.cpp` `SpawnWatchdog`(종료코드 42=의도 종료, 43=재시작 요청) 방식 이식을 후속으로 미뤘다(사용자 결정). 자동 업데이트·crash dump도 미구현.
+  - 2026-10-15 진행 상황: 설치 프로그램은 `installer/` + `scripts/make_installer.ps1`로 만들었고, 처리되지 않은 예외는 전역 처리기(`App.xaml.cs`)가 원인을 로그에 남긴다(종료 동작 자체는 바꾸지 않음). ~~watchdog(죽으면 자동 재실행)은 아직 없다~~ → **2026-12-07 Phase 60에서 구현**(같은 exe 감시 모드 `--watchdog`, 일부러 끈 종료(종료 코드 0·1·`0xFFFFFFFF`, 표시 파일 없음, 로그오프)만 빼고 3초 뒤 트레이로 재시작, 10분 3회 — `docs/operations/PRD.md` §8) — 원본 `KFTCOneCAPDlg.cpp` `SpawnWatchdog`(종료코드 42=의도 종료, 43=재시작 요청) 방식 이식을 후속으로 미뤘다(사용자 결정). 자동 업데이트·crash dump도 미구현.
 
 ### 1.4 실행 환경 제약 (중요)
 - **Windows 7(SP1)부터 지원해야 함** → 런타임은 **.NET Framework 4.8**로 확정(.NET 6/8 등 최신 .NET은 Windows 7에서 아예 실행 불가). `ROADMAP.md` Phase 0 참고.
