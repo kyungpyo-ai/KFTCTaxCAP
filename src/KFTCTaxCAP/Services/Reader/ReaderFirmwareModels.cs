@@ -14,12 +14,14 @@ namespace KFTCTaxCAP.Services.Reader
         /// <summary>모델코드 길이 — 리더기 고유번호(모델코드 3 + YYMM 4 + 일련 4) 앞 3자리(PRD §2 표).</summary>
         internal const int ModelCodeLength = 3;
 
-        internal ReaderFirmwareInfo(string modelName, string serialNumber, string firmwareVersion, bool supportsXmodem)
+        /// <param name="firmwareVersionRaw">리더기가 준 F/W 4자리 그대로(로그용, Phase 56 P56-2). 생략하면 <paramref name="firmwareVersion"/>과 같다.</param>
+        internal ReaderFirmwareInfo(string modelName, string serialNumber, string firmwareVersion, bool supportsXmodem, string? firmwareVersionRaw = null)
         {
             ModelName = modelName ?? string.Empty;
             SerialNumber = serialNumber ?? string.Empty;
             FirmwareVersion = firmwareVersion ?? string.Empty;
             SupportsXmodem = supportsXmodem;
+            FirmwareVersionRaw = firmwareVersionRaw ?? FirmwareVersion;
         }
 
         /// <summary>H/W 모델명(인증식별번호 앞 12자리에서 '#' 패딩을 뗀 값).</summary>
@@ -31,8 +33,11 @@ namespace KFTCTaxCAP.Services.Reader
         /// <summary>모델코드 = 고유번호 앞 3자리(계산은 여기 한 곳, 2026-12-09 사용자 확정). 화면에 보이지 않는다 — Phase 56 서버 요청 <c>model_code</c>용. 고유번호가 3자리보다 짧으면 있는 만큼.</summary>
         internal string ModelCode => SerialNumber.Length <= ModelCodeLength ? SerialNumber : SerialNumber.Substring(0, ModelCodeLength);
 
-        /// <summary>F/W 버전 4자리 — 리더기 버전(비교 기준).</summary>
+        /// <summary>F/W 버전 4자리 — 리더기 버전(비교 기준). **앱 값**(첫째 자리 영문 → <c>0</c>, 예 <c>K212</c>→<c>0212</c> — <c>Protocol.Reader.ReaderFirmwareVersion</c>).</summary>
         internal string FirmwareVersion { get; }
+
+        /// <summary>리더기가 준 F/W 4자리 원래 값(예 <c>K212</c>). 로그용 — 화면·서버·비교에는 <see cref="FirmwareVersion"/>을 쓴다.</summary>
+        internal string FirmwareVersionRaw { get; }
 
         /// <summary>`CKMOD` 설정 결과에 'X'가 있으면 true(PRD §2 "'X' 방식 판정").</summary>
         internal bool SupportsXmodem { get; }
@@ -121,10 +126,15 @@ namespace KFTCTaxCAP.Services.Reader
         /// <summary>전송 뒤 리더기 버전이 목표와 다름.</summary>
         VersionMismatch,
         /// <summary>
-        /// 전송은 끝났지만 재부팅 대기 시간(<see cref="ReaderRestartWait.DefaultTimeout"/>) 안에 리더기가 `CKMOD`에 응답하지 않음(2026-12-10 사용자 확정).
+        /// 전송은 끝났지만 재부팅 확인 시간(<see cref="ReaderRestartWait.DefaultTimeout"/>) 안에 리더기가 재부팅을 마친 것을 확인하지 못함(마지막이 무응답, PRD §4-7).
         /// 알림창 대신 업데이트 창의 오류 블록(다시 시도 = 같은 반복 조회)으로 보인다.
         /// </summary>
         RestartNoResponse,
+        /// <summary>
+        /// 키오스크 고유번호(④ <c>term_unique_no</c>)가 없어 업데이트를 시작하지 않음(계약 C21, 사용자 확정 2026-12-10 — 앱 업데이트처럼 막는다).
+        /// 화면은 업데이트 명령 시작 때 먼저 막으므로 보통 오지 않는다(서비스의 방어선).
+        /// </summary>
+        NoKioskId,
     }
 
     /// <summary>결과(계약 C4) — 세 메서드가 같은 모양을 쓴다.</summary>

@@ -450,6 +450,39 @@ internal static class RtmsProtocolSelfTest
         Check("요청 ③ 버전 코드 형식 오류 예외", Throws(() => RtmsConstants.BuildDownloadPathAndQuery("1.0.4")), "ArgumentException");
         Check("요청 ④ term_unique_no 빈 값 예외",
             Throws(() => RtmsConstants.BuildConfirmPathAndQuery(new ConfirmRequest("", "0104", "1234567890", "010000160000GIRO"))), "ArgumentException");
+        // 프로그램 구분값(docs/reader_update/development_plan.md 계약 C9) — 앱은 기존 오버로드와 같은 문자열, 리더기는 model_code만 다르다.
+        var appConfirm = new ConfirmRequest("1234567890A", "0104", "1234567890", "010000160000GIRO");
+        Check("요청 C9 앱 구분값 = P92/1100, 기존 오버로드와 같은 ②③④",
+            RtmsProgram.App.ModelCode == "P92" && RtmsProgram.App.ProgTypeCode == "1100" && RtmsProgram.App.IsApp
+            && RtmsConstants.BuildVersionPathAndQuery(RtmsProgram.App, "0101") == versionQuery
+            && RtmsConstants.BuildDownloadPathAndQuery(RtmsProgram.App, "0104") == download
+            && ReferenceEquals(appConfirm.Program, RtmsProgram.App)
+            && RtmsConstants.BuildConfirmPathAndQuery(new ConfirmRequest(RtmsProgram.App, "1234567890A", "0104", "1234567890", "010000160000GIRO")) == confirm,
+            RtmsProgram.App.ToString());
+        RtmsProgram reader = RtmsProgram.Reader("SDR");
+        string readerVersion = RtmsConstants.BuildVersionPathAndQuery(reader, "1006");
+        string readerDownload = RtmsConstants.BuildDownloadPathAndQuery(reader, "1008");
+        string readerConfirm = RtmsConstants.BuildConfirmPathAndQuery(new ConfirmRequest(reader, "1234567890A", "1008", "1234567890", "010000160000GIRO"));
+        Check("요청 C9 리더기 ② model_code=SDR·1100",
+            readerVersion == "/tmstransfer/program/version?model_code=SDR&prog_type_code=1100&prog_ver_code=1006" && !reader.IsApp, readerVersion);
+        Check("요청 C9 리더기 ③ model_code=SDR·1100",
+            readerDownload == "/tmstransfer/program/download?model_code=SDR&prog_type_code=1100&prog_ver_code=1008", readerDownload);
+        Check("요청 C9 리더기 ④ model_code=SDR·1100, 나머지 식별값 그대로",
+            readerConfirm == "/tmstransfer/program/download/confirm?term_unique_no=1234567890A&model_code=SDR&prog_type_code=1100&prog_ver_code=1008&reg_no=1234567890&term_no=010000160000GIRO",
+            readerConfirm);
+        Check("요청 C9 리더기 모델코드 형식 오류 예외(2·4자리·기호·전각·공백·null)",
+            Throws(() => RtmsProgram.Reader("SD")) && Throws(() => RtmsProgram.Reader("SDR1")) && Throws(() => RtmsProgram.Reader("S-R"))
+            && Throws(() => RtmsProgram.Reader("SDＲ")) && Throws(() => RtmsProgram.Reader(" SD")) && Throws(() => RtmsProgram.Reader(null!))
+            && Throws(() => RtmsProgram.Reader("")),
+            "ArgumentException");
+        Check("요청 C9 리더기 버전 코드 형식은 앱과 같은 검사(숫자 4자리)",
+            Throws(() => RtmsConstants.BuildDownloadPathAndQuery(reader, "K212"))
+            && Throws(() => RtmsConstants.BuildConfirmPathAndQuery(new ConfirmRequest(reader, "1234567890A", "K212", "1234567890", "010000160000GIRO"))),
+            "ArgumentException");
+        Check("요청 C9 구분값 같음 판정(R10 = R10, R10 ≠ P92)",
+            RtmsProgram.Reader("R10").Equals(RtmsProgram.Reader("R10")) && !RtmsProgram.Reader("R10").Equals(RtmsProgram.App)
+            && RtmsProgram.Reader("P92").IsApp,
+            "Equals");
         Check("요청 상수 헤더 값",
             RtmsConstants.UserAgent == "TMSTRANSFER" && RtmsConstants.Accept == "application/json"
             && RtmsConstants.AcceptDownload == "multipart/form-data, application/json"

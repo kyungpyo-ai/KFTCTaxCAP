@@ -25,16 +25,17 @@ namespace KFTCTaxCAP.Services.Reader
         Task<ReaderFirmwareVersionsResult> GetVersionsAsync(CancellationToken ct);
 
         /// <summary>
-        /// 리더기 재부팅 대기 — `CKMOD`를 정상 응답이 올 때까지 일정 간격으로 반복한다(<see cref="ReaderRestartWait"/>, 2초 간격·최대 60초,
-        /// 2026-12-10 사용자 확정). 시간 안에 응답이 없으면 마지막 실패 결과를 돌려준다. <see cref="UpdateAsync"/>의 버전 확인 단계와
-        /// 그 시간 초과 뒤 업데이트 창의 다시 시도가 같이 쓴다.
+        /// 리더기 응답 대기 — 업데이트 창의 다시 시도·업데이트 성공 뒤 재조회가 쓴다(<see cref="ReaderRestartWait"/>, 3초 간격·최대 60초, Phase 56 계약 C13).
+        /// 실제 서비스는 <c>0x61</c> 첫 버전 응답을 기다린 뒤 `CKMOD`로 정보를 다시 읽고, 가짜 서비스는 `CKMOD`를 반복한다. 시간 안에 응답이 없으면 실패 결과를 돌려준다.
         /// </summary>
         Task<ReaderFirmwareInfoResult> WaitForReaderAsync(CancellationToken ct);
 
         /// <summary>
-        /// 내려받기 → 리더기 전송 → 버전 확인. 버전 확인은 <see cref="WaitForReaderAsync"/>로 재부팅을 기다린 뒤 F/W 버전을 목표와 비교한다 — 시간 초과면
-        /// <see cref="ReaderFirmwareUpdateOutcomeKind.RestartNoResponse"/>. 진행은 <paramref name="progress"/>로 Checking → Downloading(바이트 증가) → Transferring(바이트 증가)
-        /// → Verifying 순으로 보고한다. Transferring 진입 뒤에는 <paramref name="ct"/>를 무시한다.
+        /// 내려받기 → 리더기 전송 → 버전 확인. 버전 확인은 전송 직전 <c>0x61</c>로 저장한 업데이트 전 버전을 기준으로 재부팅 판정(<see cref="ReaderRestartWait"/>, PRD §4-7)을 한 뒤
+        /// F/W 버전을 목표와 비교한다 — 재부팅 뒤 무응답이면 <see cref="ReaderFirmwareUpdateOutcomeKind.RestartNoResponse"/>, 옛 버전·규칙 밖 버전만이면
+        /// <see cref="ReaderFirmwareUpdateOutcomeKind.VersionMismatch"/>. 성공이면 ④ 첫 시도 결과까지 Verifying에 머문 뒤 돌아온다(④ 실패여도 성공, 계약 C22).
+        /// 진행은 <paramref name="progress"/>로 Checking → Downloading(바이트 증가) → Transferring(바이트 증가) → Verifying 순으로 보고한다.
+        /// Transferring 진입 뒤에는 <paramref name="ct"/>를 무시한다.
         /// </summary>
         Task<ReaderFirmwareUpdateResult> UpdateAsync(string targetVersion, IProgress<ReaderFirmwareUpdateProgress>? progress, CancellationToken ct);
     }

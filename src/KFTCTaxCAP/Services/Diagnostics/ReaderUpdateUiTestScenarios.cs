@@ -263,7 +263,8 @@ internal static class ReaderUpdateUiTestScenarios
             // 운영처럼 창을 열기 전에 `CKMOD`를 끝내고 그 정보를 넘긴다(리더기 설정 화면이 하는 일 — R13에서 따로 검증).
             ReaderFirmwareInfo info = Service.CheckReaderAsync(CancellationToken.None).GetAwaiter().GetResult().Info
                                       ?? throw new InvalidOperationException("가짜 CKMOD 정보 없음");
-            Vm = new ReaderUpdateWindowViewModel(Service, "COM 03", info);
+            // 키오스크 고유번호는 고정 값(계약 C21 — 이 PC 가맹점 설정 레지스트리에 따라 결과가 달라지지 않게).
+            Vm = new ReaderUpdateWindowViewModel(Service, "COM 03", info, () => "123456789012");
             Vm.AlertRequested += (_, m) => { Alerts.Add(m); Events.Add("Alert:" + m.Kind); };
             Vm.QuestionRequested += (_, e) => { Questions.Add(e.Text); Events.Add("Question"); e.Accepted = AnswerYes; };
             Vm.ProgressWindowRequested += (_, _) =>
@@ -546,7 +547,7 @@ internal static class ReaderUpdateUiTestScenarios
     private static void SetupButtonFlow()
     {
         const string n = "R13";
-        Func<int, IReaderFirmwareUpdateService> saved = ReaderSetupViewModel.ReaderFirmwareUpdateServiceFactory;
+        Func<int, IReaderFirmwareUpdateService>? saved = ReaderSetupViewModel.ReaderFirmwareUpdateServiceFactory;
         try
         {
             foreach (FakeReaderFirmwareScenario scenario in new[] { FakeReaderFirmwareScenario.NotSupported, FakeReaderFirmwareScenario.ReaderNoResponse, FakeReaderFirmwareScenario.Normal })
@@ -637,7 +638,7 @@ internal static class ReaderUpdateUiTestScenarios
     private static void RestartWaitPolling()
     {
         const string n = "R15";
-        Check(n, "실제 값 2초 간격·최대 60초", ReaderRestartWait.DefaultInterval == TimeSpan.FromSeconds(2) && ReaderRestartWait.DefaultTimeout == TimeSpan.FromSeconds(60),
+        Check(n, "실제 값 3초 간격·최대 60초", ReaderRestartWait.DefaultInterval == TimeSpan.FromSeconds(3) && ReaderRestartWait.DefaultTimeout == TimeSpan.FromSeconds(60),
             $"{ReaderRestartWait.DefaultInterval.TotalSeconds}초/{ReaderRestartWait.DefaultTimeout.TotalSeconds}초");
 
         var rec = new Recorder();

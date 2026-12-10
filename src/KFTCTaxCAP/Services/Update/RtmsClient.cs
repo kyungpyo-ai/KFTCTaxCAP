@@ -103,13 +103,22 @@ internal sealed class RtmsClient
         return result;
     }
 
-    /// <summary>② 펌웨어 버전 확인 — <c>GET /tmstransfer/program/version?model_code=P92&amp;prog_type_code=1100&amp;prog_ver_code=…</c>(PRD §3.3).</summary>
-    internal async Task<RtmsResult<VersionResponse>> GetVersionAsync(string token, string currentProgVerCode, CancellationToken cancellationToken = default)
+    /// <summary>② 펌웨어 버전 확인 — 앱(<see cref="RtmsProgram.App"/>, <c>model_code=P92&amp;prog_type_code=1100</c>).</summary>
+    internal Task<RtmsResult<VersionResponse>> GetVersionAsync(string token, string currentProgVerCode, CancellationToken cancellationToken = default) =>
+        GetVersionAsync(RtmsProgram.App, token, currentProgVerCode, cancellationToken);
+
+    /// <summary>
+    /// ② 펌웨어 버전 확인 — <c>GET /tmstransfer/program/version?model_code=…&amp;prog_type_code=…&amp;prog_ver_code=…</c>(PRD §3.3).
+    /// <c>model_code</c>·<c>prog_type_code</c>는 <paramref name="program"/>에서(계약 C9). 판정·내역 일관성 검사·로그는 프로그램과 무관하게 같다.
+    /// </summary>
+    internal async Task<RtmsResult<VersionResponse>> GetVersionAsync(
+        RtmsProgram program, string token, string currentProgVerCode, CancellationToken cancellationToken = default)
     {
         const string api = "②";
+        RequireProgram(program);
         RequireToken(token);
         RequireVersionCode(currentProgVerCode, nameof(currentProgVerCode));
-        string path = RtmsConstants.BuildVersionPathAndQuery(currentProgVerCode);
+        string path = RtmsConstants.BuildVersionPathAndQuery(program, currentProgVerCode);
         RawResponse raw = await SendAsync(api, HttpMethod.Get, path, token, null, false, null, cancellationToken).ConfigureAwait(false);
         if (raw.Failure is not null)
         {
@@ -163,14 +172,21 @@ internal sealed class RtmsClient
     /// 본문을 조각으로 읽으며 <paramref name="progress"/>에 (받은 바이트, 전체 바이트 — 서버가 안 알려 주면 null)를 보고한다.
     /// 크기·해시 검증은 하지 않는다 — 호출자가 <see cref="DownloadVerifier.Verify"/>로 한다.
     /// </summary>
-    internal async Task<RtmsResult<DownloadParts>> DownloadAsync(
+    internal Task<RtmsResult<DownloadParts>> DownloadAsync(
         string token, string targetProgVerCode, IProgress<(long received, long? total)>? progress,
+        CancellationToken cancellationToken = default) =>
+        DownloadAsync(RtmsProgram.App, token, targetProgVerCode, progress, cancellationToken);
+
+    /// <summary>③ — <c>model_code</c>·<c>prog_type_code</c>는 <paramref name="program"/>에서(계약 C9). 그 밖은 위 오버로드(앱)와 같다.</summary>
+    internal async Task<RtmsResult<DownloadParts>> DownloadAsync(
+        RtmsProgram program, string token, string targetProgVerCode, IProgress<(long received, long? total)>? progress,
         CancellationToken cancellationToken = default)
     {
         const string api = "③";
+        RequireProgram(program);
         RequireToken(token);
         RequireVersionCode(targetProgVerCode, nameof(targetProgVerCode));
-        string path = RtmsConstants.BuildDownloadPathAndQuery(targetProgVerCode);
+        string path = RtmsConstants.BuildDownloadPathAndQuery(program, targetProgVerCode);
         RawResponse raw = await SendAsync(api, HttpMethod.Post, path, token, null, true, progress, cancellationToken)
             .ConfigureAwait(false);
         if (raw.Failure is not null)
@@ -191,7 +207,10 @@ internal sealed class RtmsClient
         return result;
     }
 
-    /// <summary>④ 펌웨어 업데이트 완료 — <c>POST /tmstransfer/program/download/confirm?…</c> 쿼리 문자열(PRD §3.5).</summary>
+    /// <summary>
+    /// ④ 펌웨어 업데이트 완료 — <c>POST /tmstransfer/program/download/confirm?…</c> 쿼리 문자열(PRD §3.5).
+    /// <c>model_code</c>·<c>prog_type_code</c>는 <see cref="ConfirmRequest.Program"/>에서(계약 C9).
+    /// </summary>
     internal async Task<RtmsOutcome> ConfirmAsync(string token, ConfirmRequest request, CancellationToken cancellationToken = default)
     {
         const string api = "④";
@@ -466,6 +485,12 @@ internal sealed class RtmsClient
             parts.Add(text);
         }
         return string.Join(" ← ", parts);
+    }
+
+    private static void RequireProgram(RtmsProgram program)
+    {
+        if (program is null)
+            throw new ArgumentNullException(nameof(program), "프로그램 구분값이 없음 — 앱은 RtmsProgram.App을 넘긴다");
     }
 
     private static void RequireToken(string token)

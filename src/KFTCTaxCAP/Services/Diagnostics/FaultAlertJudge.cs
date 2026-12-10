@@ -16,7 +16,8 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// 1행으로 묶은 <c>S03</c>(3곳)·<c>S11</c>(3곳)이 실제로는 서로 다른 실패 경로라 코드에서는 각각
 /// 별도 지점이다 — CP3 리뷰 §4에서 19곳으로 확정. 이후 범위에서 추가된 지점: Phase 59 <c>S13</c> 이전 실행 비정상 종료
 /// (<c>AbnormalExitMonitor.cs</c>의 <c>AbnormalExitReporter.Report</c> — 배선 <c>App.xaml.cs</c> <c>StartAbnormalExitMonitoring</c>, 충돌·원인 기록 없음에서만),
-/// Phase 60 <c>S14</c> 자동 재시작 중단(감시 프로세스 <c>WatchdogRunner</c> — 앱이 끝난 뒤 반복 제한에 걸렸을 때만)) — 이 메서드 자체를 다른 곳에서
+/// Phase 60 <c>S14</c> 자동 재시작 중단(감시 프로세스 <c>WatchdogRunner</c> — 앱이 끝난 뒤 반복 제한에 걸렸을 때만), Phase 56 <c>S15</c>·<c>S16</c> 리더기 펌웨어
+/// 전송 실패·재부팅 응답 없음(<c>ReaderFirmwareUpdateService</c>)) — 이 메서드 자체를 다른 곳에서
 /// 새로 호출하지 않는다(중복 판정 방지, <c>FileLogger.Write</c> 전역 후킹은 기각된 설계다).
 ///
 /// <b>카운터는 고정 1시간 버킷</b>(<see cref="InternalFaultAlertConditions.WindowHours"/>)이고
@@ -237,6 +238,9 @@ internal static class FaultAlertJudge
         InternalFaultCodes.AbnormalExit => AlertDecision.Immediate("이전 실행 비정상 종료"),
         // Phase 60(카탈로그 §2.2 2026-12-07) — 감시 프로세스(WatchdogRunner)가 앱이 끝난 뒤 반복 제한에 걸렸을 때만 부른다.
         InternalFaultCodes.AutoRestartLimit => AlertDecision.Immediate("자동 재시작 중단 — 반복 비정상 종료"),
+        // Phase 56(카탈로그 §2.2 2026-12-10) — ReaderFirmwareUpdateService가 -1701·재부팅 무응답에서만 부른다(업데이트 1회에 1번).
+        InternalFaultCodes.ReaderFirmwareTransferFailure => AlertDecision.Immediate("리더기 펌웨어 전송 실패"),
+        InternalFaultCodes.ReaderFirmwareRestartNoResponse => AlertDecision.Immediate("리더기 펌웨어 업데이트 뒤 재부팅 응답 없음"),
 
         // §2.2 — T
         InternalFaultCodes.ConnectionLimitExceeded =>

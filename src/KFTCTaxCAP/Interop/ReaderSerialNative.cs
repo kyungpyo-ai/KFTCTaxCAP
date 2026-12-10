@@ -92,6 +92,19 @@ namespace KFTCTaxCAP.Interop
         READER_ERR_INTERNAL = -1900,
 
         READER_ERR_PINPAD_NOT_SUPPORTED = -1400,
+
+        // Phase 56(P56-2) — vendor 샘플(ReaderSerialNative.cs)과 값을 맞춰 추가. -1500/-1600은 원래 DLL에 있던 값인데
+        // 이 enum에 빠져 로그 이름이 "UNKNOWN"으로 나가던 것이다(동작 영향 없음 — 이름 변환만 바뀐다).
+        // -1600은 Reader_FirmwareUpdateXmodem의 시작 전 거절(readerCallback 미등록)에도 쓰인다.
+        READER_ERR_SIGNPAD_NOT_SUPPORTED = -1500,
+        READER_ERR_READER_NOT_SUPPORTED = -1600,
+
+        // 2026-12-03 DLL — 펌웨어 업데이트(XMODEM). Reader_FirmwareUpdateXmodem만 반환한다
+        // (ReaderSerial.h, docs/reader_dll/오류코드정의서.md §3.10, API명세서.md §17).
+        READER_ERR_FW_MODE_REJECTED = -1700,       // 리더기가 XMMOD 거절 — outDetail = 1D 응답코드(숫자 아니면 -1)
+        READER_ERR_FW_TRANSFER_FAILED = -1701,     // 전송 실패(1D 무응답·'C' 없음·재전송 초과·리더기 CAN·포트 오류)
+        READER_ERR_FW_RESULT_UNCONFIRMED = -1702,  // 데이터는 다 보냈으나 EOT ACK 미확인 — 0x61로 버전 확인
+        READER_ERR_FW_USER_CANCELLED = -1703,      // Reader_FirmwareUpdateCancel로 취소
     }
 
     // ReaderSerial.h의 PinpadEventType과 값이 완전히 동일해야 한다.
@@ -167,6 +180,17 @@ namespace KFTCTaxCAP.Interop
         int dataLength,
         IntPtr userContext);
 
+    // ReaderSerial.h의 XMODEM_PROGRESS_CALLBACK과 동일(2026-12-03 DLL, Phase 56 P56-2에서 vendor 샘플 그대로 포팅).
+    // Reader_FirmwareUpdateXmodem을 호출한 스레드에서 DLL 락 없이 불린다 — 첫 통지 0, 마지막 통지 totalBytes,
+    // 그 사이 약 0.2초 이상 간격. 그 함수가 반환할 때까지 이 델리게이트 인스턴스를 필드에 붙잡아 둘 것
+    // (GC가 수거하면 네이티브 쪽이 해제된 thunk를 호출한다 — ReaderService._xmodemProgressCallback 참고).
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    internal delegate void XmodemProgressCallback(
+        int readerId,
+        int sentBytes,
+        int totalBytes,
+        IntPtr userContext);
+
     internal static class ReaderSerialNative
     {
         private const string DllName = "ReaderSerial.dll";
@@ -212,6 +236,24 @@ namespace KFTCTaxCAP.Interop
             byte commandCode,
             byte[]? data,
             int dataLength);
+
+        // 2026-12-03 DLL — 리더기 펌웨어 업데이트(XMODEM). vendor 샘플과 한 글자도 다르지 않다(Phase 56 P56-2 대조).
+        // 블로킹 — UI 스레드가 아닌 작업 스레드에서 호출할 것(ReaderService.FirmwareUpdateXmodemAsync). firmware 배열은
+        // 호출 동안 마샬러가 고정(pin)한다. 0D "05XMMOD" 송신부터 EOT까지 이 함수가 한다 — 앱은 XMMOD를
+        // Reader_SendCommand로 보내지 않는다. outDetail: -1700이면 1D 응답코드(숫자 아니면 -1), 그 외 0.
+        [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
+        internal static extern int Reader_FirmwareUpdateXmodem(
+            int readerId,
+            byte[] firmware,
+            int firmwareLength,
+            XmodemProgressCallback progress,
+            IntPtr userContext,
+            out int outDetail);
+
+        // 진행 중 업데이트 취소(즉시 반환, 업데이트 함수가 CAN 뒤 -1703). 진행 중이 아니면 COMMAND_NOT_ALLOWED.
+        // 전송 중 취소는 쓰지 않기로 했다(PRD §3.6, 2026-12-10) — 선언·래퍼만 두고 화면에 연결하지 않는다.
+        [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
+        internal static extern int Reader_FirmwareUpdateCancel(int readerId);
     }
 
     // vendor/ReaderSerial/CSharpSample의 ReaderResultToString/ReaderEventTypeToString을 그대로
@@ -239,6 +281,12 @@ namespace KFTCTaxCAP.Interop
                 case ReaderResult.READER_ERR_BUFFER_OVERFLOW: return nameof(ReaderResult.READER_ERR_BUFFER_OVERFLOW);
                 case ReaderResult.READER_ERR_INTERNAL: return nameof(ReaderResult.READER_ERR_INTERNAL);
                 case ReaderResult.READER_ERR_PINPAD_NOT_SUPPORTED: return nameof(ReaderResult.READER_ERR_PINPAD_NOT_SUPPORTED);
+                case ReaderResult.READER_ERR_SIGNPAD_NOT_SUPPORTED: return nameof(ReaderResult.READER_ERR_SIGNPAD_NOT_SUPPORTED);
+                case ReaderResult.READER_ERR_READER_NOT_SUPPORTED: return nameof(ReaderResult.READER_ERR_READER_NOT_SUPPORTED);
+                case ReaderResult.READER_ERR_FW_MODE_REJECTED: return nameof(ReaderResult.READER_ERR_FW_MODE_REJECTED);
+                case ReaderResult.READER_ERR_FW_TRANSFER_FAILED: return nameof(ReaderResult.READER_ERR_FW_TRANSFER_FAILED);
+                case ReaderResult.READER_ERR_FW_RESULT_UNCONFIRMED: return nameof(ReaderResult.READER_ERR_FW_RESULT_UNCONFIRMED);
+                case ReaderResult.READER_ERR_FW_USER_CANCELLED: return nameof(ReaderResult.READER_ERR_FW_USER_CANCELLED);
                 default: return "UNKNOWN";
             }
         }

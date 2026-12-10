@@ -1084,6 +1084,40 @@ public partial class App : Application
             else
                 FileLogger.Info("[reader-update-ui-test] 사용법: --reader-update-ui-test self");
         }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--reader-firmware-test")
+        {
+            // 개발/회귀 검증용(docs/reader_update/development_plan.md P56-2 확인, 최종 산출물 아님): 리더기 설정 전문(0D/1D) 조립·파서, F/W 버전 변환,
+            // 0x71 버전 추출, 가짜 펌웨어 엔드포인트 시나리오, 실제 엔드포인트의 포트 미개방 경로를 창·리더기 없이 검증한다. 모드는 self.
+            // P56-5가 --reader-update-test로 합칠 수 있다(ReaderFirmwareSelfTest.RunAll). UI는 홈 화면을 그대로 띄운다.
+            StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
+            if (args.Length > 1 && args[1].ToLowerInvariant() == "self")
+                System.Threading.Tasks.Task.Run(ReaderFirmwareSelfTest.RunAll);
+            else
+                FileLogger.Info("[reader-firmware-test] 사용법: --reader-firmware-test self");
+        }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--reader-update-test")
+        {
+            // 개발/회귀 검증용(docs/reader_update/development_plan.md 계약 C19·P56-5, 최종 산출물 아님): 리더기 펌웨어 업데이트 실제 서비스를 리더기·DLL 없이 검증한다.
+            // self = 전문·가짜 엔드포인트(P56-2) + 판정기·실제 서비스 × 프로세스 안 가짜 RTMS(P56-4) + 화면·종료 막기(C18·C20·C21),
+            // mock [포트] = 실제 서비스 × 가짜 엔드포인트 × 실제 가짜 서버(KFTCTaxCAP.RtmsMock — 먼저 실행, 기본 18080). UI는 홈 화면을 그대로 띄운다.
+            StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
+            string readerUpdateTestMode = args.Length > 1 ? args[1].ToLowerInvariant() : string.Empty;
+            if (readerUpdateTestMode == "self")
+            {
+                System.Threading.Tasks.Task.Run(ReaderUpdateTestHarness.RunSelf);
+            }
+            else if (readerUpdateTestMode == "mock"
+                     && (args.Length < 3 || (int.TryParse(args[2], System.Globalization.NumberStyles.None,
+                             System.Globalization.CultureInfo.InvariantCulture, out int parsedReaderMockPort) && parsedReaderMockPort is > 0 and <= 65535)))
+            {
+                int readerMockPort = args.Length >= 3 ? int.Parse(args[2], System.Globalization.CultureInfo.InvariantCulture) : 18080;
+                System.Threading.Tasks.Task.Run(() => ReaderUpdateTestHarness.RunMock(readerMockPort));
+            }
+            else
+            {
+                FileLogger.Info("[reader-update-test] 사용법: --reader-update-test self | --reader-update-test mock [포트(1~65535, 기본 18080)]");
+            }
+        }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--alert-dialog-test")
         {
             // 개발/회귀 검증용(docs/alert_dialog/development_plan.md P38-1/P38-4 완료 조건, 최종 산출물
@@ -1682,6 +1716,18 @@ public partial class App : Application
             return;
         }
 
+        // Phase 56(docs/reader_update/development_plan.md 계약 C20 ③) — Windows 종료·로그오프는 막지 못한다. 펌웨어 전송 중이면 로그 한 줄만 남긴다.
+        try
+        {
+            if (ReaderConnections?.IsAnyFirmwareUpdateRunning == true)
+                FileLogger.Warn(LogCategory.Reader,
+                    $"[펌웨어 전송 중] Windows {(e.ReasonSessionEnding == ReasonSessionEnding.Logoff ? "로그오프" : "종료")} — 전송 중({ReaderConnections.FirmwareUpdateRunningLabels})에 앱이 끝남(막지 못함). 리더기 전원을 껐다 켠 뒤 다시 업데이트해야 할 수 있음");
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Warn(LogCategory.App, $"[펌웨어 전송 중] 세션 종료 로그 실패(무시) — {ex.GetType().Name}: {ex.Message}");
+        }
+
         try
         {
             if (_abnormalExitMarker is not null)
@@ -1715,6 +1761,8 @@ public partial class App : Application
         _showWindowEvent?.Dispose();
         // P47-3: ④ 재전송 대기·--update-apply 엔진을 멈춘다(기다리지 않음 — 백그라운드라 프로세스 종료를 막지 않는다).
         _confirmReporter?.Stop();
+        // 8차 Phase 56(계약 C22): 리더기 펌웨어 ④ 보관소 — 아직 못 보낸 ④는 디스크에 남기지 않고 버린다(멈춤 로그에 남음).
+        Services.Reader.ReaderFirmwareConfirmHolder.Shared.StopAll("KFTCTaxCAP 종료(재시작하면 다시 보내지 않음)");
         _updateApplyCts?.Cancel();
         _autoCheckCts?.Cancel();
         PosServer?.Stop();

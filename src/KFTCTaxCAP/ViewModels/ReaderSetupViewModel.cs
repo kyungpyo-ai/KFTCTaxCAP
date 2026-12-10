@@ -188,8 +188,8 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
 
     // ===================== 액션 버튼 5종 × 2 (PRD 4.7) =====================
     // 초기화/상태체크/무결성체크는 P12-3/P12-4, 키다운로드는 Phase 24에서 실동작으로 배선됐다.
-    // 업데이트는 8차 범위(docs/reader_update/) — Phase 55부터 개발용 빌드는 리더기 업데이트 창을 연다(서비스는 Phase 57 전까지 가짜,
-    // development_plan.md 계약 C5). 배포본(KFTC_DISTRIBUTION)은 2026-12-01 사용자 결정대로 "준비 중" 안내만 띄운다(보안인증 심사에서
+    // 업데이트는 8차 범위(docs/reader_update/) — 개발용 빌드는 리더기 업데이트 창을 연다(Phase 56부터 실제 서비스,
+    // development_plan.md 계약 C17). 배포본(KFTC_DISTRIBUTION)은 2026-12-01 사용자 결정대로 "준비 중" 안내만 띄운다(보안인증 심사에서
     // 하지 않는 작업을 한 것처럼 보이지 않게) — CreateUpdateButton.
 
     public ReaderActionButtonViewModel Reader1InitButton { get; }
@@ -239,11 +239,25 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
     public event EventHandler<ReaderUpdate.ReaderUpdateWindowViewModel>? ReaderUpdateWindowRequested;
 
     /// <summary>
-    /// 리더기 번호 → 업데이트 서비스(인스턴스당 리더기 하나, 계약 C1). Phase 57 전까지는 가짜 정상 시나리오(계약 C5) — Phase 57에서 이 한 곳만
-    /// 실제 구현체로 바꾼다. 화면(ViewModels/ReaderUpdate)은 <see cref="IReaderFirmwareUpdateService"/>만 안다.
+    /// 리더기 번호 → 업데이트 서비스 바꿔 끼우기(인스턴스당 리더기 하나, 계약 C1) — 하네스(<c>--reader-update-ui-test</c>)만 쓴다. null(기본)이면 실제 서비스
+    /// (<see cref="CreateReaderFirmwareUpdateService"/>, Phase 56 계약 C17). 화면(ViewModels/ReaderUpdate)은 <see cref="IReaderFirmwareUpdateService"/>만 안다.
+    /// 가짜 서비스(<see cref="FakeReaderFirmwareUpdateService"/>)는 갤러리(<c>--reader-update-gallery</c>)·하네스용으로 남는다.
     /// </summary>
-    internal static Func<int, IReaderFirmwareUpdateService> ReaderFirmwareUpdateServiceFactory { get; set; } =
-        readerNumber => new FakeReaderFirmwareUpdateService(readerNumber, FakeReaderFirmwareScenario.Normal);
+    internal static Func<int, IReaderFirmwareUpdateService>? ReaderFirmwareUpdateServiceFactory { get; set; }
+
+    /// <summary>
+    /// Phase 56(계약 C17) — 리더기 번호 → 그 리더기의 <see cref="ReaderService"/>(앱 수명 소유자 <see cref="ReaderConnectionManager"/>) → 펌웨어 엔드포인트 → 실제 서비스.
+    /// 다른 액션 버튼과 같이 명령 전에 화면에 선택된 포트로 연결을 맞춘다(<see cref="ReaderConnectionManager.EnsureOpenForSelection"/>).
+    /// </summary>
+    private IReaderFirmwareUpdateService CreateReaderFirmwareUpdateService(int readerNumber, string port)
+    {
+        if (ReaderFirmwareUpdateServiceFactory is { } overrideFactory)
+            return overrideFactory(readerNumber);
+
+        ReaderService reader = readerNumber == 2 ? _connectionManager.Reader2 : _connectionManager.Reader1;
+        _connectionManager.EnsureOpenForSelection(reader, $"리더기{readerNumber}", port);
+        return ReaderFirmwareUpdateService.CreateDefault(readerNumber, new ReaderFirmwareEndpoint(reader));
+    }
 
     private ReaderActionButtonViewModel CreateUpdateButton(int readerNumber, Func<string> portAccessor)
     {
@@ -273,7 +287,21 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
             return;
         }
 
-        IReaderFirmwareUpdateService service = ReaderFirmwareUpdateServiceFactory(readerNumber);
+        IReaderFirmwareUpdateService service = CreateReaderFirmwareUpdateService(readerNumber, port);
+        try
+        {
+            await OpenReaderUpdateCoreAsync(readerNumber, port, button, service);
+        }
+        finally
+        {
+            // 업데이트 창(ShowDialog — 동기)이 닫힌 뒤 또는 창을 열지 않고 끝난 뒤 — ④ 재전송을 멈춘다(계약 C17, 서비스 수명 = 창 하나).
+            if (service is IDisposable disposable)
+                disposable.Dispose();
+        }
+    }
+
+    private async Task OpenReaderUpdateCoreAsync(int readerNumber, string port, ReaderActionButtonViewModel button, IReaderFirmwareUpdateService service)
+    {
         FileLogger.Info(LogCategory.Reader, $"[ReaderSetup] 리더기{readerNumber} 업데이트 — 리더기 확인 시작(포트 {port})");
         ReaderFirmwareInfoResult check;
         try

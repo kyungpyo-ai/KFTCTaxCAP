@@ -20,6 +20,9 @@ internal static class ReaderUpdateGallery
 {
     private const string GalleryPort = "COM 03";
 
+    /// <summary>키오스크 고유번호 고정 값(계약 C21 — 이 PC 가맹점 설정과 무관하게 갤러리에서 업데이트 흐름을 볼 수 있게).</summary>
+    private const string GalleryKioskId = "123456789012";
+
     /// <summary>낮은 화면 흉내 창의 높이 상한(DIP).</summary>
     private const double SmallScreenMaxHeight = 760;
 
@@ -40,7 +43,7 @@ internal static class ReaderUpdateGallery
         for (int i = 0; i < windows.Length; i++)
         {
             var service = new FakeReaderFirmwareUpdateService(1, windows[i].Scenario, queryDelay: zero, stageDelay: TimeSpan.FromSeconds(3));
-            var viewModel = new ReaderUpdateWindowViewModel(service, GalleryPort, CheckedInfo(service));
+            var viewModel = new ReaderUpdateWindowViewModel(service, GalleryPort, CheckedInfo(service), () => GalleryKioskId);
             var window = new ReaderUpdateWindow(viewModel)
             {
                 WindowStartupLocation = WindowStartupLocation.Manual,
@@ -56,7 +59,7 @@ internal static class ReaderUpdateGallery
         // 창 자신의 Loaded(작업 영역으로 상한 계산) 뒤에 덮어쓴다.
         {
             var service = new FakeReaderFirmwareUpdateService(1, FakeReaderFirmwareScenario.NormalManyVersions, queryDelay: zero, stageDelay: TimeSpan.FromSeconds(3));
-            var viewModel = new ReaderUpdateWindowViewModel(service, GalleryPort, CheckedInfo(service));
+            var viewModel = new ReaderUpdateWindowViewModel(service, GalleryPort, CheckedInfo(service), () => GalleryKioskId);
             var window = new ReaderUpdateWindow(viewModel)
             {
                 WindowStartupLocation = WindowStartupLocation.Manual,

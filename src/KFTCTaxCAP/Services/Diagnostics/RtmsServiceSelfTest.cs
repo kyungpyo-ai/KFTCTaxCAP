@@ -188,6 +188,55 @@ internal static class RtmsServiceSelfTest
         }
     }
 
+    /// <summary>
+    /// 계약 C9 — 앱 기존 오버로드와 <see cref="RtmsProgram.App"/> 오버로드가 같은 요청 첫 줄을 보내고, 리더기(<c>SDR</c>)는 <c>model_code</c>만 다른지
+    /// 루프백 응답기가 받은 요청 첫 줄로 확인한다. ② 리더기는 응답 판정(성공·버전 4자리 코드)도 앱과 같은지 본다.
+    /// </summary>
+    private static void RunProgramRequestLineCases()
+    {
+        const string versionOk = "{\"respCode\":\"000\",\"respMessage\":\"정상\",\"latestProgVerCode\":\"1008\",\"progTypeName\":\"리더기\"," +
+                                 "\"updateList\":[{\"progVerCode\":\"1008\",\"progSummary\":\"s\",\"progDetail\":\"d\"}]}";
+        const string confirmOk = "{\"respCode\":\"000\",\"respMessage\":\"정상\"}";
+        RtmsProgram reader = RtmsProgram.Reader("SDR");
+        var cases = new (string Name, string Body, Func<RtmsClient, (bool ok, string detail)> Call, string ExpectedLine)[]
+        {
+            ("② 앱 기존 오버로드", versionOk, c => Summ(c.GetVersionAsync("eyJ.test.token", "0101").GetAwaiter().GetResult().Outcome),
+                "GET /tmstransfer/program/version?model_code=P92&prog_type_code=1100&prog_ver_code=0101 HTTP/1.1"),
+            ("② 앱 RtmsProgram.App", versionOk, c => Summ(c.GetVersionAsync(RtmsProgram.App, "eyJ.test.token", "0101").GetAwaiter().GetResult().Outcome),
+                "GET /tmstransfer/program/version?model_code=P92&prog_type_code=1100&prog_ver_code=0101 HTTP/1.1"),
+            ("② 리더기 SDR(응답 판정·4자리 코드 같음)", versionOk, c =>
+                {
+                    var r = c.GetVersionAsync(reader, "eyJ.test.token", "1006").GetAwaiter().GetResult();
+                    bool ok = r.Outcome.IsSuccess && r.Value is VersionResponse v && v.LatestVerCode == "1008"
+                              && v.Updates.Count == 1 && v.Updates[0].VerCode == "1008";
+                    return (ok, r.Outcome.ToString());
+                },
+                "GET /tmstransfer/program/version?model_code=SDR&prog_type_code=1100&prog_ver_code=1006 HTTP/1.1"),
+            ("③ 앱 기존 오버로드", confirmOk, c => (true, c.DownloadAsync("eyJ.test.token", "0104", null).GetAwaiter().GetResult().Outcome.ToString()),
+                "POST /tmstransfer/program/download?model_code=P92&prog_type_code=1100&prog_ver_code=0104 HTTP/1.1"),
+            ("③ 리더기 SDR", confirmOk, c => (true, c.DownloadAsync(reader, "eyJ.test.token", "1008", null).GetAwaiter().GetResult().Outcome.ToString()),
+                "POST /tmstransfer/program/download?model_code=SDR&prog_type_code=1100&prog_ver_code=1008 HTTP/1.1"),
+            ("④ 앱 기존 생성자", confirmOk, c => Summ(c.ConfirmAsync("eyJ.test.token",
+                    new ConfirmRequest("12345678901", "0104", "2208201439", "010000160000GIRO")).GetAwaiter().GetResult()),
+                "POST /tmstransfer/program/download/confirm?term_unique_no=12345678901&model_code=P92&prog_type_code=1100&prog_ver_code=0104&reg_no=2208201439&term_no=010000160000GIRO HTTP/1.1"),
+            ("④ 리더기 SDR(UpdateIdentity 식별값 그대로)", confirmOk, c => Summ(c.ConfirmAsync("eyJ.test.token",
+                    UpdateIdentity.CreateConfirmRequest(reader, "123456789012", "1008")!).GetAwaiter().GetResult()),
+                "POST /tmstransfer/program/download/confirm?term_unique_no=12345678902&model_code=SDR&prog_type_code=1100&prog_ver_code=1008&reg_no=2208201439&term_no=010000160000GIRO HTTP/1.1"),
+        };
+        foreach (var c in cases)
+        {
+            RunNoThrow($"클라이언트 C9 요청 첫 줄 — {c.Name}", () =>
+            {
+                using var stub = RawHttpStub.Start(async st => await st.WriteHttpAsync(200, "application/json;charset=UTF-8", c.Body));
+                var (ok, detail) = c.Call(Client(stub, 3, 3));
+                string? line = stub.RequestLine;
+                return (ok && line == c.ExpectedLine, $"{line ?? "(요청 없음)"} | {detail}");
+            });
+        }
+
+        static (bool ok, string detail) Summ(RtmsOutcome o) => (o.IsSuccess, o.ToString());
+    }
+
     private static DownloadParts Parts(string length, string hash, ArraySegment<byte> file) => new("test.zip", length, hash, file);
 
     // ------------------------------------------------------------------
@@ -223,6 +272,9 @@ internal static class RtmsServiceSelfTest
 
         // 1-b) ② 내역 일관성(PRD §3.3 "내역 일관성", Phase 48 CP2) — 현재 0101로 요청, 루프백 응답기가 ② JSON을 돌려준다.
         RunVersionConsistencyCases();
+
+        // 1-c) 프로그램 구분값(docs/reader_update/development_plan.md 계약 C9) — 실제로 나간 요청 첫 줄을 비교한다.
+        RunProgramRequestLineCases();
 
         // 2) HTTP 500 + JSON respCode — 본문을 버리지 않고 판정(EnsureSuccessStatusCode 없음).
         RunNoThrow("클라이언트 HTTP 500 + JSON respCode 901 → Rejected", () =>
@@ -449,8 +501,12 @@ internal static class RtmsServiceSelfTest
         private readonly TcpListener _listener;
         private readonly CancellationTokenSource _cts = new();
         private NetworkStream? _stream;
+        private volatile string? _requestLine;
 
         private RawHttpStub(TcpListener listener) => _listener = listener;
+
+        /// <summary>받은 요청의 첫 줄(예: <c>GET /경로?쿼리 HTTP/1.1</c>) — 스크립트가 응답을 쓰기 전에 채워진다. 받기 전이면 null.</summary>
+        internal string? RequestLine => _requestLine;
 
         internal string BaseUrl => "http://127.0.0.1:" + ((IPEndPoint)_listener.LocalEndpoint).Port;
 
@@ -467,7 +523,7 @@ internal static class RtmsServiceSelfTest
                 {
                     using TcpClient client = await listener.AcceptTcpClientAsync().ConfigureAwait(false);
                     stub._stream = client.GetStream();
-                    await ReadRequestAsync(stub._stream).ConfigureAwait(false);
+                    stub._requestLine = await ReadRequestAsync(stub._stream).ConfigureAwait(false);
                     await script(stub).ConfigureAwait(false);
                     await stub._stream.FlushAsync().ConfigureAwait(false);
                     client.Client.Shutdown(SocketShutdown.Send);
@@ -506,14 +562,15 @@ internal static class RtmsServiceSelfTest
             }
         }
 
-        private static async Task ReadRequestAsync(NetworkStream stream)
+        /// <summary>요청 헤더(+본문)를 읽고 요청 첫 줄을 돌려준다. 헤더 끝 전에 끊기면 null.</summary>
+        private static async Task<string?> ReadRequestAsync(NetworkStream stream)
         {
             var header = new StringBuilder();
             var one = new byte[1];
             while (!header.ToString().EndsWith("\r\n\r\n", StringComparison.Ordinal))
             {
                 if (await stream.ReadAsync(one, 0, 1).ConfigureAwait(false) == 0)
-                    return;
+                    return null;
                 header.Append((char)one[0]);
             }
 
@@ -533,6 +590,10 @@ internal static class RtmsServiceSelfTest
                     }
                 }
             }
+
+            string text = header.ToString();
+            int end = text.IndexOf("\r\n", StringComparison.Ordinal);
+            return end < 0 ? text : text.Substring(0, end);
         }
 
         public void Dispose()

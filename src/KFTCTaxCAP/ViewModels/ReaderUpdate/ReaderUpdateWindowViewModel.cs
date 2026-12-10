@@ -7,6 +7,7 @@ using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 using KFTCTaxCAP.Services.Diagnostics;
 using KFTCTaxCAP.Services.Reader;
+using KFTCTaxCAP.Services.Update;
 using KFTCTaxCAP.ViewModels.Alerts;
 using KFTCTaxCAP.ViewModels.Update;
 
@@ -76,6 +77,7 @@ public sealed partial class ReaderUpdateWindowViewModel : ObservableObject
     public const int MaxOlderEntries = MaxVisibleEntries - 1;
 
     private readonly IReaderFirmwareUpdateService _service;
+    private readonly Func<string?> _readKioskId;
     private CancellationTokenSource? _loadCts;
     private CancellationTokenSource? _updateCts;
     private bool _loadInProgress;
@@ -94,9 +96,11 @@ public sealed partial class ReaderUpdateWindowViewModel : ObservableObject
     /// <param name="service">리더기 하나를 맡은 서비스(리더기 번호는 서비스가 안다).</param>
     /// <param name="portLabel">부제에 보일 포트(<c>COM 03</c>).</param>
     /// <param name="info">창을 열기 전에 확인한 리더기 정보(`CKMOD` 성공, XMODEM 지원 — PRD §5.1).</param>
-    internal ReaderUpdateWindowViewModel(IReaderFirmwareUpdateService service, string portLabel, ReaderFirmwareInfo info)
+    /// <param name="readKioskId">키오스크 고유번호 읽기(계약 C21). null이면 운영 값(<see cref="UpdateWindowViewModel.DefaultReadKioskId"/> — 가맹점 설정 레지스트리).</param>
+    internal ReaderUpdateWindowViewModel(IReaderFirmwareUpdateService service, string portLabel, ReaderFirmwareInfo info, Func<string?>? readKioskId = null)
     {
         _service = service ?? throw new ArgumentNullException(nameof(service));
+        _readKioskId = readKioskId ?? UpdateWindowViewModel.DefaultReadKioskId;
         PortLabel = portLabel ?? string.Empty;
         _info = info ?? throw new ArgumentNullException(nameof(info));
     }
@@ -340,7 +344,7 @@ public sealed partial class ReaderUpdateWindowViewModel : ObservableObject
                 ReaderFirmwareInfoResult check;
                 try
                 {
-                    // 재부팅 대기와 같은 반복 조회(2초 간격·최대 60초, 2026-12-10) — 성공 직후에는 첫 시도에 끝난다.
+                    // 재부팅 대기와 같은 반복 조회(3초 간격·최대 60초, 2026-12-10) — 성공 직후에는 첫 시도에 끝난다.
                     check = await _service.WaitForReaderAsync(ct);
                 }
                 catch (Exception ex)
@@ -712,6 +716,24 @@ public sealed partial class ReaderUpdateWindowViewModel : ObservableObject
             return;
         string current = ComparisonCurrentVersion ?? string.Empty;
         bool isDowngrade = CompareVersions(target, current) < 0;
+
+        // 키오스크 고유번호(계약 C21, 사용자 확정 2026-12-10 — 앱 업데이트 UpdateWindowViewModel과 같은 기준·문구). 없으면 확인창 없이 Error 알림창.
+        string? kioskId;
+        try
+        {
+            kioskId = _readKioskId();
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Error(LogCategory.Reader, $"[리더기{ReaderNumber} 업데이트 창] 키오스크 고유번호 읽기 실패 — {ex.GetType().Name}: {ex.Message}");
+            kioskId = null;
+        }
+        if (UpdateIdentity.ToPosUniqueNo(kioskId) is null)
+        {
+            FileLogger.Warn(LogCategory.Reader, $"[리더기{ReaderNumber} 업데이트 창] 키오스크 고유번호 빈 값 — 업데이트하지 않음(확인창 안 띄움)");
+            AlertRequested?.Invoke(this, new AlertMessage(AlertKind.Error, UpdateMessages.NoKioskIdMessage));
+            return;
+        }
 
         var question = new ReaderUpdateQuestionEventArgs(ReaderUpdateMessages.ConfirmQuestion(ReaderNumber, target, isDowngrade));
         QuestionRequested?.Invoke(this, question);

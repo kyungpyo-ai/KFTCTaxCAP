@@ -139,8 +139,15 @@
                                           StrokeStartLineCap="Round" StrokeEndLineCap="Round"/>
                                 </Canvas>
                             </Viewbox>
-                            <TextBlock Text="{Binding Footer}" Style="{StaticResource UpdateProgressTextStyle}" VerticalAlignment="Center"
-                                       FontSize="{StaticResource UpdateProgressFooterFontSize}" Foreground="{StaticResource SubTextBrush}"/>
+                            <!-- 둘째 줄 "펌웨어 크기에 따라 약 30초~4분 걸립니다"는 리더기 전송 단계에서만(계약 C18). 그때는 취소 버튼이 Hidden이고
+                                 두 줄 높이가 버튼 높이 안에 들어가 카드 높이가 바뀌지 않는다. -->
+                            <StackPanel VerticalAlignment="Center">
+                                <TextBlock Text="{Binding Footer}" Style="{StaticResource UpdateProgressTextStyle}"
+                                           FontSize="{StaticResource UpdateProgressFooterFontSize}" Foreground="{StaticResource SubTextBrush}"/>
+                                <TextBlock Text="{Binding TransferHint}" Style="{StaticResource UpdateProgressTextStyle}"
+                                           FontSize="{StaticResource UpdateProgressFooterFontSize}" Foreground="{StaticResource SubTextBrush}"
+                                           Visibility="{Binding ShowsTransferHint, Converter={StaticResource BoolToVisibility}}"/>
+                            </StackPanel>
                         </StackPanel>
                     </DockPanel>
                 </Border>

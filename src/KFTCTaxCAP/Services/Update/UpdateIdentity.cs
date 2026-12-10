@@ -4,7 +4,7 @@ namespace KFTCTaxCAP.Services.Update;
 
 /// <summary>
 /// RTMS API에 보내는 단말 식별값(docs/app_update/PRD.md §3.2·§3.5, development_plan.md P46-2). 고정값은 모두 사용자 확정·지정값이며
-/// 출처를 항목마다 남긴다. <c>model_code</c>·<c>prog_type_code</c>는 API 계약 고정값이라 <see cref="RtmsConstants"/>에 있다.
+/// 출처를 항목마다 남긴다. <c>model_code</c>·<c>prog_type_code</c>는 프로그램 구분값 <see cref="RtmsProgram"/>에 있다.
 /// </summary>
 internal static class UpdateIdentity
 {
@@ -38,10 +38,17 @@ internal static class UpdateIdentity
         return trimmed.Substring(0, 10) + trimmed[11];
     }
 
-    /// <summary>④ 완료 보고 요청 값. 키오스크 고유번호가 비었으면 null.</summary>
-    internal static ConfirmRequest? CreateConfirmRequest(string? kioskId, string installedProgVerCode)
+    /// <summary>④ 완료 보고 요청 값(앱 — <see cref="RtmsProgram.App"/>). 키오스크 고유번호가 비었으면 null.</summary>
+    internal static ConfirmRequest? CreateConfirmRequest(string? kioskId, string installedProgVerCode) =>
+        CreateConfirmRequest(RtmsProgram.App, kioskId, installedProgVerCode);
+
+    /// <summary>
+    /// ④ 완료 보고 요청 값 — <c>model_code</c>·<c>prog_type_code</c>는 <paramref name="program"/>에서, 나머지 식별값(<c>term_unique_no</c>·<c>reg_no</c>·<c>term_no</c>)은
+    /// 앱과 같다(docs/reader_update/PRD.md §4.1). 키오스크 고유번호가 비었으면 null.
+    /// </summary>
+    internal static ConfirmRequest? CreateConfirmRequest(RtmsProgram program, string? kioskId, string installedProgVerCode)
     {
         string? posUniqueNo = ToPosUniqueNo(kioskId);
-        return posUniqueNo is null ? null : new ConfirmRequest(posUniqueNo, installedProgVerCode, RegNo, TermNo);
+        return posUniqueNo is null ? null : new ConfirmRequest(program, posUniqueNo, installedProgVerCode, RegNo, TermNo);
     }
 }

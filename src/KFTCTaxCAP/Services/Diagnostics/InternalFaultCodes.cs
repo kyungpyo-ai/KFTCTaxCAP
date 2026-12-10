@@ -8,7 +8,8 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// 전문에 실리지 않는다(§1.12.2 #2). 같은 클래스에 섞으면 그 계약이 흐려진다.
 ///
 /// 호출부에 <c>"S01"</c> 같은 리터럴을 흩지 않기 위해 이 한 지점에 모은다. 다음 번호는
-/// <c>S15</c>이다(§2.2, §4 — S12는 전표 출력 실패, docs/receipt_print Phase 34. S13은 이전 실행 비정상 종료, Phase 59. S14는 자동 재시작 중단, Phase 60).
+/// <c>S17</c>이다(§2.2, §4 — S12는 전표 출력 실패, docs/receipt_print Phase 34. S13은 이전 실행 비정상 종료, Phase 59. S14는 자동 재시작 중단, Phase 60.
+/// S15·S16은 리더기 펌웨어 업데이트, docs/reader_update Phase 56).
 /// </summary>
 internal static class InternalFaultCodes
 {
@@ -66,4 +67,17 @@ internal static class InternalFaultCodes
     /// 앱이 끝난 뒤 판정 줄(<c>ERROR</c>)과 <c>FaultAlertJudge.OnCodeObserved</c>(<c>ALERT</c>, 즉시 <c>Y</c>)로 남긴다(fault_alert_catalog.md §2.2).
     /// </summary>
     internal const string AutoRestartLimit = "S14";
+
+    /// <summary>
+    /// 리더기 펌웨어 전송 실패 — DLL <c>Reader_FirmwareUpdateXmodem</c>이 -1701(<c>READER_ERR_FW_TRANSFER_FAILED</c>)을 돌려줌
+    /// (docs/reader_update/PRD.md §3.6·§4-8, development_plan.md 계약 C15). 리더기 펌웨어가 손상됐을 수 있어 원격 확인이 필요하다.
+    /// 쓰는 쪽 <c>ReaderFirmwareUpdateService</c>(오류 줄 + <c>FaultAlertJudge.OnCodeObserved</c> 1회). 시작 전 거절 코드는 이 코드를 쓰지 않는다.
+    /// </summary>
+    internal const string ReaderFirmwareTransferFailure = "S15";
+
+    /// <summary>
+    /// 리더기 펌웨어 업데이트 뒤 재부팅 응답 없음 — 전송 뒤 재부팅 확인(<c>0x61</c>, 60초)에서 마지막까지 무응답(docs/reader_update/PRD.md §4-7·§4-8,
+    /// 계약 C13·C15). 쓰는 쪽 <c>ReaderFirmwareUpdateService</c>(업데이트 흐름에서만 — 업데이트 창 "다시 시도"의 실패는 이 코드를 쓰지 않는다).
+    /// </summary>
+    internal const string ReaderFirmwareRestartNoResponse = "S16";
 }

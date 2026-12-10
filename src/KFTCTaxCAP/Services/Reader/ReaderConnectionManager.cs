@@ -1,3 +1,4 @@
+using System.Linq;
 using KFTCTaxCAP.Services.Diagnostics;
 using KFTCTaxCAP.Services.Settings;
 
@@ -58,6 +59,9 @@ namespace KFTCTaxCAP.Services.Reader
         /// </summary>
         internal void Reopen(ReaderService service, string label, string newPortDisplay)
         {
+            // Phase 56(계약 C20) — 펌웨어 전송 중에는 닫지도 새로 열지도 않는다(전송이 끝나면 정상 동작).
+            if (SkipIfFirmwareUpdateRunning(service, label, "재연결"))
+                return;
             ClosePortIfOpen(service, label);
             OpenIfConfigured(service, label, newPortDisplay);
         }
@@ -109,6 +113,25 @@ namespace KFTCTaxCAP.Services.Reader
             ClosePortIfOpen(Reader2, "리더기2");
         }
 
+        /// <summary>
+        /// Phase 56(docs/reader_update/development_plan.md 계약 C20) — 리더기1·2 중 하나라도 펌웨어 전송(XMODEM) 중인가.
+        /// 트레이 "종료"(홈 화면 종료 경로)가 이 값으로 종료를 막고, Windows 세션 종료 때는 로그만 남긴다.
+        /// </summary>
+        internal bool IsAnyFirmwareUpdateRunning => Reader1.IsFirmwareUpdateRunning || Reader2.IsFirmwareUpdateRunning;
+
+        /// <summary>전송 중인 리더기 이름("리더기1, 리더기2") — 로그용. 없으면 빈 문자열.</summary>
+        internal string FirmwareUpdateRunningLabels =>
+            string.Join(", ", new[] { (Reader1, "리더기1"), (Reader2, "리더기2") }.Where(r => r.Item1.IsFirmwareUpdateRunning).Select(r => r.Item2));
+
+        /// <summary>전송 중이면 포트 작업을 하지 않고 로그만 남긴다(계약 C20 ②).</summary>
+        private static bool SkipIfFirmwareUpdateRunning(ReaderService service, string label, string action)
+        {
+            if (!service.IsFirmwareUpdateRunning)
+                return false;
+            FileLogger.Warn(LogCategory.Reader, $"[{label}] 펌웨어 전송 중 — 포트 {action} 안 함(COM{service.PortNumber}, 전송이 끝나면 정상 동작)");
+            return true;
+        }
+
         private static void OpenIfConfigured(ReaderService service, string label, string portDisplay)
         {
             int portNumber = ComPortFormat.ToPortNumber(portDisplay);
@@ -130,6 +153,8 @@ namespace KFTCTaxCAP.Services.Reader
         /// </summary>
         private static void ClosePortIfOpen(ReaderService service, string label)
         {
+            if (SkipIfFirmwareUpdateRunning(service, label, "닫기"))
+                return;
             if (!service.IsConnected)
                 return;
 

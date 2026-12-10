@@ -107,6 +107,9 @@ namespace KFTCTaxCAP.RtmsMock
             Tuple.Create("confirm-fail-then-ok", Confirm, false, "④ 처음 n번(기본 2) RST, 그다음 정상"),
             Tuple.Create("confirm-300", Confirm, false, "④ 값과 상관없이 HTTP 200 JSON 300 잘못된 요청(\"nonce\":null 포함)"),
             Tuple.Create("confirm-300-broken", Confirm, false, "④ 값과 상관없이 HTTP 200 Content-Type 없음 + 깨진 JSON 300(따옴표 빠짐, PRD §10 S12 모양)"),
+            // 8차 Phase 56 C16 — 리더기 요청(model_code ≠ P92)에만 적용. 앱 요청(P92)은 normal과 같다.
+            Tuple.Create(ReaderCatalog.ScenarioZipEmpty, Download, false, "③ 리더기 요청만: zip 안 파일 0개(폴더 항목 1개만) — 크기·해시는 그 zip과 일치. 앱(P92) 요청은 정상"),
+            Tuple.Create(ReaderCatalog.ScenarioZipTwo, Download, false, "③ 리더기 요청만: zip 안 파일 2개(펌웨어 + readme_test.txt) — 크기·해시는 그 zip과 일치. 앱(P92) 요청은 정상"),
         };
 
         public static IEnumerable<string> Names => Table.Select(t => t.Item1);

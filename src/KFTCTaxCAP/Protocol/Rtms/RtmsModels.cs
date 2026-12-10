@@ -10,10 +10,10 @@ namespace KFTCTaxCAP.Protocol.Rtms;
 /// </summary>
 internal static class RtmsConstants
 {
-    /// <summary>모델코드 <c>model_code</c>(PRD §3.1, 사용자 지정).</summary>
+    /// <summary>앱의 모델코드 <c>model_code</c>(PRD §3.1, 사용자 지정). 요청 조립은 <see cref="RtmsProgram.App"/>을 거쳐 쓴다.</summary>
     internal const string ModelCode = "P92";
 
-    /// <summary>프로그램 유형 <c>prog_type_code</c>(PRD §3.1, 사용자 지정).</summary>
+    /// <summary>프로그램 유형 <c>prog_type_code</c>(PRD §3.1, 사용자 지정). 리더기 펌웨어도 같은 값(docs/reader_update/PRD.md §4.1).</summary>
     internal const string ProgTypeCode = "1100";
 
     /// <summary>고정 헤더 <c>User-Agent</c>(PRD §3.1).</summary>
@@ -48,29 +48,47 @@ internal static class RtmsConstants
         + "?terminal_product_number=" + Uri.EscapeDataString(terminalProductNumber)
         + "&terminal_id=" + Uri.EscapeDataString(terminalId);
 
-    /// <summary>② 경로 + 쿼리. GET이므로 설계서의 "Request Body" 값을 쿼리로 보낸다(PRD §3.3).</summary>
+    /// <summary>② 경로 + 쿼리 — 앱(<see cref="RtmsProgram.App"/>).</summary>
     internal static string BuildVersionPathAndQuery(string currentProgVerCode) =>
-        VersionPath
-        + "?model_code=" + Uri.EscapeDataString(ModelCode)
-        + "&prog_type_code=" + Uri.EscapeDataString(ProgTypeCode)
-        + "&prog_ver_code=" + Uri.EscapeDataString(currentProgVerCode);
+        BuildVersionPathAndQuery(RtmsProgram.App, currentProgVerCode);
+
+    /// <summary>② 경로 + 쿼리. GET이므로 설계서의 "Request Body" 값을 쿼리로 보낸다(PRD §3.3). <c>model_code</c>·<c>prog_type_code</c>는 <paramref name="program"/>에서.</summary>
+    internal static string BuildVersionPathAndQuery(RtmsProgram program, string currentProgVerCode)
+    {
+        if (program is null)
+            throw new ArgumentNullException(nameof(program));
+
+        return VersionPath
+            + "?model_code=" + Uri.EscapeDataString(program.ModelCode)
+            + "&prog_type_code=" + Uri.EscapeDataString(program.ProgTypeCode)
+            + "&prog_ver_code=" + Uri.EscapeDataString(currentProgVerCode);
+    }
 
     /// <summary>
     /// ③ 경로 + 쿼리. POST이지만 값은 본문이 아니라 쿼리 문자열로 보낸다 — 서버팀 확인(2026-11-04, 설계서의 JSON 본문 표기는 틀림).
     /// <paramref name="targetProgVerCode"/> = 받을 버전 4자리.
     /// </summary>
-    internal static string BuildDownloadPathAndQuery(string targetProgVerCode)
+    internal static string BuildDownloadPathAndQuery(string targetProgVerCode) =>
+        BuildDownloadPathAndQuery(RtmsProgram.App, targetProgVerCode);
+
+    /// <summary>③ 경로 + 쿼리 — <c>model_code</c>·<c>prog_type_code</c>는 <paramref name="program"/>에서(그 밖은 위 오버로드와 같음).</summary>
+    internal static string BuildDownloadPathAndQuery(RtmsProgram program, string targetProgVerCode)
     {
+        if (program is null)
+            throw new ArgumentNullException(nameof(program));
         if (!RtmsVersion.TryParseCode(targetProgVerCode, out _))
             throw new ArgumentException($"버전 코드가 숫자 4자리가 아님: \"{targetProgVerCode}\"", nameof(targetProgVerCode));
 
         return DownloadPath
-            + "?model_code=" + Uri.EscapeDataString(ModelCode)
-            + "&prog_type_code=" + Uri.EscapeDataString(ProgTypeCode)
+            + "?model_code=" + Uri.EscapeDataString(program.ModelCode)
+            + "&prog_type_code=" + Uri.EscapeDataString(program.ProgTypeCode)
             + "&prog_ver_code=" + Uri.EscapeDataString(targetProgVerCode);
     }
 
-    /// <summary>④ 경로 + 쿼리(PRD §3.5, 서버팀 확인 2026-11-04 — 본문 없음). 파라미터 순서는 설계서 표 순서, 철자 <c>term_unique_no</c> 그대로.</summary>
+    /// <summary>
+    /// ④ 경로 + 쿼리(PRD §3.5, 서버팀 확인 2026-11-04 — 본문 없음). 파라미터 순서는 설계서 표 순서, 철자 <c>term_unique_no</c> 그대로.
+    /// <c>model_code</c>·<c>prog_type_code</c>는 <see cref="ConfirmRequest.Program"/>에서(앱은 <see cref="RtmsProgram.App"/>).
+    /// </summary>
     internal static string BuildConfirmPathAndQuery(ConfirmRequest request)
     {
         if (request is null)
@@ -82,12 +100,77 @@ internal static class RtmsConstants
 
         return ConfirmPath
             + "?term_unique_no=" + Uri.EscapeDataString(request.PosUniqueNo)
-            + "&model_code=" + Uri.EscapeDataString(ModelCode)
-            + "&prog_type_code=" + Uri.EscapeDataString(ProgTypeCode)
+            + "&model_code=" + Uri.EscapeDataString(request.Program.ModelCode)
+            + "&prog_type_code=" + Uri.EscapeDataString(request.Program.ProgTypeCode)
             + "&prog_ver_code=" + Uri.EscapeDataString(request.ProgVerCode)
             + "&reg_no=" + Uri.EscapeDataString(request.RegNo)
             + "&term_no=" + Uri.EscapeDataString(request.TermNo);
     }
+}
+
+/// <summary>
+/// RTMS ②③④ 요청의 프로그램 구분값(<c>model_code</c>, <c>prog_type_code</c>) — docs/reader_update/development_plan.md 계약 C9.
+/// 앱(<see cref="App"/> = <c>P92</c>/<c>1100</c>)과 리더기 펌웨어(<see cref="Reader"/> = 리더기 고유번호 앞 3자리/<c>1100</c>,
+/// docs/reader_update/PRD.md §4.1)가 같은 API ①~④를 쓰고 이 두 값만 다르다. 버전 코드(<c>prog_ver_code</c>)는 둘 다 숫자 4자리라
+/// 검사·파싱(<see cref="RtmsVersion"/>)은 공유한다. 불변 객체.
+/// </summary>
+internal sealed class RtmsProgram : IEquatable<RtmsProgram>
+{
+    /// <summary><c>model_code</c> 길이(설계서 3자리).</summary>
+    internal const int ModelCodeLength = 3;
+
+    /// <summary>앱 자신(<c>P92</c>/<c>1100</c>) — 7차 앱 업데이트 요청과 바이트 단위로 같다.</summary>
+    internal static RtmsProgram App { get; } = new RtmsProgram(RtmsConstants.ModelCode, RtmsConstants.ProgTypeCode);
+
+    private RtmsProgram(string modelCode, string progTypeCode)
+    {
+        ModelCode = modelCode;
+        ProgTypeCode = progTypeCode;
+    }
+
+    /// <summary><c>model_code</c>(3자리).</summary>
+    internal string ModelCode { get; }
+
+    /// <summary><c>prog_type_code</c>(4자리, 현재 앱·리더기 모두 <c>1100</c>).</summary>
+    internal string ProgTypeCode { get; }
+
+    /// <summary>앱 업데이트 구분값인지(<see cref="App"/>과 같은 값).</summary>
+    internal bool IsApp => Equals(App);
+
+    /// <summary>
+    /// 리더기 펌웨어 — <paramref name="modelCode"/> = 리더기 고유번호 앞 3자리(가공하지 않고 그대로), <c>prog_type_code</c> = <c>1100</c> 고정.
+    /// ASCII 영문·숫자 정확히 3자리가 아니면 <see cref="ArgumentException"/>(호출자 코드의 잘못 — 결과로 감추지 않는다).
+    /// </summary>
+    internal static RtmsProgram Reader(string modelCode)
+    {
+        if (!IsValidModelCode(modelCode))
+            throw new ArgumentException($"모델코드가 영문·숫자 {ModelCodeLength}자리가 아님: \"{modelCode}\"", nameof(modelCode));
+        return new RtmsProgram(modelCode, RtmsConstants.ProgTypeCode);
+    }
+
+    /// <summary>ASCII 영문·숫자 정확히 3자리인지(공백·전각·기호 거부).</summary>
+    internal static bool IsValidModelCode(string? modelCode)
+    {
+        if (modelCode is null || modelCode.Length != ModelCodeLength)
+            return false;
+        foreach (char c in modelCode)
+        {
+            if (!((c >= '0' && c <= '9') || (c >= 'A' && c <= 'Z') || (c >= 'a' && c <= 'z')))
+                return false;
+        }
+        return true;
+    }
+
+    public bool Equals(RtmsProgram? other) =>
+        other is not null && string.Equals(ModelCode, other.ModelCode, StringComparison.Ordinal)
+                          && string.Equals(ProgTypeCode, other.ProgTypeCode, StringComparison.Ordinal);
+
+    public override bool Equals(object? obj) => obj is RtmsProgram other && Equals(other);
+
+    public override int GetHashCode() => StringComparer.Ordinal.GetHashCode(ModelCode) * 31 + StringComparer.Ordinal.GetHashCode(ProgTypeCode);
+
+    /// <summary>로그용 <c>model_code/prog_type_code</c>.</summary>
+    public override string ToString() => ModelCode + "/" + ProgTypeCode;
 }
 
 /// <summary>① 토큰 발급 응답(PRD §3.2). 토큰은 메모리로만 쓰고 저장하지 않는다.</summary>
@@ -188,16 +271,27 @@ internal sealed class DownloadParts
     internal ArraySegment<byte> File { get; }
 }
 
-/// <summary>④ 완료 보고 요청 값(PRD §3.5). <c>model_code</c>·<c>prog_type_code</c>는 <see cref="RtmsConstants"/> 고정값을 쓴다.</summary>
+/// <summary>④ 완료 보고 요청 값(PRD §3.5). <c>model_code</c>·<c>prog_type_code</c>는 <see cref="Program"/>에서 온다(앱 = <see cref="RtmsProgram.App"/>).</summary>
 internal sealed class ConfirmRequest
 {
+    /// <summary>앱 완료 보고(<see cref="RtmsProgram.App"/>).</summary>
     internal ConfirmRequest(string posUniqueNo, string progVerCode, string regNo, string termNo)
+        : this(RtmsProgram.App, posUniqueNo, progVerCode, regNo, termNo)
     {
+    }
+
+    /// <summary>프로그램 구분값을 지정한 완료 보고(리더기 = <see cref="RtmsProgram.Reader"/>).</summary>
+    internal ConfirmRequest(RtmsProgram program, string posUniqueNo, string progVerCode, string regNo, string termNo)
+    {
+        Program = program ?? throw new ArgumentNullException(nameof(program));
         PosUniqueNo = posUniqueNo;
         ProgVerCode = progVerCode;
         RegNo = regNo;
         TermNo = termNo;
     }
+
+    /// <summary><c>model_code</c>·<c>prog_type_code</c> 출처.</summary>
+    internal RtmsProgram Program { get; }
 
     /// <summary><c>term_unique_no</c>(서버 필드명 — 설계서의 pos_uniqure_no는 틀림) — 키오스크 고유번호 앞 10자리 + 12번째 자리(11자리)(산출은 Services).</summary>
     internal string PosUniqueNo { get; }

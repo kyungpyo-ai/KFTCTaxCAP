@@ -90,6 +90,9 @@ public static class ReaderUpdateMessages
 
     public const string ProgressTitle = "리더기 펌웨어를 업데이트하고 있습니다";
     public const string ProgressFooter = "리더기 케이블과 전원을 분리하지 마세요.";
+
+    /// <summary>리더기 전송 단계에서만 아래 안내 둘째 줄로 보인다(PRD §5.4, 사용자 확정 2026-12-10 — 경과 시간 표시는 넣지 않음, 계약 C18).</summary>
+    public const string TransferDurationHint = "펌웨어 크기에 따라 약 30초~4분 걸립니다";
     public const string CaptionChecking = "업데이트를 준비하는 중";
     public const string CaptionDownloading = "펌웨어 파일을 내려받는 중";
     public const string CaptionTransferring = "리더기로 펌웨어를 보내는 중";
@@ -106,6 +109,11 @@ public static class ReaderUpdateMessages
 
     internal static string SuccessAlert(int readerNumber, string version) =>
         $"{SuccessTitle}\n리더기 {readerNumber} 펌웨어를 {FormatVersion(version)}{Particle(version)}\n업데이트했습니다.";
+
+    /// <summary>
+    /// 펌웨어 전송 중 트레이 "종료"(Warning — PRD §4-7 전송 중 앱 종료, 계약 C20 ①). 종료하지 않는다. 줄 폭은 5차 자동 검증(<c>--alert-dialog-test self</c>).
+    /// </summary>
+    public const string ExitBlockedDuringTransferMessage = "리더기 펌웨어를 업데이트하는 중입니다\n끝난 뒤 종료해 주세요.";
 
     /// <summary>포트 "미사용"(PRD §5.1 — 업데이트 창을 열지 않음).</summary>
     public const string PortUnusedMessage = "리더기 포트가 설정되지 않았습니다.\n포트를 선택한 뒤 다시 시도해 주세요.";
@@ -147,6 +155,8 @@ public static class ReaderUpdateMessages
             ReaderFirmwareUpdateOutcomeKind.VerifyMismatch => "내려받은 파일이 올바르지 않습니다\n잠시 후 다시 시도해 주세요.",
             ReaderFirmwareUpdateOutcomeKind.TransferFailed => "리더기로 펌웨어를 보내지 못했습니다\n" + RecoveryHint,
             ReaderFirmwareUpdateOutcomeKind.VersionMismatch => "업데이트 뒤 버전이 맞지 않습니다\n" + RecoveryHint,
+            // 키오스크 고유번호 없음(계약 C21) — 앱 업데이트와 같은 문구(새 문구 없음).
+            ReaderFirmwareUpdateOutcomeKind.NoKioskId => Update.UpdateMessages.NoKioskIdMessage,
             _ => "펌웨어를 업데이트하지 못했습니다\n잠시 후 다시 시도해 주세요.",
         };
 

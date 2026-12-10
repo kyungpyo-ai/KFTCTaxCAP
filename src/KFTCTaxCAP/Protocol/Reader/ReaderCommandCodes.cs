@@ -30,5 +30,10 @@ namespace KFTCTaxCAP.Protocol.Reader
 
         internal const byte KEY_DOWNLOAD_USING_KEY_REQUEST = 0x65;
         internal const byte KEY_DOWNLOAD_USING_KEY_RESPONSE = 0x75;
+
+        // Phase 56(P56-2) — 리더기 설정 요청/응답(SPEC §3.36 `[0D]`/`[1D]`, docs/reader_update/PRD.md §2). 앱은 `CKMOD`(지원 확인)만
+        // 이 코드로 보낸다 — `XMMOD`(업데이트 모드)는 DLL `Reader_FirmwareUpdateXmodem`이 보낸다(앱이 보내면 안 됨).
+        internal const byte SETTING_REQUEST = 0x0D;
+        internal const byte SETTING_RESPONSE = 0x1D;
     }
 }

@@ -376,6 +376,9 @@ internal static class AlertFixedPhraseSelfTest
             new() { Source = "ReaderSetupViewModel.DiscardChangesQuestion", Text = ReaderSetupViewModel.DiscardChangesQuestion },
             new() { Source = "ReaderSetupViewModel.UpdateNotReadyMessage", Text = ReaderSetupViewModel.UpdateNotReadyMessage },
 
+            // 8차 Phase 56 — 리더기 펌웨어 전송 중 트레이 종료 막기(docs/reader_update/development_plan.md 계약 C20 ①).
+            new() { Source = "ReaderUpdateMessages.ExitBlockedDuringTransferMessage", Text = ViewModels.ReaderUpdate.ReaderUpdateMessages.ExitBlockedDuringTransferMessage },
+
             // HomeViewModel 로그 전송 "준비 중" 안내는 버튼과 함께 제거(2026-11-11). 업데이트 "준비 중"은 Phase 48에서 제거(PRD §5.1).
 
             // Phase 48 업데이트 창 알림 고정 문구(docs/app_update/PRD.md §5.1·§5.4·§7, 계약 C8·D10).

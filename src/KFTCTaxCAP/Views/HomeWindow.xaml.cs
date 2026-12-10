@@ -6,8 +6,10 @@ using System.Windows.Threading;
 using KFTCTaxCAP.Services.Diagnostics;
 using KFTCTaxCAP.ViewModels;
 using KFTCTaxCAP.ViewModels.Alerts;
+using KFTCTaxCAP.ViewModels.ReaderUpdate;
 using KFTCTaxCAP.ViewModels.Update;
 using KFTCTaxCAP.Views.Dialogs;
+using KFTCTaxCAP.Views.ReaderUpdate;
 using KFTCTaxCAP.Views.Update;
 
 namespace KFTCTaxCAP.Views;
@@ -273,6 +275,47 @@ public partial class HomeWindow : Window
         }
     }
 
+    /// <summary>
+    /// 8차 Phase 56(계약 C20 ①) — 리더기 펌웨어 전송 중이면 Warning 알림창으로 종료를 막는다(true). 알림창은 맨 위 리더기 업데이트 창
+    /// (진행 카드 → 업데이트 창 → 리더기 설정 순)에 띄운다 — 모달 체인 맨 위가 아니면 가려진다.
+    /// </summary>
+    private bool BlockExitIfFirmwareUpdating()
+    {
+        Services.Reader.ReaderConnectionManager? connections = App.ReaderConnections;
+        if (connections is null || !connections.IsAnyFirmwareUpdateRunning)
+            return false;
+
+        FileLogger.Warn(LogCategory.App, $"[종료] 리더기 펌웨어 전송 중({connections.FirmwareUpdateRunningLabels})이라 프로그램 종료 요청을 막음");
+        Window owner = FindTopReaderUpdateWindow() ?? _openSetupDialog ?? this;
+        RestoreFromTray();
+        if (owner != this)
+            BringToFront(owner);
+
+        _exitConfirmOpen = true;
+        try
+        {
+            AlertDialog.Show(owner, ReaderUpdateMessages.ExitBlockedDuringTransferMessage, "KFTCTaxCAP", AlertKind.Warning);
+        }
+        finally
+        {
+            _exitConfirmOpen = false;
+        }
+        return true;
+    }
+
+    private static Window? FindTopReaderUpdateWindow()
+    {
+        Window? updateWindow = null;
+        foreach (Window w in Application.Current.Windows)
+        {
+            if (w is ReaderUpdateProgressWindow { IsVisible: true })
+                return w;
+            if (w is ReaderUpdateWindow { IsVisible: true })
+                updateWindow = w;
+        }
+        return updateWindow;
+    }
+
     private static void BringToFront(Window window)
     {
         if (window.WindowState == WindowState.Minimized)
@@ -430,6 +473,11 @@ public partial class HomeWindow : Window
             return;
         }
 
+        // 8차 Phase 56(docs/reader_update/development_plan.md 계약 C20 ①, 사용자 확정 2026-12-10) — 리더기 펌웨어 전송 중에는 종료하지 않는다.
+        // 종료하면 전송이 끊겨 리더기가 펌웨어 없는 상태로 남을 수 있다. 결제와 달리 안내한다(진행 카드는 Topmost가 아니라 알림창이 가려지지 않는다).
+        if (BlockExitIfFirmwareUpdating())
+            return;
+
         var setupDialog = _openSetupDialog;
         Window owner = this;
         if (setupDialog != null)
@@ -459,6 +507,9 @@ public partial class HomeWindow : Window
             FileLogger.Info(LogCategory.App, "[종료] 종료 확인 중 결제가 시작돼 프로그램 종료를 취소함");
             return;
         }
+
+        if (BlockExitIfFirmwareUpdating())
+            return;
 
         switch (setupDialog)
         {

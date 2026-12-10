@@ -49,10 +49,24 @@ namespace KFTCTaxCAP.Services.Reader
         private PendingReaderCommand? _pending;
         private long _roundToken;
 
+        // ===================== 펌웨어 업데이트(XMODEM) 상태 (Phase 56 P56-2, 계약 C11) =====================
+        //
+        // _xmodemProgressCallback: Reader_FirmwareUpdateXmodem에 넘긴 진행률 델리게이트. 함수가 반환할 때까지 이 필드가 붙잡아
+        // GC 수거를 막고(CallbackOnCollectedDelegate 방지 — _nativeReaderCallback과 같은 이유), 반환 뒤 null로 놓는다.
+        // _xmodemProgress: 진행률 통지 대상(콜백 안에서는 이것의 Report만 부른다 — 다른 DLL 함수 호출 금지).
+        // _xmodemRunning: 0/1. 동시에 두 번 부르지 못하게 하고, 진행 중 다른 명령이 SendCommandSafe의 자동 재연결
+        // (Close → Open)로 이 포트를 닫지 못하게 막는 표시(아래 SendCommandSafe 맨 앞).
+        private XmodemProgressCallback? _xmodemProgressCallback;
+        private IProgress<(int sent, int total)>? _xmodemProgress;
+        private int _xmodemRunning;
+
         internal ReaderService()
         {
             _nativeReaderCallback = OnReaderCallback;
         }
+
+        /// <summary>펌웨어 전송(<see cref="FirmwareUpdateXmodemAsync"/>)이 진행 중인가.</summary>
+        internal bool IsFirmwareUpdateRunning => Volatile.Read(ref _xmodemRunning) != 0;
 
         internal bool IsConnected => _readerId >= 0;
 
@@ -99,6 +113,14 @@ namespace KFTCTaxCAP.Services.Reader
 
         internal ReaderCallResult ClosePort()
         {
+            // Phase 56(계약 C20 ②) — 펌웨어 전송 중에는 닫지 않는다(DLL도 같은 readerId 명령을 BUSY로 거절하지만, 닫기는 전송을 끊는다).
+            // 호출 지점(ReaderConnectionManager.ClosePortIfOpen)이 먼저 거르고 로그를 남긴다 — 여기는 방어선.
+            if (Volatile.Read(ref _xmodemRunning) != 0)
+            {
+                FileLogger.Warn(LogCategory.Reader, $"[펌웨어 전송 중] COM{_portNumber} 포트 닫기 요청 — 닫지 않음(READER_ERR_BUSY, DLL 호출 안 함)");
+                return new ReaderCallResult(false, (int)ReaderResult.READER_ERR_BUSY, nameof(ReaderResult.READER_ERR_BUSY));
+            }
+
             if (_readerId < 0)
                 return new ReaderCallResult(true, (int)ReaderResult.READER_OK, nameof(ReaderResult.READER_OK));
 
@@ -246,6 +268,127 @@ namespace KFTCTaxCAP.Services.Reader
             }
 
             return MapKeyDownloadUsingKeyOutcome(raw);
+        }
+
+        // ===================== 리더기 설정(0x0D) · 펌웨어 업데이트(XMODEM) (Phase 56 P56-2, 계약 C11) =====================
+
+        /// <summary>
+        /// `[0D]` 리더기 설정 요청 전송 → `[1D]` 응답 대기 → **원시 결과**(해석은 호출자가 <c>CkmodResponseParser</c>로 — 계약 C11).
+        /// 요청 Data는 <see cref="ReaderSettingRequestBuilder"/>가 만든다(<c>"CKMOD"</c> → <c>"05CKMOD"</c>). <c>XMMOD</c>는 조립기가 거절한다
+        /// (DLL `Reader_FirmwareUpdateXmodem`만 보낸다). 재연결 래퍼·단일 유효 응답 게이트·앱 타임아웃은 다른 명령과 같다(SendAndAwaitAsync).
+        /// 설정 응답은 민감정보가 아니라 지우지 않는다.
+        /// </summary>
+        internal Task<RawReaderCommandResult> SendSettingCommandAsync(string settingData, TimeSpan timeout)
+        {
+            byte[] data = ReaderSettingRequestBuilder.Build(settingData);
+            return SendAndAwaitAsync(ReaderCommandCodes.SETTING_REQUEST, ReaderCommandCodes.SETTING_RESPONSE, data, data.Length, timeout);
+        }
+
+        /// <summary>
+        /// 펌웨어 XMODEM 전송(DLL `Reader_FirmwareUpdateXmodem`, 블로킹) → (DLL 반환값, outDetail). 해석은 호출자(P56-4 서비스, PRD §3.6 표).
+        ///
+        /// <para>규칙(PRD §3.6 호출 규칙, ReaderSerial.h 주석):
+        /// ① **전용 작업 스레드**(LongRunning)에서 블로킹 호출 — UI·스레드 풀을 수 분간 막지 않는다.
+        /// ② 진행률 델리게이트는 반환까지 인스턴스 필드(<c>_xmodemProgressCallback</c>)로 붙잡고 반환 뒤 놓는다.
+        /// ③ 콜백 안에서는 <paramref name="progress"/>.Report만 — 다른 DLL 함수를 부르지 않는다.
+        /// ④ 포트를 닫거나 다시 열지 않는다(같은 readerId). 포트가 열려 있지 않으면 DLL을 부르지 않고 <c>READER_ERR_PORT_NOT_OPEN</c>.
+        /// ⑤ 펌웨어 바이트·내용을 로그에 남기지 않는다 — 크기·반환값 이름·outDetail·소요 시간만.
+        /// ⑥ 동시에 두 번 부르면 두 번째는 DLL을 부르지 않고 <c>READER_ERR_BUSY</c>.
+        /// 호출자는 반환까지 <paramref name="firmware"/> 배열을 지우지 않는다(지우기는 호출자 몫 — 반환 뒤).</para>
+        /// </summary>
+        internal Task<(int ret, int detail)> FirmwareUpdateXmodemAsync(byte[] firmware, IProgress<(int sent, int total)>? progress)
+        {
+            if (firmware is null || firmware.Length == 0)
+            {
+                FileLogger.Warn(LogCategory.Reader, $"[펌웨어 전송] COM{_portNumber} 시작 전 거절 — 펌웨어 없음(길이 {firmware?.Length ?? 0})");
+                return Task.FromResult(((int)ReaderResult.READER_ERR_INVALID_ARGUMENT, 0));
+            }
+
+            if (Interlocked.CompareExchange(ref _xmodemRunning, 1, 0) != 0)
+            {
+                FileLogger.Warn(LogCategory.Reader, $"[펌웨어 전송] COM{_portNumber} 시작 전 거절 — 이미 전송 중(동시 호출)");
+                return Task.FromResult(((int)ReaderResult.READER_ERR_BUSY, 0));
+            }
+
+            int readerId = _readerId;
+            if (readerId < 0)
+            {
+                Volatile.Write(ref _xmodemRunning, 0);
+                FileLogger.Warn(LogCategory.Reader, $"[펌웨어 전송] COM{_portNumber} 시작 전 거절 — 포트가 열려 있지 않음(자동 재연결 안 함)");
+                return Task.FromResult(((int)ReaderResult.READER_ERR_PORT_NOT_OPEN, 0));
+            }
+
+            return Task.Factory.StartNew(
+                () => RunFirmwareUpdateXmodem(readerId, firmware, progress),
+                CancellationToken.None,
+                TaskCreationOptions.LongRunning,
+                TaskScheduler.Default);
+        }
+
+        private (int ret, int detail) RunFirmwareUpdateXmodem(int readerId, byte[] firmware, IProgress<(int sent, int total)>? progress)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            int ret;
+            int detail = 0;
+            try
+            {
+                _xmodemProgress = progress;
+                _xmodemProgressCallback = OnXmodemProgress;
+                FileLogger.Info(LogCategory.Reader, $"[펌웨어 전송] COM{_portNumber} readerId={readerId} 시작 — 크기 {firmware.Length}바이트");
+
+                ret = ReaderSerialNative.Reader_FirmwareUpdateXmodem(readerId, firmware, firmware.Length, _xmodemProgressCallback, IntPtr.Zero, out detail);
+                GC.KeepAlive(_xmodemProgressCallback);
+            }
+            catch (Exception ex)
+            {
+                // DllNotFound/EntryPointNotFound 등 — 예외를 밖으로 내지 않고 내부 오류로 돌려준다(서비스가 TransferFailed로 묶는다).
+                ret = (int)ReaderResult.READER_ERR_INTERNAL;
+                detail = 0;
+                FileLogger.Error(LogCategory.Reader, $"[펌웨어 전송] COM{_portNumber} DLL 호출 예외 {ex.GetType().Name}: {ex.Message}");
+            }
+            finally
+            {
+                _xmodemProgressCallback = null;
+                _xmodemProgress = null;
+                Volatile.Write(ref _xmodemRunning, 0);
+            }
+
+            sw.Stop();
+            string line = $"[펌웨어 전송] COM{_portNumber} readerId={readerId} 종료 — {ReaderNames.FormatResult(ret)} outDetail={detail} 소요 {sw.Elapsed.TotalSeconds:0.0}초";
+            if (ret == (int)ReaderResult.READER_OK)
+                FileLogger.Info(LogCategory.Reader, line);
+            else
+                FileLogger.Warn(LogCategory.Reader, line);
+            return (ret, detail);
+        }
+
+        // DLL이 Reader_FirmwareUpdateXmodem을 호출한 스레드(= 위 전용 작업 스레드)에서 부른다. 여기서는 Report만 한다 — 오래 걸리면
+        // 리더기 ACK 대기 시간이 흐르고, 예외가 네이티브 경계를 넘으면 프로세스가 죽으므로 삼킨다.
+        private void OnXmodemProgress(int readerId, int sentBytes, int totalBytes, IntPtr userContext)
+        {
+            try
+            {
+                _xmodemProgress?.Report((sentBytes, totalBytes));
+            }
+            catch
+            {
+                // 진행률 표시 실패는 전송에 영향을 주지 않는다.
+            }
+        }
+
+        /// <summary>
+        /// 진행 중 전송 취소(DLL `Reader_FirmwareUpdateCancel`) — 선언·래퍼만 두고 화면에 연결하지 않는다(전송 중 취소 미사용, PRD §3.6 사용자 확정 2026-12-10).
+        /// 진행 중이 아니면 DLL이 <c>READER_ERR_COMMAND_NOT_ALLOWED</c>, 포트가 없으면 여기서 <c>READER_ERR_INVALID_READER_ID</c>.
+        /// </summary>
+        internal int CancelFirmwareUpdate()
+        {
+            int readerId = _readerId;
+            if (readerId < 0)
+                return (int)ReaderResult.READER_ERR_INVALID_READER_ID;
+
+            int ret = ReaderSerialNative.Reader_FirmwareUpdateCancel(readerId);
+            FileLogger.Info(LogCategory.Reader, $"[펌웨어 전송] COM{_portNumber} 취소 요청 → {ReaderNames.FormatResult(ret)}");
+            return ret;
         }
 
         // ===================== IKeyDownloadReaderEndpoint 명시적 구현(P24-4) =====================
@@ -477,6 +620,15 @@ namespace KFTCTaxCAP.Services.Reader
         private int SendCommandSafe(byte commandCode, byte[]? data, int dataLength)
         {
             const string autoPrefix = "[자동복구] ";
+
+            // Phase 56(P56-2, 계약 C11) — 펌웨어 전송 중에는 DLL이 같은 readerId 명령을 READER_ERR_BUSY로 거절한다(ReaderSerial.h).
+            // 그 결과를 그대로 돌려주는 것과 같지만, DLL을 부르기 전에 막아 둔다: 진행 중 PORT_NOT_OPEN 같은 결과가 오면 아래 자동
+            // 재연결이 Close → Open으로 전송 중인 포트를 닫아 버리기 때문이다. 전송 중이 아니면(평소) 이 분기는 타지 않는다 — 기존 동작 불변.
+            if (Volatile.Read(ref _xmodemRunning) != 0)
+            {
+                FileLogger.Warn(LogCategory.Reader, $"[펌웨어 전송 중] COM{_portNumber} 명령 0x{commandCode:X2} 거절(READER_ERR_BUSY, DLL 호출 안 함)");
+                return (int)ReaderResult.READER_ERR_BUSY;
+            }
 
             if (_readerId < 0)
             {

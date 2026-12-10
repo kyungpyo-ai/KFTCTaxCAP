@@ -66,6 +66,12 @@ public sealed partial class ReaderUpdateProgressViewModel : ObservableObject
 
     public string Footer => ReaderUpdateMessages.ProgressFooter;
 
+    /// <summary>아래 안내 둘째 줄 — 리더기 전송 단계에서만 보인다(계약 C18).</summary>
+    public string TransferHint => ReaderUpdateMessages.TransferDurationHint;
+
+    /// <summary>리더기 전송 단계(3단계)인가 — <see cref="TransferHint"/> 표시.</summary>
+    public bool ShowsTransferHint => Stage == ReaderFirmwareUpdateStage.Transferring;
+
     public string CancelText => ReaderUpdateMessages.CancelButton;
 
     public IReadOnlyList<UpdateStepViewModel> Steps { get; }
@@ -140,6 +146,7 @@ public sealed partial class ReaderUpdateProgressViewModel : ObservableObject
     private void ApplyStage(ReaderFirmwareUpdateStage stage)
     {
         Stage = stage;
+        OnPropertyChanged(nameof(ShowsTransferHint));
         int step = (int)stage + 1;
         foreach (UpdateStepViewModel s in Steps)
             s.State = s.Number < step ? UpdateStepState.Done : s.Number == step ? UpdateStepState.Current : UpdateStepState.Pending;

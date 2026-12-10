@@ -103,13 +103,14 @@ namespace KFTCTaxCAP.RtmsMock
 
         private void BuildLayout()
         {
-            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 8, Padding = new Padding(6) };
+            var root = new TableLayoutPanel { Dock = DockStyle.Fill, ColumnCount = 1, RowCount = 9, Padding = new Padding(6) };
             root.ColumnStyles.Add(new ColumnStyle(SizeType.Percent, 100));
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // 경고 띠
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // 서버
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // 시나리오
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // 파일
             root.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // 파일 정보
+            root.RowStyles.Add(new RowStyle(SizeType.AutoSize));   // 리더기 펌웨어 카탈로그(8차 C16)
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 24)); // 버전 표
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 46)); // 요청 기록
             root.RowStyles.Add(new RowStyle(SizeType.Percent, 30)); // 로그
@@ -133,11 +134,20 @@ namespace KFTCTaxCAP.RtmsMock
                 Caption("대상 API"), _api, _apply, _scenarioDesc), 0, 2);
             root.Controls.Add(Row(Caption("업데이트 파일"), _filePath, _browse, _defaultFile), 0, 3);
             root.Controls.Add(Row(Caption(""), _fileInfo), 0, 4);
+            // 리더기 펌웨어(model_code ≠ P92) — 카탈로그는 코드 고정(ReaderCatalog). 이상 zip은 시나리오 reader-zip-empty / reader-zip-two.
+            root.Controls.Add(Row(Caption("리더기 펌웨어"), new Label
+            {
+                AutoSize = true,
+                Margin = new Padding(3, 8, 3, 3),
+                ForeColor = Color.DimGray,
+                Text = "model_code ≠ " + ReaderCatalog.AppModelCode + " → " + ReaderCatalog.Summary() +
+                       " · 그 밖 모델 320 · ③ 메모리 생성 zip(펌웨어 1개, 위 파일·표와 무관) · 이상 zip: " + ReaderCatalog.ScenarioZipEmpty + " / " + ReaderCatalog.ScenarioZipTwo,
+            }), 0, 5);
 
             _versions.Columns.Add(new DataGridViewTextBoxColumn { Name = "ver", HeaderText = "버전(4자리)", FillWeight = 12 });
             _versions.Columns.Add(new DataGridViewTextBoxColumn { Name = "summary", HeaderText = "progSummary", FillWeight = 33 });
             _versions.Columns.Add(new DataGridViewTextBoxColumn { Name = "detail", HeaderText = "progDetail (줄 구분은 | — 응답에서는 \\r\\n)", FillWeight = 55 });
-            root.Controls.Add(Group("버전 표 (② updateList · ③ 받을 수 있는 버전 — 편집 즉시 반영)", _versions), 0, 5);
+            root.Controls.Add(Group("버전 표 (앱 P92 — ② updateList · ③ 받을 수 있는 버전 — 편집 즉시 반영)", _versions), 0, 6);
 
             _requests.Columns.Add("번호", 50);
             _requests.Columns.Add("시각", 95);
@@ -145,8 +155,8 @@ namespace KFTCTaxCAP.RtmsMock
             _requests.Columns.Add("요청", 330);
             _requests.Columns.Add("시나리오", 130);
             _requests.Columns.Add("결과", 440);
-            root.Controls.Add(Group("요청 기록 (①~④만, 제어 주소 제외)", _requests), 0, 6);
-            root.Controls.Add(Group("로그", _log), 0, 7);
+            root.Controls.Add(Group("요청 기록 (①~④만, 제어 주소 제외)", _requests), 0, 7);
+            root.Controls.Add(Group("로그", _log), 0, 8);
 
             Controls.Add(root);
         }
@@ -343,7 +353,19 @@ namespace KFTCTaxCAP.RtmsMock
         {
             bool shown = _requestItems.TryGetValue(r, out var item);
             if (shown) item!.SubItems[5].Text = r.Outcome;
-            AppendLog("#" + r.Seq + (shown ? "" : "(리셋 전 요청)") + " " + r.Method + " " + r.Path + " → " + r.Outcome);
+            AppendLog("#" + r.Seq + (shown ? "" : "(리셋 전 요청)") + " " + r.Method + " " + r.Path + ModelCodeNote(r) + " → " + r.Outcome);
+        }
+
+        /// <summary>②③④ 로그 줄에 model_code를 보인다(8차 C16 — 앱 P92 / 리더기 구분).</summary>
+        private static string ModelCodeNote(RecordedRequest r)
+        {
+            if (r.Api == null || r.Api == MockConstants.ApiToken) return "";
+            foreach (string pair in r.Query.Split('&'))
+            {
+                if (pair.StartsWith(MockConstants.FModelCode + "=", StringComparison.Ordinal))
+                    return " [model_code=" + Uri.UnescapeDataString(pair.Substring(MockConstants.FModelCode.Length + 1).Replace('+', ' ')) + "]";
+            }
+            return " [model_code 없음]";
         }
 
         private void AppendLog(string message)

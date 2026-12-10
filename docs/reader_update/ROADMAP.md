@@ -10,8 +10,8 @@
 | Phase | 내용 | 저장소 | 상태 |
 |---|---|---|---|
 | 54 | **DLL `Reader_FirmwareUpdateXmodem`** — XMODEM 상태기계, 원시 모드 전환, 취소, 로그, 가짜 포트 테스트, 실리더기 완주 | KFTCReaderDLL | ✅ (2026-12-10 — 원본 커밋 `df3832a`, 3사 실리더기 성공. 이 저장소 `vendor/ReaderSerial/`·`docs/reader_dll/펌웨어업데이트_앱세션전달.md`로 전달됨) |
-| 55 | **화면(가짜 서비스)** — 리더기 업데이트 창·진행 카드 창(MVVM), 업데이트 버튼 연결, 갤러리 `--reader-update-gallery [compact]`, 실화면 확정(PRD §5.6) | 이 저장소 | ✅ (2026-12-10 — 실화면 확정 PRD §5.6, 하네스 `--reader-update-ui-test self` 105/105. CP1은 DLL 반영 뒤로 미룸 — 사용자 결정) |
-| 56 | **전문·서비스·서버·DLL 연결(57 합침)** — `0D`/`1D`·`0x61` 빌더·파서, 펌웨어 P/Invoke 2종, `ReaderUpdateService`(DLL 호출 인터페이스 분리), 재부팅 확인 규칙(PRD §4-7), 서버 ①~④ 재사용·`RtmsMock` 리더기 시나리오, 오류 코드·장애 알림 카탈로그, 하네스 `--reader-update-test self|mock`, 화면의 가짜 서비스를 실제 서비스로 교체 | 이 저장소 | ⬜ (DLL 스냅샷 반영 완료 — 커밋 `d118090`, PRD §3.6) |
+| 55 | **화면(가짜 서비스)** — 리더기 업데이트 창·진행 카드 창(MVVM), 업데이트 버튼 연결, 갤러리 `--reader-update-gallery [compact]`, 실화면 확정(PRD §5.6) | 이 저장소 | ✅ (2026-12-10 — 실화면 확정 PRD §5.6, 하네스 `--reader-update-ui-test self` 105/105. CP1은 DLL 반영 뒤로 미뤄 Phase 56 CP2에서 함께 통과) |
+| 56 | **전문·서비스·서버·DLL 연결(57 합침)** — `0D`/`1D`·`0x61` 빌더·파서, 펌웨어 P/Invoke 2종, `ReaderUpdateService`(DLL 호출 인터페이스 분리), 재부팅 확인 규칙(PRD §4-7), 서버 ①~④ 재사용·`RtmsMock` 리더기 시나리오, 오류 코드·장애 알림 카탈로그, 하네스 `--reader-update-test self|mock`, 화면의 가짜 서비스를 실제 서비스로 교체 | 이 저장소 | ✅ (2026-12-10 — 하네스 `--reader-update-test self`(reader-firmware 129·서비스 101·화면·종료 16)·`mock` 14, CP1·CP2 통과(Phase 55 CP1 포함). 실리더기 전송·실서버는 Phase 58) |
 | 57 | (56에 합침 — 2026-12-10 사용자 결정. DLL이 먼저 끝나 나눌 이유가 없어졌다. 번호는 비워 둔다) | — | — |
 | 58 | **실기·실서버 검증** — 실리더기 + tbiz E2E, PRD §9 확정 항목 정리, 문서 갱신 | 이 저장소 | ⬜ |
 
