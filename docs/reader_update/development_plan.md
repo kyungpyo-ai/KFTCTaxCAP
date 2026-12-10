@@ -1,7 +1,7 @@
 # 실행계획서: 리더기 펌웨어 업데이트 (8차 범위)
 
 > `PRD.md`(무엇을) → `ROADMAP.md`(순서) → **이 문서(Task 단위 지시·완료 조건)**. 각 Phase의 절은 그 Phase **착수 직전**에 작성한다.
-> 현재 작성된 절: **Phase 55(작성 2026-12-09)**. Phase 54는 DLL 저장소에서 진행한다(`dll_handoff.md`).
+> 현재 작성된 절: **Phase 55(작성 2026-12-09)**, **Phase 56(작성 2026-12-10, 57 합침)**. Phase 54는 DLL 저장소에서 진행했다(`dll_handoff.md`).
 
 ## 공통 작업 규칙
 
@@ -97,3 +97,110 @@
 
 ## Phase 55 → 56 인계
 (Phase 55 끝에 작성)
+
+---
+
+# Phase 56 — 전문·서비스·서버·DLL 연결 (57 합침)
+
+**이 Phase가 끝나면**: 개발용 빌드의 리더기 설정 "업데이트" 버튼이 **실제 서비스**로 돈다. 리더기 확인(`CKMOD`) → 서버 ①② → 내려받기·검증(③) →
+업데이트 전 버전 저장(`0x61`) → DLL XMODEM 전송 → 재부팅 확인(`0x61`, PRD §4-7) → 완료 보고(④). 가짜 DLL·가짜 서버 하네스로 모든 경로를 확인한다.
+실리더기·실서버 확인은 Phase 58이다. 배포본은 계속 "준비 중"이다(2026-12-01 사용자 결정 — 보안인증 심사).
+
+## 착수 전 확정 사항 (사용자 확정 2026-12-10, PRD §3.6·§4)
+| 항목 | 확정 |
+|---|---|
+| DLL | 커밋 `d118090` 스냅샷. `Reader_FirmwareUpdateXmodem`/`Reader_FirmwareUpdateCancel`, 오류 -1700~-1703. 호출 규칙은 PRD §3.6 |
+| 반환값 대응 | PRD §3.6 표 — -1700 `ReaderRejected`(응답코드), -1701 `TransferFailed`, -1702 재부팅 확인으로 진행, -1703 `Cancelled`(방어), 시작 전 거절은 `TransferFailed` + 로그 |
+| 취소 | 확인·내려받기 단계만(변경 없음). 전송 중 취소는 쓰지 않는다 — `Reader_FirmwareUpdateCancel`은 선언만 하고 화면에 연결하지 않는다 |
+| 재부팅 확인 | `0x61`, 응답·TIMEOUT 뒤 약 3초 간격, 60초. 완료 = 버전이 업데이트 전과 다름 또는 TIMEOUT 뒤 응답. 완료 뒤 목표와 비교. 60초 초과: 마지막에 무응답이면 `RestartNoResponse`, 옛 버전 응답만 있고 TIMEOUT이 없었으면 `VersionMismatch` |
+| 전송 안내 | 리더기 전송 단계에 "펌웨어 크기에 따라 약 30초~4분 걸립니다"(경과 시간 없음) |
+| 버전 형식 | 4자리, 첫째만 영문 대문자 가능(`1008`, `K212`). 앞뒤는 같은 4자리면 서수 비교, 아니면 서버 내역 순서 |
+| 장애 알림 | -1701과 재부팅 무응답을 1회 알림으로 `fault_alert_catalog.md`에 넣는다 |
+| 서버 요청값 | PRD §4.1 — `model_code` = 고유번호 앞 3자리, `prog_type_code` = `1100`, `prog_ver_code` = F/W 4자리, 나머지 식별값은 앱 업데이트와 같음 |
+
+## 착수 전 전제 (코드 실측, 2026-12-10)
+- **RTMS 계층이 앱 전용으로 묶여 있다**: `RtmsConstants.ModelCode = "P92"`(`Protocol/Rtms/RtmsModels.cs:14`)가 ②③④ 쿼리에 박혀 있고,
+  버전 코드는 `RtmsVersion.TryParseCode`(숫자 4자리만)로 요청 검사(`RtmsClient.RequireVersionCode`)와 ② 응답 파싱(`RtmsJson` 97·123행 — 숫자가 아니면 응답 전체 거부)을 한다.
+  `VersionResponse`/`UpdateEntry`는 `RtmsVersion`(주.부.수정)을 들고 있다. 가짜 서버(`RtmsMock/RtmsHandler.cs:185`)도 숫자 4자리만 받는다.
+- 리더기: `ReaderService`에 `0x61`(`SendStatusCommandAsync` → `StatusResponseParser`, `ReaderAuthId` 16자리 — 끝 4자리가 F/W)이 있다. `0x0D`/`0x1D` 상수·빌더·파서는 없다.
+  P/Invoke(`Interop/ReaderSerialNative.cs`)는 5종뿐이다.
+- 화면: `ReaderSetupViewModel.cs:246`이 `FakeReaderFirmwareUpdateService(Normal)`를 만든다(개발용 빌드). 배포본 분기는 같은 파일 250행 `#if KFTC_DISTRIBUTION`.
+  서비스 계약은 Phase 55 C1~C4(`IReaderFirmwareUpdateService`), 재부팅 대기는 `ReaderRestartWait`(지금은 `CKMOD` 2초·첫 성공 응답).
+- ④ 재전송: 앱 업데이트는 `UpdateConfirmReporter` + `UpdatePendingStore`(재기동을 넘어 보관)로 한다. 리더기는 앱 재기동이 없다.
+- 결과 코드: `R00`~`R33` 사용 중(POS 전문용). 전문이 나가지 않는 내부 사건은 `S` 계열, 다음 번호 `S15`(`fault_alert_catalog.md` §2.2).
+
+## 이 Phase에서 정하는 계약 (바꾸려면 이 표를 먼저 고친다)
+
+| # | 계약 | 내용 |
+|---|---|---|
+| C9 | RTMS 계층 일반화 (`Protocol/Rtms/`, `Services/Update/`) | 프로그램 구분값을 하나로 묶은 기술자(예 `RtmsProgram` — `ModelCode`, `ProgTypeCode`, 버전 코드 검사 규칙)를 ②③④ 요청 조립·검사와 ② 응답 파싱에 넘긴다. **앱은 `RtmsProgram.App`(`P92`/`1100`/숫자 4자리)으로 지금과 바이트 단위로 같은 요청·같은 판정**을 한다. 리더기는 `RtmsProgram.Reader(modelCode)`(`1100`, `[0-9A-Z][0-9]{3}`). ② 응답 모델은 버전 코드 문자열을 담고, 앱 쪽만 `RtmsVersion`으로 해석한다(앱 표시·비교 동작 불변). ① 토큰·다운로드·`DownloadVerifier`·응답 판정(`respCode`)은 그대로 공유한다. **앱 업데이트 하네스 회귀가 하나라도 바뀌면 실패** |
+| C10 | 리더기 전문 (`Protocol/Reader/`) | `ReaderCommandCodes`에 `0x0D` 설정 요청/`0x1D` 설정 응답. `ReaderSettingRequestBuilder`(`"05CKMOD"` — 길이 2자리 + 설정 데이터). `CkmodResponseParser`: 42바이트 정상(PRD §2 표 오프셋) / 응답코드 2바이트 거절 / 그 밖 길이는 파싱 실패. F/W 버전 추출은 한 곳(`0x1D`·`0x71` 둘 다 인증식별번호 16자리 끝 4자리) — 형식 검사(C9 규칙)도 여기서. **필드 오프셋은 `reader-pinpad-spec-expert`로 확인 후 코드화** |
+| C11 | P/Invoke·리더기 서비스 (`Interop/`, `Services/Reader/ReaderService`) | `XmodemProgressCallback`(StdCall) + `Reader_FirmwareUpdateXmodem`/`Reader_FirmwareUpdateCancel` 선언(`vendor/ReaderSerial/CSharpSample/ReaderSerialNative.cs`와 대조). `ReaderService`에 ① `SendSettingCommandAsync(설정 데이터, timeout)` → `0x1D` 원시 결과, ② `FirmwareUpdateXmodemAsync(byte[] firmware, IProgress<(int sent,int total)>)` → `(int ret, int detail)`. ②는 **전용 작업 스레드**(LongRunning)에서 블로킹 호출, 진행률 델리게이트는 반환까지 **인스턴스 필드**로 유지, 콜백 안에서는 `IProgress.Report`만. 포트를 닫거나 다시 열지 않는다. 진행 중 다른 명령의 `READER_ERR_BUSY`는 기존 통신 오류 경로로 처리 |
+| C12 | 리더기 엔드포인트 `IReaderFirmwareEndpoint` (`Services/Reader/`) | 서비스가 DLL을 직접 모르게 하는 경계: `CheckModeAsync`(CKMOD → 정보·지원 여부·거절 코드·무응답), `ReadFirmwareVersionAsync`(`0x61` → 버전 / 응답코드 실패 / TIMEOUT / 통신 오류 구분), `TransferAsync(firmware, progress)` → DLL 반환값·`outDetail`. 실제 구현은 `ReaderService` 위 얇은 어댑터, **가짜 구현은 하네스용**(시나리오: 정상 SDR형 / DP636X형 — 직후 옛 버전 2회 응답 → TIMEOUT 3회 → 새 버전 / TCP형 같은 버전 재기록 / -1700(22) / -1701 / -1702 뒤 정상 / 재부팅 무응답 / 재부팅 안 함(옛 버전 계속) / CKMOD 미지원 / CKMOD 2바이트 거절) |
+| C13 | 재부팅 확인 `ReaderRestartWait` (다시 씀) | PRD §4-7 규칙의 **순수 판정기 + 반복기**. 입력: 업데이트 전 버전, `ReadFirmwareVersionAsync`, 간격 3초(응답·TIMEOUT 뒤), 제한 60초, 시계(테스트용 주입). 결과 3종: 완료(버전) / 무응답(`RestartNoResponse`) / 재부팅 안 함(`VersionMismatch`). 업데이트 창 "다시 시도"(`WaitForReaderAsync`)는 업데이트 전 버전을 모르므로 **첫 정상 응답 = 완료**로 같은 반복기를 쓴다. 값(3초·60초)은 이 타입 한 곳 |
+| C14 | 실제 서비스 `ReaderFirmwareUpdateService : IReaderFirmwareUpdateService` | Phase 55 계약 C1~C4를 그대로 구현(화면 수정 최소). `UpdateAsync`: Checking(① 토큰) → Downloading(③, 진행 바이트, `DownloadVerifier`, zip에서 파일 1개를 메모리로 꺼냄 — 디스크에 풀지 않음) → **Transferring 직전 `0x61`로 업데이트 전 버전 저장**(실패면 `ReaderNoResponse`, 전송하지 않음) → Transferring(C12, 진행 바이트, 이후 `ct` 무시) → Verifying(C13) → 목표와 비교 → 일치 시 ④(응답 없으면 업데이트 창이 열려 있는 동안만 백그라운드 재전송 — 창 닫힘을 서비스가 알 수 있게 수명 연결). 펌웨어 바이트는 끝나면 `Array.Clear`하고 로그에 남기지 않는다. 로그: 단계·버전 쌍·크기·소요 시간·DLL 반환값 이름·`outDetail` |
+| C15 | 결과·알림 코드 | 반환값 대응은 PRD §3.6 표. 내부 사건 코드 **`S15` 리더기 펌웨어 전송 실패(-1701)**, **`S16` 리더기 펌웨어 업데이트 뒤 재부팅 응답 없음** — 둘 다 알림 `Y`(1회). `InternalFaultCodes`에 추가하고 기존 `ALERT` 줄 방식으로 남긴다. `fault_alert_catalog.md` §2.2 표·다음 번호(`S17`)·이력 갱신. -1700·취소·서버 오류·검증 불일치·버전 불일치는 알림 없음 |
+| C16 | 가짜 서버 리더기 시나리오 (`src/KFTCTaxCAP.RtmsMock/`) | `model_code`가 `P92`가 아니면 리더기 펌웨어 목록으로 답한다(예: `SDR` 모델 `1006`/`1008`, DP636X형 모델 `K211`/`K212`). 리더기 요청의 `prog_ver_code`는 `[0-9A-Z][0-9]{3}`을 받는다(앱 `P92`는 숫자 4자리 그대로). ③은 시험용 펌웨어 파일 1개를 담은 zip과 크기·해시(시험용 이상 zip — 파일 0개·2개 — 시나리오도 둔다). ④는 앱과 같은 규칙. **앱 요청에 대한 기존 동작은 바뀌지 않는다** |
+| C17 | 배선·화면 | `ReaderSetupViewModel`의 서비스 팩토리를 개발용 빌드에서 실제 서비스로 바꾼다(리더기 번호 → 그 리더기의 `ReaderService`·RTMS 클라이언트·식별값). 배포본 "준비 중" 유지. 진행 카드 리더기 전송 단계에 안내 문구(C18). 가짜 서비스·갤러리는 그대로 남긴다 |
+| C18 | 문구 | `ReaderUpdateMessages`에 전송 안내 "펌웨어 크기에 따라 약 30초~4분 걸립니다". 새 오류 문구는 만들지 않는다(PRD §3.6). 줄 폭은 5차 자동 검증 통과 |
+| C19 | 하네스 `--reader-update-test self\|mock` | `self` = 가짜 엔드포인트(C12) + 가짜 RTMS(프로세스 안), `mock` = 가짜 엔드포인트 + `RtmsMock` 실행. 경로: 정상 3형(SDR·DP636X·-1702 뒤 정상) / 미지원 / CKMOD 거절(2바이트) / CKMOD 무응답 / 업데이트 전 `0x61` 실패 / -1700 / -1701(+`S15` ALERT 줄) / 재부팅 무응답(+`S16`) / 재부팅 안 함 → `VersionMismatch` / 서버 ① 실패 / ② 리더기 요청값(`model_code`·`prog_ver_code` 영문 첫 자리) / ③ 해시 불일치 / zip 안 파일 0개·2개 / 1·2단계 취소 / 3단계 취소 무시 / ④ 실패 처리. 결과는 다른 하네스처럼 로그 파일에 `완료 — 통과 N건, 실패 0건` |
+
+## 착수 전 추가 확정 (사용자 확정 2026-12-10, 계획 검토 중)
+| 항목 | 확정 |
+|---|---|
+| ③ 파일 | **서버는 zip으로 내려준다.** zip 안 파일이 **정확히 1개**(폴더 제외)여야 하고, 0개·2개 이상이면 `VerifyMismatch`("내려받은 파일이 올바르지 않습니다"). **디스크에 풀지 않고 메모리에서 꺼내** 그 바이트를 가공 없이 DLL에 넘긴다. 크기·해시 검증(`DownloadVerifier`)은 zip 전체에 한다(앱 업데이트와 같음). 꺼낸 파일이 0바이트거나 4MiB를 넘으면 `VerifyMismatch` |
+| ④ 재전송 | **리더기 업데이트 창을 닫을 때까지만** 백그라운드로 다시 보낸다(간격은 앱 업데이트와 같은 즉시·1분·5분·30분·이후 1시간). 창을 닫으면 멈추고 디스크에 남기지 않는다. 깨진 거절 응답이면 멈추는 규칙(앱 업데이트 PRD §3.1.1 2-1)도 같다 |
+| 서버 계층 | 공통 코드 일반화(C9) — 앱 업데이트 하네스 4종 결과가 그대로여야 한다 |
+| 알림 코드 | `S15` 전송 실패(-1701), `S16` 재부팅 응답 없음(C15) |
+- 남은 외부 확인: 서버 `prog_ver_code`가 영문 첫 자리를 받는지, DP636X F/W 위치(Phase 58 실기·서버팀 — PRD §9 #13).
+
+## 이 Phase에서 손대지 않는 것
+결제·키다운로드·무결성·초기화·상태체크 동작, 앱 업데이트의 동작과 화면(C9는 내부 구조만), 업데이트 창·진행 카드의 확정 디자인(PRD §5.6 — C18 문구만 추가), DLL 소스.
+
+## 체크포인트
+| CP | 위치 | 확인 |
+|---|---|---|
+| CP1 | P56-3 뒤 | C9 앱 업데이트 회귀 불변(요청 URL·판정 바이트 비교), C10 오프셋이 SPEC과 일치, C11 P/Invoke 시그니처가 헤더와 일치·델리게이트 수명·스레드·콜백 규칙, 가짜 서버가 PRD만 보고 만들어졌는지(S2) |
+| CP2 | P56-5 뒤 | **Phase 55 CP1 범위(미뤄 둔 것) + Phase 56 전체** — 계약 C1~C19, 의존 방향(`Views→ViewModels→Services→Protocol`, 화면이 DLL·RTMS를 직접 모름), 재부팅 판정 규칙이 PRD §4-7과 같음, 취소 게이팅, 진행 중 창 닫기·결제 차단, 배포본 경로, 로그에 펌웨어 바이트 없음 |
+
+## Task별 담당 · 모델 (전부 Opus)
+| Task | 담당 | 넘겨줄 근거 |
+|---|---|---|
+| P56-1 RTMS 계층 일반화 | `csharp-wpf-developer` 에이전트 A (S1) | `docs/app_update/PRD.md` §2~§3, 이 문서 C9, PRD §4.1 |
+| P56-2 리더기 전문·P/Invoke·엔드포인트 | `reader-dll-integration-developer` 에이전트 B (S1), SPEC 확인은 `reader-pinpad-spec-expert` | PRD §2·§3.6, `docs/reader_dll/펌웨어업데이트_앱세션전달.md`·`API명세서.md` §17, C10~C12 |
+| P56-3 가짜 서버 리더기 시나리오 | 새 에이전트 C (**S2 — 앱 통신 코드 열람 금지**) | PRD §4.1, `docs/app_update/PRD.md` §3, C16 |
+| CP1 | `checkpoint-reviewer`(새로, S3) | 중립 프롬프트 |
+| P56-4 재부팅 판정·실제 서비스·코드 | 에이전트 A 이어서 | PRD §3.6·§4, C13~C15, 앞 Task 공개 API 요약 |
+| P56-5 배선·문구·하네스 | 에이전트 A 이어서 | C17~C19 |
+| CP2 | `checkpoint-reviewer`(새로, S3) | 중립 프롬프트 |
+| P56-6 마무리(V3) | 메인 | 완료 기준 실행, 문서 갱신, 커밋(사용자 확인 후) |
+
+## P56-1. RTMS 계층 일반화
+- C9. 앱 경로의 요청 문자열·검사·판정·로그가 지금과 같아야 한다.
+- **확인**: `--rtms-test self`·`--rtms-test mock`·`--update-test self`·`--update-test mock`·`--update-ui-test self`·`--update-auto-test` 전후 결과 동일. 리더기 프로그램으로 만든 ②③④ 요청 URL을 로그로 확인(`model_code`가 고유번호 앞 3자리, `prog_ver_code` `K212` 허용).
+
+## P56-2. 리더기 전문·P/Invoke·엔드포인트
+- 착수 전 `reader-pinpad-spec-expert`로 `0x1D`(CKMOD 42바이트·거절 2바이트)와 `0x71`(인증식별번호 위치) 오프셋, 펌웨어 함수 시그니처·반환값을 확인해 결과를 보고에 붙인다.
+- C10~C12. 가짜 엔드포인트 시나리오는 C12 목록 전부.
+- **확인**: `dotnet build` 경고 0/오류 0. 파서 단위 확인(정상 42바이트·거절 2바이트·짧은 길이·영문 첫 자리 버전). 기존 리더기 회귀(`--payment-flow-test`, `--keydown-test`, `--memscan-test scanner`) 통과.
+
+## P56-3. 가짜 서버 리더기 시나리오
+- C16. 프롬프트에 `src/KFTCTaxCAP/Protocol/Rtms/`, `Services/Update/`를 읽지 말라고 적는다.
+- **확인**: 스크립트(`scripts/rtms_api_test.ps1`과 같은 방식) 또는 curl로 리더기 ①~④와 앱 ①~④ 응답을 확인. 앱 쪽 `--rtms-test mock`·`--update-test mock` 통과.
+
+## P56-4. 재부팅 판정·실제 서비스·코드
+- C13~C15. 재부팅 판정기는 시계를 주입해 60초를 기다리지 않고 시험한다.
+- **확인**: 판정기 단위 시나리오(DP636X형·TCP형·무응답·재부팅 안 함·첫 응답 TIMEOUT). 서비스는 가짜 엔드포인트 + 가짜 RTMS로 정상 1회.
+
+## P56-5. 배선·문구·하네스
+- C17~C19.
+- **확인**: `--reader-update-test self`·`mock` 전 경로 통과, `--reader-update-ui-test self` 105/105 유지, 갤러리 일반·컴팩트에서 전송 단계 문구 확인(캡처). 개발용 빌드에서 리더기 없이 버튼 → 리더기 확인 실패 Error 알림창(실제 경로) 1회.
+
+## P56-6. 마무리 (V3)
+ROADMAP Phase 56 완료 기준을 직접 실행한다. 회귀 전체(`--payment-flow-test`, `--keydown-test`, `--memory-clear-test`, `--memscan-test scanner`, `--pos-client-resilience-test`, 앱 업데이트 하네스 4종, 리더기 업데이트 하네스 2종)를 돌리고, 의존 방향을 grep으로 확인한다. `app.manifest` 원복 확인, PRD §9·ROADMAP·`fault_alert_catalog.md` 갱신, CLAUDE.md 8차 범위 단락은 Phase 58 완료 때(또는 사용자가 원하면 지금). 검증 기록을 남기고 사용자에게 보고한 뒤 멈춘다.
+
+## Phase 56 검증 기록
+(진행하며 채운다)
+
+## Phase 56 → 58 인계
+(Phase 56 끝에 작성)
