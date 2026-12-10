@@ -339,6 +339,13 @@ public partial class App : Application
         // Phase 48(docs/app_update/development_plan.md P48-2): `--update-gallery compact`도 같은 이유로 컴팩트 리소스를 강제한다.
         if (args.Length > 1 && args[0].ToLowerInvariant() == "--update-gallery" && args[1].ToLowerInvariant() == "compact")
             isCompact = true;
+        // 8차 Phase 55(docs/reader_update/development_plan.md 계약 C8): `--reader-update-gallery compact`도 같은 방식으로 컴팩트 리소스를 강제한다.
+        if (args.Length > 1 && args[0].ToLowerInvariant() == "--reader-update-gallery" && args[1].ToLowerInvariant() == "compact")
+            isCompact = true;
+        // 8차 Phase 55 P55-4(2026-12-09 사용자 요청): `--home compact` — 실제 흐름(홈 → 리더기 설정 → 업데이트 등)을 화면 높이와 무관하게 컴팩트 리소스로 확인한다.
+        // 배포본은 진단 인자를 버리므로 영향 없음.
+        if (args.Length > 1 && args[0].ToLowerInvariant() == "--home" && args[1].ToLowerInvariant() == "compact")
+            isCompact = true;
 
         // Phase 49(docs/app_update/development_plan.md P49-1·계약 C12·D25): 앱이 실제로 고른 모드를 로딩창 exe 인자(--compact)용으로 기록한다.
         Services.Update.UpdaterDisplay.IsCompact = isCompact;
@@ -1058,6 +1065,24 @@ public partial class App : Application
             // 배포본은 진단 인자를 버리므로 여기 오지 않는다. 창을 모두 닫으면 끝난다.
             ShutdownMode = ShutdownMode.OnLastWindowClose;
             Dispatcher.BeginInvoke(new Action(Views.Update.UpdateGallery.ShowAll));
+        }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--reader-update-gallery")
+        {
+            // 개발/검증용(docs/reader_update/development_plan.md 계약 C8·P55-4 실화면 확정, 최종 산출물 아님): 리더기 펌웨어 업데이트 창 상태 7개 + 전체 내역 창 +
+            // 진행 카드 4단계 + 결과 알림창 2개를 가짜 서비스로 한꺼번에 띄운다(DLL·리더기·서버 호출 없음). `compact`면 컴팩트 리소스(위 isCompact).
+            // 배포본은 진단 인자를 버리므로 여기 오지 않는다. 창을 모두 닫으면 끝난다.
+            ShutdownMode = ShutdownMode.OnLastWindowClose;
+            Dispatcher.BeginInvoke(new Action(Views.ReaderUpdate.ReaderUpdateGallery.ShowAll));
+        }
+        else if (args.Length > 0 && args[0].ToLowerInvariant() == "--reader-update-ui-test")
+        {
+            // 개발/회귀 검증용(docs/reader_update/development_plan.md P55-1~P55-3 확인, 최종 산출물 아님): 가짜 리더기 업데이트 서비스의 시나리오별 결과·진행 순서·
+            // 취소 게이팅(계약 C3)과 리더기 업데이트 창 ViewModel(입력 검증·업데이트 흐름·결과 문구)을 창 없이 검증한다. 모드는 self. UI는 홈 화면을 그대로 띄운다.
+            StartupUri = new Uri("Views/HomeWindow.xaml", UriKind.Relative);
+            if (args.Length > 1 && args[1].ToLowerInvariant() == "self")
+                System.Threading.Tasks.Task.Run(ReaderUpdateUiTestScenarios.RunSelf);
+            else
+                FileLogger.Info("[reader-update-ui-test] 사용법: --reader-update-ui-test self");
         }
         else if (args.Length > 0 && args[0].ToLowerInvariant() == "--alert-dialog-test")
         {

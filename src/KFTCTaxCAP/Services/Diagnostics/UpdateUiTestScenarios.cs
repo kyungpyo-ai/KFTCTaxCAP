@@ -318,10 +318,27 @@ internal static class UpdateUiTestScenarios
         Expect(n, "② 1.0.4 누름 → 1.0.4만 펼침, 1.0.5 접힘", v.InputText == "1.0.4" && r104.IsExpanded && !r105.IsExpanded,
             "입력 1.0.4, 1.0.4만 펼침", State(), rule);
 
+        // ③ 펼침과 선택 분리(2026-12-09 사용자 결정) — 선택된 줄 재클릭 = 상세만 접기/펼치기, 선택·입력칸 그대로. 다른 줄 클릭 = 선택 이동 + 펼침, 이전 줄 접힘.
+        const string toggleRule = "2026-12-09 사용자 결정(펼침과 선택 분리)";
+        v.SelectEntryCommand.Execute(r104);
+        Expect(n, "③-1 선택된 1.0.4 다시 누름 → 상세만 접힘, 선택·입력칸 유지", v.InputText == "1.0.4" && r104.IsSelected && !r104.IsExpanded && !r105.IsExpanded,
+            "입력 1.0.4, 1.0.4 선택·접힘", State() + $", 선택 {r104.IsSelected}", toggleRule);
+        v.SelectEntryCommand.Execute(r104);
+        Expect(n, "③-2 접힌 1.0.4 다시 누름 → 다시 펼침", v.InputText == "1.0.4" && r104.IsSelected && r104.IsExpanded && !r105.IsExpanded,
+            "입력 1.0.4, 1.0.4 펼침", State(), toggleRule);
+        v.SelectEntryCommand.Execute(r104);
         v.SelectEntryCommand.Execute(r105);
+        Expect(n, "③-3 1.0.4 접은 뒤 1.0.5 누름 → 선택 1.0.5로·펼침, 1.0.4 선택 해제·접힘", v.InputText == "1.0.5" && r105.IsSelected && r105.IsExpanded
+            && !r104.IsSelected && !r104.IsExpanded, "입력 1.0.5, 1.0.5만 펼침", State(), toggleRule);
+        v.SelectEntryCommand.Execute(r104);
+        Expect(n, "③-4 펼친 1.0.5에서 1.0.4 누름 → 1.0.4 펼침, 1.0.5 접힘(펼침 최대 한 줄)", v.InputText == "1.0.4" && r104.IsExpanded && !r105.IsExpanded
+            && v.Entries.Count(e => e.IsExpanded) == 1, "1.0.4만 펼침", State(), toggleRule);
         v.SelectEntryCommand.Execute(r105);
-        Expect(n, "③ 1.0.5 다시 누름(두 번) → 1.0.5 펼침 유지", v.InputText == "1.0.5" && r105.IsExpanded && !r104.IsExpanded,
-            "1.0.5 펼침 유지", State(), rule);
+        v.SelectEntryCommand.Execute(latest);
+        v.SelectEntryCommand.Execute(latest);
+        Expect(n, "③-5 최신 카드 다시 누름 → 최신 선택 유지(접기 대상 아님)", v.InputText == "1.0.6" && latest.IsSelected && !r105.IsExpanded && !r104.IsExpanded,
+            "입력 1.0.6, 최신 선택", State(), toggleRule);
+        v.SelectEntryCommand.Execute(r105);
 
         v.SelectEntryCommand.Execute(latest);
         Expect(n, "④ 최신 카드 누름 → 최신, 이전 줄 모두 접힘", v.InputText == "1.0.6" && latest.IsSelected && !r105.IsExpanded && !r104.IsExpanded,
@@ -329,6 +346,11 @@ internal static class UpdateUiTestScenarios
 
         v.InputText = "1.0.4";
         Expect(n, "⑤ 입력칸에 1.0.4 → 1.0.4 펼침", r104.IsExpanded && !r105.IsExpanded && !latest.IsSelected, "1.0.4만 펼침", State(), rule);
+        v.SelectEntryCommand.Execute(r104);
+        v.InputText = "1.0.";
+        v.InputText = "1.0.4";
+        Expect(n, "⑤-2 1.0.4 접은 뒤 입력칸을 고쳐 다시 1.0.4 → 다시 펼침", r104.IsSelected && r104.IsExpanded && !r105.IsExpanded, "1.0.4 선택·펼침", State(),
+            "2026-12-09 사용자 결정(입력칸 일치 = 선택·펼침)");
 
         v.InputText = "1.0.2";
         Expect(n, "⑥ 입력칸에 1.0.2(목록 밖) → 모두 접힘", !r105.IsExpanded && !r104.IsExpanded && !v.Entries.Any(e => e.IsSelected)

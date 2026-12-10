@@ -1,0 +1,78 @@
+<Window x:Class="KFTCTaxCAP.Views.ReaderUpdate.ReaderUpdateHistoryWindow"
+        xmlns="http://schemas.microsoft.com/winfx/2006/xaml/presentation"
+        xmlns:x="http://schemas.microsoft.com/winfx/2006/xaml"
+        xmlns:d="http://schemas.microsoft.com/expression/blend/2008"
+        xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006"
+        xmlns:vm="clr-namespace:KFTCTaxCAP.ViewModels.ReaderUpdate"
+        mc:Ignorable="d"
+        d:DataContext="{d:DesignInstance Type=vm:ReaderUpdateHistoryViewModel}"
+        Title="{Binding Title}"
+        Width="{StaticResource UpdateHistoryWindowWidth}"
+        SizeToContent="Height"
+        ResizeMode="NoResize"
+        WindowStartupLocation="CenterOwner"
+        ShowInTaskbar="False"
+        Background="{StaticResource DialogBgBrush}">
+    <!--
+        리더기 펌웨어 전체 내역 창(8차 범위 Phase 55, docs/reader_update/PRD.md §5.2, development_plan.md 계약 C6). 앱 업데이트의 전체 내역 창
+        (Views/Update/UpdateHistoryWindow.xaml)과 같은 틀·키·템플릿을 그대로 옮긴 사본이다 — 그 창은 생성자·ViewModel 속성이 RtmsVersion 기반
+        UpdateHistoryViewModel에 묶여 있어, 재사용하려면 앱 업데이트 창 코드를 고쳐야 했다(앱 업데이트 화면은 바꾸지 않는다 — 계약 C7). 서버 내역 전부
+        (이전 버전 포함 — 하향 허용)를 펼친 카드로 보이고, 고른 버전을 확정하면 업데이트 창 입력칸을 채운다. 동작은 ReaderUpdateHistoryViewModel.
+    -->
+    <Border CornerRadius="{StaticResource ReaderMainCardCornerRadius}"
+            Background="{StaticResource CardBgBrush}"
+            Padding="{StaticResource ReaderMainCardPadding}"
+            Margin="{StaticResource UpdateWindowOuterMargin}">
+        <Border.Effect>
+            <DropShadowEffect Color="{StaticResource AlertShadowColor}" Opacity="{StaticResource UpdateWindowShadowOpacity}"
+                              BlurRadius="{StaticResource UpdateWindowShadowBlurRadius}" ShadowDepth="{StaticResource UpdateWindowShadowDepth}"/>
+        </Border.Effect>
+
+        <DockPanel LastChildFill="True">
+            <StackPanel DockPanel.Dock="Top" Orientation="Horizontal">
+                <Border Width="{StaticResource ReaderHeaderIconBoxSize}" Height="{StaticResource ReaderHeaderIconBoxSize}"
+                        Background="{StaticResource Blue500Brush}" CornerRadius="{StaticResource ReaderHeaderIconCornerRadius}" VerticalAlignment="Top">
+                    <Viewbox Width="{StaticResource UpdateHeaderGlyphSize}" Height="{StaticResource UpdateHeaderGlyphSize}">
+                        <Canvas Width="24" Height="24">
+                            <Path Data="{StaticResource UpdateListGlyph}" Stroke="{StaticResource CardBgBrush}" StrokeThickness="2.2"
+                                  StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
+                        </Canvas>
+                    </Viewbox>
+                </Border>
+                <StackPanel Margin="{StaticResource UpdateHeaderTextMargin}" VerticalAlignment="Center">
+                    <TextBlock Text="{Binding Title}" Style="{StaticResource ReaderHeaderTitleTextStyle}"/>
+                    <TextBlock Text="{Binding Subtitle}" Style="{StaticResource ReaderHeaderSubtitleTextStyle}" Margin="{StaticResource UpdateHeaderSubtitleMargin}"/>
+                </StackPanel>
+            </StackPanel>
+
+            <Border DockPanel.Dock="Top" Height="1" Background="{StaticResource FooterDividerBrush}" Margin="{StaticResource UpdateHeaderDividerMargin}"/>
+
+            <StackPanel DockPanel.Dock="Bottom" Orientation="Horizontal" HorizontalAlignment="Center" Margin="{StaticResource UpdateFooterMargin}">
+                <Button x:Name="ConfirmButton" Content="{Binding ConfirmText}" Style="{StaticResource PrimaryButtonStyle}" Command="{Binding ConfirmCommand}"
+                        MinWidth="{StaticResource ReaderBottomBtnW}" Height="{StaticResource ReaderBottomBtnH}"
+                        FontSize="{StaticResource ReaderBottomBtnFontSize}" Padding="{StaticResource ReaderBottomBtnPadding}"/>
+                <Button x:Name="CloseButton" Content="닫기" Style="{StaticResource ReaderSecondaryButtonStyle}" Command="{Binding CloseCommand}"
+                        Width="{StaticResource ReaderBottomBtnW}" Height="{StaticResource ReaderBottomBtnH}"
+                        FontSize="{StaticResource ReaderBottomBtnFontSize}" Padding="{StaticResource ReaderBottomBtnPadding}"
+                        Margin="{StaticResource ReaderBottomBtnGapMargin}"/>
+            </StackPanel>
+
+            <Border Style="{StaticResource UpdateSubCardStyle}">
+                <ScrollViewer Style="{StaticResource AlertBodyScrollViewerStyle}" MaxHeight="Infinity"
+                              VerticalScrollBarVisibility="Auto" HorizontalScrollBarVisibility="Disabled" Focusable="False">
+                    <ItemsControl ItemsSource="{Binding Entries}" Margin="{StaticResource UpdateHistoryContentMargin}" Focusable="False">
+                        <ItemsControl.ItemTemplate>
+                            <DataTemplate DataType="{x:Type vm:ReaderUpdateEntryViewModel}">
+                                <Button Style="{StaticResource UpdateEntryCardButtonStyle}" Margin="{StaticResource UpdateHistoryCardGapMargin}"
+                                        Command="{Binding DataContext.SelectCommand, RelativeSource={RelativeSource AncestorType=Window}}"
+                                        CommandParameter="{Binding}"
+                                        Content="{Binding}" ContentTemplate="{StaticResource UpdateEntryCardContentTemplate}"
+                                        AutomationProperties.Name="{Binding VersionText}"/>
+                            </DataTemplate>
+                        </ItemsControl.ItemTemplate>
+                    </ItemsControl>
+                </ScrollViewer>
+            </Border>
+        </DockPanel>
+    </Border>
+</Window>

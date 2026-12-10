@@ -626,13 +626,19 @@ public sealed partial class UpdateWindowViewModel : ObservableObject
 
     /// <summary>
     /// 내역 카드·이전 버전 줄 클릭 → 그 버전을 입력칸에 채움(PRD §5.3). 선택 표시와 이전 줄 펼침은 입력값에서 <see cref="Validate"/>가 정한다
-    /// (선택한 줄만 펼침 — 이미 선택된 줄을 다시 눌러도 변화 없음, 2026-11-04 사용자 결정).
+    /// (선택한 줄만 펼침, 2026-11-04 사용자 결정). 이미 선택된 이전 버전 줄을 다시 누르면 상세만 접거나 다시 펼친다 — 선택·입력칸은 그대로
+    /// (2026-12-09 사용자 결정 "펼침과 선택 분리"). 최신 카드는 상세가 늘 펼쳐져 있어 접기 대상이 아니다.
     /// </summary>
     [RelayCommand(CanExecute = nameof(CanSelectEntry))]
     private void SelectEntry(UpdateEntryViewModel? entry)
     {
         if (entry is null || !CanSelectEntry(entry))
             return;
+        if (entry.IsSelected && !entry.IsLatest)
+        {
+            entry.IsDetailCollapsed = !entry.IsDetailCollapsed;
+            return;
+        }
         InputText = entry.DisplayVersion;
     }
 

@@ -29,27 +29,7 @@
         <conv:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility"/>
         <conv:EmptyStringToCollapsedConverter x:Key="EmptyToCollapsed"/>
 
-        <Style x:Key="UpdateSkeletonBarStyle" TargetType="Border">
-            <Setter Property="CornerRadius" Value="{StaticResource UpdateSkeletonCornerRadius}"/>
-            <Setter Property="HorizontalAlignment" Value="Left"/>
-        </Style>
-
-        <!-- 입력칸 아래 안내 — 정보 파랑 / 경고 주황 / 오류 빨강 -->
-        <Style x:Key="UpdateInputMessageTextStyle" TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="{StaticResource PretendardFontFamily}"/>
-            <Setter Property="FontSize" Value="{StaticResource UpdateMessageFontSize}"/>
-            <Setter Property="Foreground" Value="{StaticResource Blue500Brush}"/>
-            <Setter Property="TextWrapping" Value="Wrap"/>
-            <Setter Property="VerticalAlignment" Value="Center"/>
-            <Style.Triggers>
-                <DataTrigger Binding="{Binding InputMessageKind}" Value="{x:Static vm:UpdateInputMessageKind.Warning}">
-                    <Setter Property="Foreground" Value="{StaticResource UpdateWarningTextBrush}"/>
-                </DataTrigger>
-                <DataTrigger Binding="{Binding InputMessageKind}" Value="{x:Static vm:UpdateInputMessageKind.Error}">
-                    <Setter Property="Foreground" Value="{StaticResource AlertErrorFgBrush}"/>
-                </DataTrigger>
-            </Style.Triggers>
-        </Style>
+        <!-- 스켈레톤 막대(UpdateSkeletonBarStyle)·입력칸 아래 안내(UpdateInputMessageTextStyle)는 Themes/Update.xaml — 리더기 업데이트 창과 공유(8차 Phase 55 계약 C7) -->
     </Window.Resources>
 
     <Border x:Name="RootCard" CornerRadius="{StaticResource ReaderMainCardCornerRadius}"

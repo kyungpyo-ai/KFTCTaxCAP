@@ -47,6 +47,16 @@ public sealed partial class ReaderActionButtonViewModel : ObservableObject
 
     public IAsyncRelayCommand ExecuteCommand { get; }
 
+    /// <summary>
+    /// 작업이 끝나기 전에 로딩 문구·스피너만 먼저 되돌린다(동시 실행 방지 IsBusy는 작업이 끝날 때까지 유지). 리더기 업데이트 버튼이 리더기 확인(`CKMOD`)을
+    /// 마치고 결과 알림창이나 업데이트 창(모달)을 띄우기 직전에 부른다 — 창이 떠 있는 동안 버튼이 "확인중..."으로 남지 않게(2026-12-09).
+    /// </summary>
+    internal void EndLoadingLook()
+    {
+        Content = _normalContent;
+        IsLoading = false;
+    }
+
     private async Task ExecuteAsync()
     {
         // PRD 4.7 "동시에 하나의 작업만 진행 가능" — 소유자(ReaderSetupViewModel)의 busy 상태를

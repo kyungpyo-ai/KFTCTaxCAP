@@ -397,4 +397,8 @@
     <sys:Double x:Key="UpdateHistoryWindowWidth">520</sys:Double>
     <Thickness x:Key="UpdateHistoryCardGapMargin">0,0,0,6</Thickness>
 
+    <!-- 리더기 펌웨어 업데이트 창(8차 Phase 55, docs/reader_update/PRD.md §5.2) — 리더기 정보 하위 카드(한 줄 2칸). 나머지 치수는 위 Update* 키를 그대로 쓴다(앱 업데이트 창과 같은 틀). -->
+    <GridLength x:Key="ReaderUpdateInfoColumnGap">16</GridLength>
+    <sys:Double x:Key="ReaderUpdateInfoValueFontSize">12</sys:Double>
+
 </ResourceDictionary>

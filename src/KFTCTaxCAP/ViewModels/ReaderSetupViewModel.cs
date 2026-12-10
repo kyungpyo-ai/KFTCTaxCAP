@@ -3,6 +3,7 @@ using System.Collections.Generic;
 using System.Collections.ObjectModel;
 using System.IO.Ports;
 using System.Linq;
+using System.Threading;
 using System.Threading.Tasks;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
@@ -89,7 +90,7 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
             () => ExecuteKeyDownloadAsync(_connectionManager.Reader1, "리더기1", () => Reader1PortSelection));
         Reader1IntegrityCheckButton = new ReaderActionButtonViewModel(this, "무결성체크", "체크중...",
             () => ExecuteIntegrityAsync(_connectionManager.Reader1, "리더기1", () => Reader1PortSelection));
-        Reader1UpdateButton = new ReaderActionButtonViewModel(this, "업데이트", "업데이트중...", ShowUpdateNotReadyAsync, showsLoading: false);
+        Reader1UpdateButton = CreateUpdateButton(1, () => Reader1PortSelection);
 
         Reader2InitButton = new ReaderActionButtonViewModel(this, "초기화", "초기화중...",
             () => ExecuteInitAsync(_connectionManager.Reader2, "리더기2", () => Reader2PortSelection));
@@ -99,7 +100,7 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
             () => ExecuteKeyDownloadAsync(_connectionManager.Reader2, "리더기2", () => Reader2PortSelection));
         Reader2IntegrityCheckButton = new ReaderActionButtonViewModel(this, "무결성체크", "체크중...",
             () => ExecuteIntegrityAsync(_connectionManager.Reader2, "리더기2", () => Reader2PortSelection));
-        Reader2UpdateButton = new ReaderActionButtonViewModel(this, "업데이트", "업데이트중...", ShowUpdateNotReadyAsync, showsLoading: false);
+        Reader2UpdateButton = CreateUpdateButton(2, () => Reader2PortSelection);
 
         QueryCommand = new AsyncRelayCommand(ExecuteQueryAsync);
 
@@ -187,9 +188,9 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
 
     // ===================== 액션 버튼 5종 × 2 (PRD 4.7) =====================
     // 초기화/상태체크/무결성체크는 P12-3/P12-4, 키다운로드는 Phase 24에서 실동작으로 배선됐다.
-    // 업데이트는 리더기 펌웨어 업데이트 API가 ReaderSerial.dll에 없어(docs/reader_dll/) 구현 범위 밖이다
-    // (docs/payment_relay/PRD.md §11). 2026-12-01 사용자 결정 — 3초 로딩만 보이고 끝나던 스텁을 없애고,
-    // 누르면 "준비 중" 안내만 띄운다(보안인증 심사에서 하지 않는 작업을 한 것처럼 보이지 않게).
+    // 업데이트는 8차 범위(docs/reader_update/) — Phase 55부터 개발용 빌드는 리더기 업데이트 창을 연다(서비스는 Phase 57 전까지 가짜,
+    // development_plan.md 계약 C5). 배포본(KFTC_DISTRIBUTION)은 2026-12-01 사용자 결정대로 "준비 중" 안내만 띄운다(보안인증 심사에서
+    // 하지 않는 작업을 한 것처럼 보이지 않게) — CreateUpdateButton.
 
     public ReaderActionButtonViewModel Reader1InitButton { get; }
     public ReaderActionButtonViewModel Reader1StatusCheckButton { get; }
@@ -227,6 +228,86 @@ public sealed partial class ReaderSetupViewModel : ObservableObject
     }
 
     private void RaiseResultMessage(AlertMessage message) => AlertRequested?.Invoke(this, message);
+
+    // ===================== 리더기 펌웨어 업데이트 (8차 Phase 55, docs/reader_update/PRD.md §5.1) =====================
+
+    /// <summary>
+    /// 리더기 업데이트 창 열기 요청(P55-3). 리더기 확인(`CKMOD`)이 성공하고 XMODEM을 지원할 때만 온다(2026-12-09). ViewModel은 창을 직접 띄우지 않는다 — 이 이벤트로 창 ViewModel을 넘기면
+    /// Views/ReaderSetupWindow.xaml.cs가 <c>ShowDialog</c>(Owner = 리더기 설정 창)로 띄우고 닫힐 때까지 기다린다(동기 — 그동안 버튼의
+    /// IsBusy가 유지돼 다른 리더기 작업이 잠긴다). 처리기가 없으면 아무 일도 없다.
+    /// </summary>
+    public event EventHandler<ReaderUpdate.ReaderUpdateWindowViewModel>? ReaderUpdateWindowRequested;
+
+    /// <summary>
+    /// 리더기 번호 → 업데이트 서비스(인스턴스당 리더기 하나, 계약 C1). Phase 57 전까지는 가짜 정상 시나리오(계약 C5) — Phase 57에서 이 한 곳만
+    /// 실제 구현체로 바꾼다. 화면(ViewModels/ReaderUpdate)은 <see cref="IReaderFirmwareUpdateService"/>만 안다.
+    /// </summary>
+    internal static Func<int, IReaderFirmwareUpdateService> ReaderFirmwareUpdateServiceFactory { get; set; } =
+        readerNumber => new FakeReaderFirmwareUpdateService(readerNumber, FakeReaderFirmwareScenario.Normal);
+
+    private ReaderActionButtonViewModel CreateUpdateButton(int readerNumber, Func<string> portAccessor)
+    {
+#if KFTC_DISTRIBUTION
+        // 배포본 — 기존 "준비 중" 안내 유지(계약 C5).
+        return new ReaderActionButtonViewModel(this, "업데이트", "업데이트중...", ShowUpdateNotReadyAsync, showsLoading: false);
+#else
+        // 누르면 리더기 확인(`CKMOD`) 동안 상태체크 버튼과 같은 로딩 모양("확인중...") — 창을 열기 직전에 로딩 모양만 되돌린다(IsBusy는 창이 닫힐 때까지 유지).
+        ReaderActionButtonViewModel? button = null;
+        button = new ReaderActionButtonViewModel(this, "업데이트", "확인중...", () => OpenReaderUpdateAsync(readerNumber, portAccessor, button!));
+        return button;
+#endif
+    }
+
+    /// <summary>
+    /// 업데이트 버튼(P55-3, 2026-12-09 흐름 변경) — 포트 미사용 검사 → 리더기 확인(`CKMOD`) → 결과에 따라(PRD §5.1):
+    /// 응답 없음·실패면 Error 알림창, XMODEM 미지원이면 Warning 알림창(둘 다 창을 열지 않음), 지원이면 확인한 정보를 넘겨 업데이트 창을 연다.
+    /// "미사용"이면 카드 자체가 꺼져 있어 보통 오지 않지만 방어적으로 한 번 더 막는다.
+    /// </summary>
+    private async Task OpenReaderUpdateAsync(int readerNumber, Func<string> portAccessor, ReaderActionButtonViewModel button)
+    {
+        string port = ComPortFormat.StripUnavailableSuffix(portAccessor());
+        if (port == ComPortFormat.Unused)
+        {
+            FileLogger.Warn(LogCategory.Reader, $"[ReaderSetup] 리더기{readerNumber} 업데이트 — 포트 미사용, 창을 열지 않음");
+            RaiseResultMessage(new AlertMessage(AlertKind.Warning, ReaderUpdate.ReaderUpdateMessages.PortUnusedMessage));
+            return;
+        }
+
+        IReaderFirmwareUpdateService service = ReaderFirmwareUpdateServiceFactory(readerNumber);
+        FileLogger.Info(LogCategory.Reader, $"[ReaderSetup] 리더기{readerNumber} 업데이트 — 리더기 확인 시작(포트 {port})");
+        ReaderFirmwareInfoResult check;
+        try
+        {
+            check = await service.CheckReaderAsync(CancellationToken.None);
+        }
+        catch (Exception ex)
+        {
+            FileLogger.Error(LogCategory.Reader, $"[ReaderSetup] 리더기{readerNumber} 업데이트 — 리더기 확인 예외 {ex.GetType().Name}: {ex.Message}");
+            check = new ReaderFirmwareInfoResult(ReaderFirmwareUpdateOutcome.Of(ReaderFirmwareUpdateOutcomeKind.ReaderNoResponse, ex.GetType().Name), null);
+        }
+
+        if (!check.Outcome.IsSuccess || check.Info is null)
+        {
+            FileLogger.Warn(LogCategory.Reader, $"[ReaderSetup] 리더기{readerNumber} 업데이트 — 리더기 확인 실패, 창을 열지 않음: {check.Outcome}");
+            button.EndLoadingLook();
+            RaiseResultMessage(new AlertMessage(AlertKind.Error, ReaderUpdate.ReaderUpdateMessages.ReaderCheckFailedAlert(check.Outcome)));
+            return;
+        }
+
+        if (!check.Info.SupportsXmodem)
+        {
+            FileLogger.Info(LogCategory.Reader, $"[ReaderSetup] 리더기{readerNumber} 업데이트 — XMODEM 미지원(F/W {check.Info.FirmwareVersion}), 창을 열지 않음");
+            button.EndLoadingLook();
+            RaiseResultMessage(new AlertMessage(AlertKind.Warning, ReaderUpdate.ReaderUpdateMessages.NotSupportedAlert));
+            return;
+        }
+
+        FileLogger.Info(LogCategory.Reader, $"[ReaderSetup] 리더기{readerNumber} 업데이트 창 열기 — 포트 {port}, F/W {check.Info.FirmwareVersion}");
+        var viewModel = new ReaderUpdate.ReaderUpdateWindowViewModel(service, port, check.Info);
+        button.EndLoadingLook();
+        ReaderUpdateWindowRequested?.Invoke(this, viewModel);
+        FileLogger.Info(LogCategory.Reader, $"[ReaderSetup] 리더기{readerNumber} 업데이트 창 닫힘");
+    }
 
     /// <summary>0x60→0x70 초기화(PRD §6.1). Phase 9(P9-3) 파일럿을 정식 배선으로 교체했다 — 그때는
     /// 리더기1 하나만, 로그로만 남겼다. 지금은 리더기1/2 모두, 결과를 PRD 문구로 화면에도 보여준다.

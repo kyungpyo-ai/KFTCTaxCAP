@@ -34,33 +34,8 @@
         <conv:InverseBooleanToVisibilityConverter x:Key="InverseBoolToVisibility"/>
         <conv:EmptyStringToCollapsedConverter x:Key="EmptyToCollapsed"/>
 
-        <Geometry x:Key="UpdateInfoGlyph">M12,2.5 A9.5,9.5 0 1 1 11.99,2.5 Z M12,11 L12,16.5 M12,7.5 L12,7.51</Geometry>
-
-        <!-- 맥박 고리(이름 Pulse)의 Stroke·RenderTransform은 코드비하인드가 만든 공유 브러시·변환을 직접 넣는다 — 템플릿을 거친
-             Freezable은 봉인(Freeze)돼 애니메이션할 수 없다. -->
-
-        <!-- 진행 막대(확정 진행률) — PART_Indicator 폭은 ProgressBar가 Value/Maximum으로 정한다 -->
-        <Style x:Key="UpdateProgressBarStyle" TargetType="ProgressBar">
-            <Setter Property="Minimum" Value="0"/>
-            <Setter Property="Maximum" Value="100"/>
-            <Setter Property="Template">
-                <Setter.Value>
-                    <ControlTemplate TargetType="ProgressBar">
-                        <Grid>
-                            <Border x:Name="PART_Track" Background="Transparent"/>
-                            <Border x:Name="PART_Indicator" HorizontalAlignment="Left" Background="{StaticResource Blue500Brush}"
-                                    CornerRadius="{StaticResource UpdateBarCornerRadius}"/>
-                        </Grid>
-                    </ControlTemplate>
-                </Setter.Value>
-            </Setter>
-        </Style>
-
-        <Style x:Key="UpdateProgressTextStyle" TargetType="TextBlock">
-            <Setter Property="FontFamily" Value="{StaticResource PretendardFontFamily}"/>
-            <Setter Property="Foreground" Value="{StaticResource AlertBodyTextBrush}"/>
-            <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
-        </Style>
+        <!-- 안내 아이콘(UpdateInfoGlyph)·진행 막대·글자 스타일·단계 표시기 템플릿(UpdateStepItemTemplate)은 Themes/Update.xaml —
+             리더기 진행 카드와 공유한다(8차 Phase 55 계약 C7). -->
     </Window.Resources>
 
     <Grid Margin="{StaticResource AlertShadowMargin}">
@@ -103,76 +78,13 @@
                            Visibility="{Binding HasTarget, Converter={StaticResource InverseBoolToVisibility}}"/>
 
                 <!-- 4단계 표시기 -->
-                <ItemsControl ItemsSource="{Binding Steps}" Margin="{StaticResource UpdateStepsMargin}" Focusable="False">
+                <ItemsControl ItemsSource="{Binding Steps}" Margin="{StaticResource UpdateStepsMargin}" Focusable="False"
+                              ItemTemplate="{StaticResource UpdateStepItemTemplate}">
                     <ItemsControl.ItemsPanel>
                         <ItemsPanelTemplate>
                             <UniformGrid Rows="1"/>
                         </ItemsPanelTemplate>
                     </ItemsControl.ItemsPanel>
-                    <ItemsControl.ItemTemplate>
-                        <DataTemplate DataType="{x:Type vm:UpdateStepViewModel}">
-                            <StackPanel>
-                                <Grid>
-                                    <Grid.ColumnDefinitions>
-                                        <ColumnDefinition Width="*"/>
-                                        <ColumnDefinition Width="{StaticResource UpdateStepDotSlotGridLength}"/>
-                                        <ColumnDefinition Width="*"/>
-                                    </Grid.ColumnDefinitions>
-                                    <!-- 연결선: 왼쪽 반 = 앞 단계가 끝났는가(이 단계가 현재·지남), 오른쪽 반 = 이 단계가 끝났는가 -->
-                                    <Border x:Name="LeftLine" Grid.Column="0" Height="2" VerticalAlignment="Top" Margin="{StaticResource UpdateStepLineMargin}"
-                                            Background="{StaticResource UpdateTrackLineBrush}" CornerRadius="1"/>
-                                    <Border x:Name="RightLine" Grid.Column="2" Height="2" VerticalAlignment="Top" Margin="{StaticResource UpdateStepLineMargin}"
-                                            Background="{StaticResource UpdateTrackLineBrush}" CornerRadius="1"/>
-                                    <Grid Grid.Column="1" HorizontalAlignment="Center" VerticalAlignment="Top"
-                                          Width="{StaticResource UpdateStepDotSize}" Height="{StaticResource UpdateStepDotSize}">
-                                        <Ellipse x:Name="Pulse" Margin="{StaticResource UpdateStepPulseMargin}" Visibility="Collapsed"
-                                                 StrokeThickness="2"
-                                                 RenderTransformOrigin="0.5,0.5"/>
-                                        <Ellipse x:Name="DotCircle" Fill="{StaticResource CardBgBrush}"
-                                                 Stroke="{StaticResource UpdateStepDotBorderBrush}" StrokeThickness="2"/>
-                                        <TextBlock x:Name="DotNumber" Text="{Binding Number}" HorizontalAlignment="Center" VerticalAlignment="Center"
-                                                   FontFamily="{StaticResource PretendardFontFamily}" FontWeight="Bold"
-                                                   FontSize="{StaticResource UpdateStepDotFontSize}" Foreground="{StaticResource UpdateMutedGlyphBrush}"/>
-                                        <Viewbox x:Name="DotCheck" Width="{StaticResource UpdateStepCheckSize}" Height="{StaticResource UpdateStepCheckSize}"
-                                                 Visibility="Collapsed">
-                                            <Canvas Width="24" Height="24">
-                                                <Path Data="{StaticResource UpdateCheckGlyph}" Stroke="{StaticResource CardBgBrush}" StrokeThickness="3.4"
-                                                      StrokeStartLineCap="Round" StrokeEndLineCap="Round" StrokeLineJoin="Round"/>
-                                            </Canvas>
-                                        </Viewbox>
-                                    </Grid>
-                                </Grid>
-                                <TextBlock x:Name="StepLabel" Text="{Binding Label}" HorizontalAlignment="Center" Margin="{StaticResource UpdateStepLabelMargin}"
-                                           FontFamily="{StaticResource PretendardMediumFontFamily}" FontSize="{StaticResource UpdateStepLabelFontSize}"
-                                           Foreground="{StaticResource SubTextBrush}"/>
-                            </StackPanel>
-                            <DataTemplate.Triggers>
-                                <DataTrigger Binding="{Binding Number}" Value="1">
-                                    <Setter TargetName="LeftLine" Property="Visibility" Value="Hidden"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding Number}" Value="4">
-                                    <Setter TargetName="RightLine" Property="Visibility" Value="Hidden"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding IsCurrent}" Value="True">
-                                    <Setter TargetName="LeftLine" Property="Background" Value="{StaticResource Blue500Brush}"/>
-                                    <Setter TargetName="DotCircle" Property="Stroke" Value="{StaticResource Blue500Brush}"/>
-                                    <Setter TargetName="DotNumber" Property="Foreground" Value="{StaticResource Blue500Brush}"/>
-                                    <Setter TargetName="Pulse" Property="Visibility" Value="Visible"/>
-                                    <Setter TargetName="StepLabel" Property="Foreground" Value="{StaticResource Blue500Brush}"/>
-                                    <Setter TargetName="StepLabel" Property="FontWeight" Value="Bold"/>
-                                </DataTrigger>
-                                <DataTrigger Binding="{Binding IsDone}" Value="True">
-                                    <Setter TargetName="LeftLine" Property="Background" Value="{StaticResource Blue500Brush}"/>
-                                    <Setter TargetName="RightLine" Property="Background" Value="{StaticResource Blue500Brush}"/>
-                                    <Setter TargetName="DotCircle" Property="Fill" Value="{StaticResource Blue500Brush}"/>
-                                    <Setter TargetName="DotCircle" Property="Stroke" Value="{StaticResource Blue500Brush}"/>
-                                    <Setter TargetName="DotNumber" Property="Visibility" Value="Collapsed"/>
-                                    <Setter TargetName="DotCheck" Property="Visibility" Value="Visible"/>
-                                    <Setter TargetName="StepLabel" Property="Foreground" Value="{StaticResource CardTitleTextBrush}"/>
-                                </DataTrigger>
-                            </DataTemplate.Triggers>
-                        </DataTemplate>
-                    </ItemsControl.ItemTemplate>
                 </ItemsControl>
 
                 <!-- 진행 막대 -->

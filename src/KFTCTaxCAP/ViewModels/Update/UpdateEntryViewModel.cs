@@ -76,10 +76,20 @@ public sealed partial class UpdateEntryViewModel : ObservableObject
     private bool _isSelected;
 
     /// <summary>
-    /// 이전 버전 한 줄 행의 상세 펼침 = 선택됨(2026-11-04 사용자 결정 "선택한 줄만 펼침"). 별도 상태를 두지 않고 <see cref="IsSelected"/>에서 계산한다 —
-    /// 줄을 누르거나 입력칸에 그 버전을 치면 펼쳐지고, 다른 값이 되면 접힌다. 최신 카드·전체 내역 창은 이 값과 상관없이 늘 펼쳐 보인다.
+    /// 선택된 이전 버전 줄의 상세를 사용자가 접었는지(2026-12-09 사용자 결정 "펼침과 선택 분리" — 선택된 줄을 다시 누르면 상세만 접히고, 또 누르면 펼친다).
+    /// 선택이 바뀌면(<see cref="IsSelected"/> 변경) 항상 펼친 상태로 돌아간다 — 새로 선택된 줄은 펼쳐지고, 선택이 풀린 줄은 어차피 접힌다.
     /// </summary>
-    public bool IsExpanded => IsSelected;
+    [ObservableProperty]
+    [NotifyPropertyChangedFor(nameof(IsExpanded))]
+    private bool _isDetailCollapsed;
+
+    partial void OnIsSelectedChanged(bool value) => IsDetailCollapsed = false;
+
+    /// <summary>
+    /// 이전 버전 한 줄 행의 상세 펼침 = 선택됨이고 사용자가 접지 않음(2026-11-04 "선택한 줄만 펼침" + 2026-12-09 "선택된 줄 재클릭 = 접기/펼치기 토글").
+    /// 펼침은 늘 최대 한 줄(선택된 줄)뿐이다. 최신 카드·전체 내역 창은 이 값과 상관없이 늘 펼쳐 보인다.
+    /// </summary>
+    public bool IsExpanded => IsSelected && !IsDetailCollapsed;
 
     /// <summary>
     /// 줄 앞 머리표 떼기 — 앞 공백 뒤 <c>-</c>·<c>•</c>·<c>*</c> 한 글자가 공백(또는 줄 끝)과 이어질 때만 그 머리표와 공백을 뗀다

@@ -57,6 +57,7 @@ public partial class ReaderSetupWindow : Window
         DataContext = ViewModel;
         ViewModel.ResultsUpdated += ViewModel_ResultsUpdated;
         ViewModel.AlertRequested += ViewModel_AlertRequested;
+        ViewModel.ReaderUpdateWindowRequested += ViewModel_ReaderUpdateWindowRequested;
         SourceInitialized += ReaderSetupWindow_SourceInitialized;
         Closed += ReaderSetupWindow_Closed;
     }
@@ -96,6 +97,7 @@ public partial class ReaderSetupWindow : Window
     /// </summary>
     private void ReaderSetupWindow_Closed(object? sender, EventArgs e)
     {
+        ViewModel.ReaderUpdateWindowRequested -= ViewModel_ReaderUpdateWindowRequested;
         if (_registeredInGate)
         {
             App.SetupScreenGate.Unregister();
@@ -118,6 +120,13 @@ public partial class ReaderSetupWindow : Window
     /// </summary>
     private void ViewModel_AlertRequested(object? sender, AlertMessage m) =>
         AlertDialog.Show(this, m.Text, "리더기 설정", m.Kind);
+
+    /// <summary>
+    /// 8차 Phase 55(P55-3, docs/reader_update/PRD.md §5.1) — 리더기 업데이트 창을 이 창 위에 모달로 띄운다(창을 띄우는 것은 View 책임).
+    /// 이 창이 이미 결제 게이트에 등록돼 있어 업데이트 창·진행 카드가 열린 동안 결제는 E03이다.
+    /// </summary>
+    private void ViewModel_ReaderUpdateWindowRequested(object? sender, ViewModels.ReaderUpdate.ReaderUpdateWindowViewModel viewModel) =>
+        new ReaderUpdate.ReaderUpdateWindow(viewModel) { Owner = this }.ShowDialog();
 
     /// <summary>
     /// 흰색(라이트) 타이틀바 강제 적용. HomeWindow와 동일한 로직(중복이지만 이번 Phase 범위에서는
