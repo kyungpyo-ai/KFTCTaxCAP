@@ -286,3 +286,65 @@ READER_API int __stdcall Signpad_SendCommand(
     const unsigned char* data,
     int dataLength
 );
+
+// 리더기 펌웨어 업데이트 진행률 CALLBACK. (2026-12-03)
+//
+// sentBytes는 리더기가 ACK한 바이트 수(0 ~ totalBytes), totalBytes는 펌웨어 전체 길이다.
+// Reader_FirmwareUpdateXmodem을 호출한 스레드에서, DLL 내부 락을 하나도 쥐지 않은 채 호출된다.
+// 첫 통지(0)와 마지막 통지(totalBytes)는 항상 나가고, 그 사이는 약 0.2초 간격 이상으로 솎는다.
+// 이 안에서 Reader_FirmwareUpdateCancel을 호출해도 된다. 오래 걸리는 작업은 하지 말 것 -
+// 그동안 리더기 ACK 대기 시간이 흐른다.
+typedef void (__stdcall *XMODEM_PROGRESS_CALLBACK)(
+    int readerId,
+    int sentBytes,
+    int totalBytes,
+    void* userContext
+);
+
+// 리더기 펌웨어 업데이트(XMODEM 방식). (2026-12-03, SPEC §3.36 p.79~81)
+//
+// 0D "XMMOD" 송신 -> 1D 응답코드 확인 -> 리더기 'C' 대기 -> 1K 패킷 전송(ACK/NAK 재전송) -> EOT까지
+// 같은 포트에서 이 함수 하나가 끝까지 수행하고 반환한다(블로킹, 펌웨어 크기에 비례해 수 분 걸릴 수
+// 있다). 지원 여부 확인(CKMOD)은 이 함수가 하지 않는다 - 필요하면 미리 Reader_SendCommand(0x0D,
+// "05CKMOD")로 확인한다.
+//
+// firmware/firmwareLength: 메모리에 올린 펌웨어 바이트(1 ~ 4MiB). DLL은 내용을 해석하지 않고,
+//   로그에도 남기지 않는다. 함수가 반환할 때까지 호출자가 버퍼를 유지해야 한다.
+// progress/userContext: 진행률 CALLBACK(NULL 가능)과 그 CALLBACK에 그대로 넘길 값.
+// outDetail: NULL 가능. 반환값별 부가 정보 -
+//   READER_ERR_FW_MODE_REJECTED    1D 응답코드(예: 9, 22, 23. 숫자가 아니면 -1)
+//   그 외                          0 (전송 실패의 세부 원인은 DLL 로그에 남는다)
+//
+// 반환값: READER_OK(EOT까지 ACK 수신) 또는
+//   검증/거절 - READER_ERR_INVALID_READER_ID, READER_ERR_READER_NOT_SUPPORTED(readerCallback 미등록),
+//     READER_ERR_PORT_NOT_OPEN, READER_ERR_PORT_CLOSING, READER_ERR_INVALID_ARGUMENT(NULL/0바이트/4MiB
+//     초과), READER_ERR_BUSY(같은 readerId의 리더기·핀패드·사인패드 명령 또는 다른 업데이트 진행 중),
+//     READER_ERR_COMMAND_NOT_ALLOWED(CALLBACK 안에서 호출 - 수신 스레드를 막아 교착된다)
+//   세션 실패 - READER_ERR_FW_MODE_REJECTED(-1700, 리더기가 업데이트 거절 - 미지원 등),
+//     READER_ERR_FW_TRANSFER_FAILED(-1701, 전송 실패 - 연결·파일 확인 후 재시도),
+//     READER_ERR_FW_RESULT_UNCONFIRMED(-1702, 데이터는 다 보냈으나 종료 확인 못 함 - 0x61로 버전 확인),
+//     READER_ERR_FW_USER_CANCELLED(-1703, Reader_FirmwareUpdateCancel)
+//
+// 진행 중 같은 readerId의 Reader_SendCommand/Pinpad_SendCommand/Signpad_SendCommand(0x60 초기화
+// 포함)는 READER_ERR_BUSY로 거절된다. 다른 readerId는 영향받지 않는다. 진행 중에는 그 포트의
+// CALLBACK이 나가지 않는다(카드 감지 등 리더기 프레임은 버려진다) - 포트 물리 장애만 예외로
+// READER_EVENT_RECEIVE_ERROR가 나간다. 어느 경로로 끝나든 반환 시점에는 일반 모드로 돌아와 있다.
+// 리더기 쪽 결과(정상 모드 복귀, 새 펌웨어 버전)는 반환 후 Reader_SendCommand(0x61) 등으로 확인한다.
+READER_API int __stdcall Reader_FirmwareUpdateXmodem(
+    int readerId,
+    const unsigned char* firmware,
+    int firmwareLength,
+    XMODEM_PROGRESS_CALLBACK progress,
+    void* userContext,
+    int* outDetail
+);
+
+// 진행 중인 Reader_FirmwareUpdateXmodem을 취소한다. (2026-12-03)
+//
+// 취소를 걸고 즉시 반환한다(어느 스레드에서든, CALLBACK 안에서도 호출 가능). 업데이트 함수는 리더기에
+// CAN을 보내 일반 모드 복귀를 요청한 뒤 READER_ERR_FW_USER_CANCELLED로 반환한다(남은 바이트 정리로
+// 최대 약 1초). 진행 중인 업데이트가 없으면 READER_ERR_COMMAND_NOT_ALLOWED, readerId가 잘못됐으면
+// READER_ERR_INVALID_READER_ID.
+READER_API int __stdcall Reader_FirmwareUpdateCancel(
+    int readerId
+);

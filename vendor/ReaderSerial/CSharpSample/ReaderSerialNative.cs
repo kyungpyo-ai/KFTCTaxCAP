@@ -1,4 +1,4 @@
-// ReaderSerialNative.cs — ReaderSerial.dll P/Invoke 바인딩 (P10-2)
+﻿// ReaderSerialNative.cs — ReaderSerial.dll P/Invoke 바인딩 (P10-2)
 //
 // src/ReaderSerial/ReaderSerial.h(공개 API 4개)와 ReaderErrors.h(ReaderResult)를
 // 그대로 옮긴 것이다. 두 헤더의 값/시그니처가 바뀌면 이 파일도 함께 고쳐야
@@ -22,6 +22,7 @@ namespace ReaderSerialCSharpSample
         READER_EVENT_RECEIVE_ERROR = 3,
         READER_EVENT_UNSOLICITED = 4,
         READER_EVENT_FRAME_STALL = 5,
+        READER_EVENT_NAK = 6,
     }
 
     // ReaderErrors.h의 ReaderResult(PRD SS9 오류 코드)를 그대로 옮긴 것이다.
@@ -66,6 +67,20 @@ namespace ReaderSerialCSharpSample
         // PINPAD_CALLBACK 재설계로 반환 경로가 완전히 사라져 ReaderErrors.h에서
         // 제거됐다 - 이 enum도 함께 삭제(재번호 불필요).
         READER_ERR_PINPAD_NOT_SUPPORTED = -1400,
+
+        // 3차 개발(사인패드): Signpad_SendCommand의 반환값이 이 값을 쓴다.
+        // Phase 21에서 이 enum 값이 누락됐던 것을 2026-09-16에 발견해 추가.
+        READER_ERR_SIGNPAD_NOT_SUPPORTED = -1500,
+
+        // 2026-09-16: Reader_SendCommand도 Pinpad_SendCommand/Signpad_SendCommand와
+        // 동일하게 readerCallback 미등록을 admission 단계에서 즉시 거부하도록 맞췄다.
+        READER_ERR_READER_NOT_SUPPORTED = -1600,
+
+        // 2026-12-03: 펌웨어 업데이트(XMODEM) - Reader_FirmwareUpdateXmodem만 반환한다.
+        READER_ERR_FW_MODE_REJECTED = -1700,
+        READER_ERR_FW_TRANSFER_FAILED = -1701,
+        READER_ERR_FW_RESULT_UNCONFIRMED = -1702,
+        READER_ERR_FW_USER_CANCELLED = -1703,
     }
 
     // ReaderSerial.h의 PinpadEventType과 값이 완전히 동일해야 한다.
@@ -86,13 +101,46 @@ namespace ReaderSerialCSharpSample
     }
 
     // ReaderSerial.h의 PinpadCommandCode와 값이 완전히 동일해야 한다.
+    // 2026-09-07 Phase 18: 사인패드 SPEC 실제 명령 코드(0xA0~0xAC)와의 충돌을
+    // 피하기 위해 0xA0~0xA4에서 0xD0~0xD4로 재번호했다. 되돌리지 말 것.
     internal enum PinpadCommandCode
     {
-        PINPAD_CMD_INIT = 0xA0,
-        PINPAD_CMD_PIN_PASSWORD = 0xA1,
-        PINPAD_CMD_PIN_NUMBER = 0xA2,
-        PINPAD_CMD_PIN_DES = 0xA3,
-        PINPAD_CMD_PIN_SEED = 0xA4,
+        PINPAD_CMD_INIT = 0xD0,
+        PINPAD_CMD_PIN_PASSWORD = 0xD1,
+        PINPAD_CMD_PIN_NUMBER = 0xD2,
+        PINPAD_CMD_PIN_DES = 0xD3,
+        PINPAD_CMD_PIN_SEED = 0xD4,
+    }
+
+    // ReaderSerial.h의 SignpadEventType과 값이 완전히 동일해야 한다(P25-4).
+    // 0~7은 PinpadEventType과 정확히 같은 자리를 쓴다(4번만 REJECTED로 의미가
+    // 갈린다 — 사인패드는 TAMPER 개념이 없고, 0xA0 요청에 ESC로 거부당하는
+    // 경우가 그 자리를 대신한다). 8부터는 사인패드 전용(0xA1 진행 중 실시간
+    // 좌표 스트림) — 오류가 아니라 정상 경로다.
+    internal enum SignpadEventType
+    {
+        SIGNPAD_EVENT_RESPONSE = 0,
+        SIGNPAD_EVENT_TIMEOUT = 1,
+        SIGNPAD_EVENT_NAK = 2,
+        SIGNPAD_EVENT_LRC_ERROR = 3,
+        SIGNPAD_EVENT_REJECTED = 4,
+        SIGNPAD_EVENT_SEND_FAIL = 5,
+        SIGNPAD_EVENT_RECEIVE_ERROR = 6,
+        SIGNPAD_EVENT_FRAME_STALL = 7,
+        SIGNPAD_EVENT_COORD = 8,
+        SIGNPAD_EVENT_COORD_CLEAR = 9,
+    }
+
+    // ReaderSerial.h의 SignpadCommandCode와 값이 완전히 동일해야 한다(P25-4).
+    // 핀패드와 달리 사인패드는 SPEC 실제 Command ID를 그대로 공개 명령 코드로
+    // 쓴다 — 감출 조합 시퀀스가 없기 때문이다(§8.3).
+    internal enum SignpadCommandCode
+    {
+        SIGNPAD_CMD_INIT = 0xA0,
+        SIGNPAD_CMD_SIGN_INPUT = 0xA1,
+        SIGNPAD_CMD_SIGN_SEND = 0xA2,
+        SIGNPAD_CMD_SIGN_CANCEL = 0xAC,
+        SIGNPAD_CMD_CASH_RANDOM = 0xA6,
     }
 
     // ReaderSerial.h의 READER_CALLBACK과 동일한 시그니처. StdCall 지정이
@@ -130,26 +178,50 @@ namespace ReaderSerialCSharpSample
         int dataLength,
         IntPtr userContext);
 
+    // ReaderSerial.h의 SIGNPAD_CALLBACK과 동일한 시그니처(2026-09-07, Phase 21).
+    // ReaderCallback/PinpadCallback과 마찬가지로 data는 IntPtr + Marshal.Copy로
+    // 받아 복사 시점을 코드로 명시한다(CLAUDE.md CALLBACK 데이터 수명 규칙).
+    // commandCode는 항상 "수신한 실제 응답 Command ID"다(PRD_사인패드.md §8.4).
+    // 이 샘플은 아직 사인패드 UI를 구현하지 않았다(Phase 25 범위) - 델리게이트
+    // 타입만 P/Invoke 시그니처를 맞추기 위해 선언해 두고 실제 등록은 null이다.
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    internal delegate void SignpadCallback(
+        int readerId,
+        int eventType,
+        byte commandCode,
+        IntPtr data,
+        int dataLength,
+        IntPtr userContext);
+
+    // ReaderSerial.h의 XMODEM_PROGRESS_CALLBACK과 동일(2026-12-03). Reader_FirmwareUpdateXmodem을
+    // 호출한 스레드에서 불린다 - 그 함수가 반환할 때까지 이 델리게이트 인스턴스를 필드 등에 붙잡아 둘 것
+    // (GC가 수거하면 네이티브 쪽이 해제된 thunk를 호출한다).
+    [UnmanagedFunctionPointer(CallingConvention.StdCall)]
+    internal delegate void XmodemProgressCallback(
+        int readerId,
+        int sentBytes,
+        int totalBytes,
+        IntPtr userContext);
+
     internal static class ReaderSerialNative
     {
         private const string DllName = "ReaderSerial.dll";
 
         // P17-2: pinpadCallback을 실제 델리게이트 타입으로 받는다(과거
         // IntPtr.Zero 고정 시그니처는 핀패드 미구현 시기의 임시 조치였다).
+        // 2026-09-07(Phase 21): signpadCallback 인자가 추가됐다(6 -> 7).
         [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
         internal static extern int Reader_OpenPort(
             int portNumber,
             int baudRate,
             ReaderCallback readerCallback,
             PinpadCallback pinpadCallback,
+            SignpadCallback signpadCallback,
             IntPtr userContext,
             out int outReaderId);
 
         [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
         internal static extern int Reader_ClosePort(int readerId);
-
-        [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
-        internal static extern int Reader_IsPortOpen(int readerId);
 
         // data는 dataLength==0일 때 null을 그대로 넘길 수 있다(마샬러가
         // null 배열을 IntPtr.Zero로 전달함 — ReaderSerial.h의 data==nullptr
@@ -162,7 +234,7 @@ namespace ReaderSerialCSharpSample
             int dataLength);
 
         // 2026-08-13: commandCode를 int에서 byte로 통일했다 — PinpadCommandCode
-        // 값(0xA0~0xA4)이 Reader_SendCommand의 commandCode(byte)와 마찬가지로
+        // 값(0xD0~0xD4)이 Reader_SendCommand의 commandCode(byte)와 마찬가지로
         // 1byte 범위 안에 들어가는데도 타입이 달랐던 것은 근거 없는 불일치였다.
         [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
         internal static extern int Pinpad_SendCommand(
@@ -170,6 +242,31 @@ namespace ReaderSerialCSharpSample
             byte commandCode,
             byte[] data,
             int dataLength);
+
+        // ReaderSerial.h의 Signpad_SendCommand와 동일한 시그니처(P25-4).
+        // commandCode는 SignpadCommandCode 값이다(unsigned char -> byte,
+        // 2026-08-13 Pinpad_SendCommand 선례와 동일하게 narrowing 없이 그대로
+        // 대응).
+        [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
+        internal static extern int Signpad_SendCommand(
+            int readerId,
+            byte commandCode,
+            byte[] data,
+            int dataLength);
+
+        // 2026-12-03: 리더기 펌웨어 업데이트(XMODEM). 블로킹 - UI 스레드가 아닌 작업 스레드에서 호출할 것.
+        // firmware 배열은 호출 동안 마샬러가 고정(pin)한다. outDetail 의미는 ReaderSerial.h 참조.
+        [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
+        internal static extern int Reader_FirmwareUpdateXmodem(
+            int readerId,
+            byte[] firmware,
+            int firmwareLength,
+            XmodemProgressCallback progress,
+            IntPtr userContext,
+            out int outDetail);
+
+        [DllImport(DllName, CallingConvention = CallingConvention.StdCall)]
+        internal static extern int Reader_FirmwareUpdateCancel(int readerId);
     }
 
     // 테스트 UI(ReaderSerialTestUIDlg.cpp)의 ReaderResultToString/
@@ -198,6 +295,12 @@ namespace ReaderSerialCSharpSample
                 case ReaderResult.READER_ERR_BUFFER_OVERFLOW: return nameof(ReaderResult.READER_ERR_BUFFER_OVERFLOW);
                 case ReaderResult.READER_ERR_INTERNAL: return nameof(ReaderResult.READER_ERR_INTERNAL);
                 case ReaderResult.READER_ERR_PINPAD_NOT_SUPPORTED: return nameof(ReaderResult.READER_ERR_PINPAD_NOT_SUPPORTED);
+                case ReaderResult.READER_ERR_SIGNPAD_NOT_SUPPORTED: return nameof(ReaderResult.READER_ERR_SIGNPAD_NOT_SUPPORTED);
+                case ReaderResult.READER_ERR_READER_NOT_SUPPORTED: return nameof(ReaderResult.READER_ERR_READER_NOT_SUPPORTED);
+                case ReaderResult.READER_ERR_FW_MODE_REJECTED: return nameof(ReaderResult.READER_ERR_FW_MODE_REJECTED);
+                case ReaderResult.READER_ERR_FW_TRANSFER_FAILED: return nameof(ReaderResult.READER_ERR_FW_TRANSFER_FAILED);
+                case ReaderResult.READER_ERR_FW_RESULT_UNCONFIRMED: return nameof(ReaderResult.READER_ERR_FW_RESULT_UNCONFIRMED);
+                case ReaderResult.READER_ERR_FW_USER_CANCELLED: return nameof(ReaderResult.READER_ERR_FW_USER_CANCELLED);
                 // 2026-08-12: READER_ERR_PINPAD_STEP_FAILED/READER_ERR_PINPAD_TIMEOUT는
                 // 반환 경로가 사라져 enum에서 제거됐다 - 이 case들도 함께 삭제.
                 default: return "UNKNOWN";
@@ -214,6 +317,7 @@ namespace ReaderSerialCSharpSample
                 case ReaderEventType.READER_EVENT_RECEIVE_ERROR: return nameof(ReaderEventType.READER_EVENT_RECEIVE_ERROR);
                 case ReaderEventType.READER_EVENT_UNSOLICITED: return nameof(ReaderEventType.READER_EVENT_UNSOLICITED);
                 case ReaderEventType.READER_EVENT_FRAME_STALL: return nameof(ReaderEventType.READER_EVENT_FRAME_STALL);
+                case ReaderEventType.READER_EVENT_NAK: return nameof(ReaderEventType.READER_EVENT_NAK);
                 default: return "UNKNOWN";
             }
         }
@@ -267,6 +371,68 @@ namespace ReaderSerialCSharpSample
         internal static string FormatPinpadCommandCode(byte commandCode)
         {
             return $"0x{commandCode:X2} ({PinpadCommandCodeToString(commandCode)})";
+        }
+
+        internal static string SignpadEventTypeToString(int eventType)
+        {
+            switch ((SignpadEventType)eventType)
+            {
+                case SignpadEventType.SIGNPAD_EVENT_RESPONSE: return nameof(SignpadEventType.SIGNPAD_EVENT_RESPONSE);
+                case SignpadEventType.SIGNPAD_EVENT_TIMEOUT: return nameof(SignpadEventType.SIGNPAD_EVENT_TIMEOUT);
+                case SignpadEventType.SIGNPAD_EVENT_NAK: return nameof(SignpadEventType.SIGNPAD_EVENT_NAK);
+                case SignpadEventType.SIGNPAD_EVENT_LRC_ERROR: return nameof(SignpadEventType.SIGNPAD_EVENT_LRC_ERROR);
+                case SignpadEventType.SIGNPAD_EVENT_REJECTED: return nameof(SignpadEventType.SIGNPAD_EVENT_REJECTED);
+                case SignpadEventType.SIGNPAD_EVENT_SEND_FAIL: return nameof(SignpadEventType.SIGNPAD_EVENT_SEND_FAIL);
+                case SignpadEventType.SIGNPAD_EVENT_RECEIVE_ERROR: return nameof(SignpadEventType.SIGNPAD_EVENT_RECEIVE_ERROR);
+                case SignpadEventType.SIGNPAD_EVENT_FRAME_STALL: return nameof(SignpadEventType.SIGNPAD_EVENT_FRAME_STALL);
+                case SignpadEventType.SIGNPAD_EVENT_COORD: return nameof(SignpadEventType.SIGNPAD_EVENT_COORD);
+                case SignpadEventType.SIGNPAD_EVENT_COORD_CLEAR: return nameof(SignpadEventType.SIGNPAD_EVENT_COORD_CLEAR);
+                default: return "UNKNOWN";
+            }
+        }
+
+        // commandCode는 PINPAD_CALLBACK과 의미가 다르다 — "요청한 가상 코드
+        // 고정"이 아니라 "수신한 실제 응답 Command ID"다(ReaderSerial.h §8.4
+        // SIGNPAD_CALLBACK 주석 참조).
+        //
+        // (2026-09-09, 실사용 중 발견) 이 함수는 원래 SignpadCommandCode enum에
+        // 정의된 요청 5종만 이름으로 풀어줬다 — 그런데 실제 CALLBACK에 실려
+        // 오는 값은 대부분 *응답* 코드(0xB1/0xB2/0xB6/0xBC)라서 로그에 항상
+        // "UNKNOWN"이 찍혔다(MFC 쪽에서 동일한 문제를 사용자가 실사용 중
+        // 발견 - SignpadCommandNames.h에서 먼저 고침). 요청 5종과 대칭인
+        // 응답 4종(SignpadCommandCodes.h의 RSP_* 값, DLL은 내부 전용이라 C#
+        // 쪽엔 노출되지 않으므로 여기 리터럴로 옮겨 적는다 - 0xA0의 응답은
+        // ACK/ESC 통신제어 문자라 여기 해당 없음, 요청 코드 그대로 표시)까지
+        // 다루도록 확장한다.
+        internal static string SignpadCommandCodeToString(byte commandCode)
+        {
+            // 요청 5종은 SignpadCommandCode enum 값과 대조하고(캐스트해 nameof를
+            // 그대로 쓸 수 있게), 응답 4종은 그 enum에 없는 값이라 byte 리터럴로
+            // 직접 비교한다 - enum으로 캐스트한 값을 switch하면 정수 리터럴
+            // case를 쓸 수 없어(C# 컴파일 오류) 이렇게 나눴다.
+            switch (commandCode)
+            {
+                case (byte)SignpadCommandCode.SIGNPAD_CMD_INIT: return nameof(SignpadCommandCode.SIGNPAD_CMD_INIT);
+                case (byte)SignpadCommandCode.SIGNPAD_CMD_SIGN_INPUT: return nameof(SignpadCommandCode.SIGNPAD_CMD_SIGN_INPUT);
+                case (byte)SignpadCommandCode.SIGNPAD_CMD_SIGN_SEND: return nameof(SignpadCommandCode.SIGNPAD_CMD_SIGN_SEND);
+                case (byte)SignpadCommandCode.SIGNPAD_CMD_SIGN_CANCEL: return nameof(SignpadCommandCode.SIGNPAD_CMD_SIGN_CANCEL);
+                case (byte)SignpadCommandCode.SIGNPAD_CMD_CASH_RANDOM: return nameof(SignpadCommandCode.SIGNPAD_CMD_CASH_RANDOM);
+                case 0xB1: return "RSP_COORD";
+                case 0xB2: return "RSP_SIGN_SEND";
+                case 0xB6: return "RSP_CASH_RANDOM";
+                case 0xBC: return "RSP_SIGN_CANCEL";
+                default: return "UNKNOWN";
+            }
+        }
+
+        internal static string FormatSignpadEventType(int eventType)
+        {
+            return $"{eventType} ({SignpadEventTypeToString(eventType)})";
+        }
+
+        internal static string FormatSignpadCommandCode(byte commandCode)
+        {
+            return $"0x{commandCode:X2} ({SignpadCommandCodeToString(commandCode)})";
         }
     }
 }

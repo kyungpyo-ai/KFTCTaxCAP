@@ -18,6 +18,13 @@
 > - DLL 로그(`C:\KFTC_PosAgent\KFTCReaderLog\KFTCReader{yyMMdd}.log`)에 NAK 수신 / LRC mismatch / 파서 폐기
 >   바이트 줄이 추가됐다.
 
+> **2026-12-10 개정 (원본 커밋 `df3832a`)** — 최신판은 `ReaderSerial_연동SPEC.docx`
+> - 리더기 펌웨어 업데이트 `Reader_FirmwareUpdateXmodem`/`Reader_FirmwareUpdateCancel`(docx 3.4절), 오류코드 `-1700`~`-1703`.
+>   구현 절차(호출 순서, 업데이트 후 재기동 확인)는 **`펌웨어업데이트_앱세션전달.md`**를 먼저 읽는다.
+> - docx 6장 오류 코드 표에 구분(연동 오류/운영)·처리 열 추가.
+> - 사인패드 `0xA1`/`0xA6` Data 구조 오류는 `READER_ERR_INVALID_ARGUMENT`, `LRC_ERROR` CALLBACK은 data 없음.
+> - `API명세서.md`·`DLL연동가이드.md`·`오류코드정의서.md`·`PACKAGE_README.md`도 원본 `package/docs/`와 같게 갱신했다.
+
 ## 이 폴더 구성
 
 | 경로 | 내용 |

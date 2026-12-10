@@ -24,6 +24,16 @@
   작업본 — `ReaderApi.cpp`·`FrameDispatcher.cpp`·사인패드 필드 변환 수정 포함, SHA-256 `9a3300e8…0cd2`)로 교체했다.
   `.h`·`.lib`는 package와 바이트가 같아 그대로다. export 5종·x86·의존 DLL 동일, 앱 코드 변경 없음. 교체 후
   `--memscan-test scanner`(6종 통과)·`self`(60/0)·`--payment-flow-test`(197/0) 회귀 통과.
+- 2026-12-10: `ReaderSerial.dll`/`.h`/`.lib`와 **짝 PDB `ReaderSerial.pdb`**를 원본 저장소 커밋 `df3832a`("Reader firmware
+  update over XMODEM")의 `package/` 산출물로 교체했다(DLL SHA-256 `a3cce04c…eaab`, PDB age 37 — DLL과 짝 확인). 공개 함수가
+  7종이 됐다: `Reader_FirmwareUpdateXmodem`/`Reader_FirmwareUpdateCancel`(리더기 펌웨어 XMODEM 업데이트) 추가, 오류코드
+  `-1700`~`-1703` 추가. 그 밖에 사인패드 `0xA1`/`0xA6`의 Data 길이·FS 위치가 틀리면 `READER_ERR_INVALID_ARGUMENT`로 거절,
+  `READER_EVENT_LRC_ERROR` CALLBACK이 data를 싣지 않음(nullptr/0). x86·기존 5종 시그니처는 그대로다.
+  `CSharpSample/`(펌웨어 P/Invoke 포함)·`MfcSample/`도 원본 최신 소스로 갱신했다. 펌웨어 업데이트 구현 절차는
+  `docs/reader_dll/펌웨어업데이트_앱세션전달.md`. (원본 저장소에서 복사만 했다 — 이 저장소의 앱 코드·회귀 테스트는 손대지 않음.)
+  앱 영향 확인: LRC_ERROR data는 앱이 쓰지 않고(`ReaderService` 통신 오류 분류만), 사인패드 명령은 앱이 호출하지 않는다. 교체 후
+  `--memscan-test scanner`(①~⑦ 통과)·`--payment-flow-test`(432/0)·`--keydown-test`(128/0)·`--memory-clear-test`(10/0)·
+  `--pos-client-resilience-test`(통과)·`--reader-update-ui-test self`(105/105) 회귀 통과. 실리더기 회귀는 미실시(리더기 미연결).
 
 - `ReaderSerial.dll` / `.lib` / `.h` — 배포 바이너리 및 공개 API 헤더(5개 함수: `Reader_OpenPort`/
   `Reader_ClosePort`/`Reader_SendCommand`/`Pinpad_SendCommand`/`Signpad_SendCommand` — `Reader_IsPortOpen`은 2026-11-16 제거).
@@ -44,4 +54,4 @@
 이 폴더를 새 DLL로 바꿀 때는 **같은 빌드의 `ReaderSerial.pdb`를 함께 가져온다**(`docs/operations/PRD.md` §7.5.3). 현장 덤프에서 DLL 내부 함수·소스 줄을
 보려면 DLL에 박힌 PDB 식별자(GUID+age)와 같은 PDB가 있어야 하고, C++ 빌드는 다시 만들면 age가 바뀌어 나중에 되살릴 수 없다.
 `scripts/make_installer.ps1`이 설치 파일을 만들기 전에 짝을 검사한다 — 다르면 실패, 없으면 경고. 짝이 맞으면 `delivery\symbols\<버전>\`에 함께 보관된다.
-지금 스냅샷(2026-11-17 교체, age 32)은 짝 PDB가 없다 — 다음 DLL 전달분(8차 Phase 57)부터 적용.
+2026-12-10 스냅샷부터 짝 PDB가 함께 있다(age 37).

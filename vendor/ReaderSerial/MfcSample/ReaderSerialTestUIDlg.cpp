@@ -11,6 +11,8 @@
 #include "PinpadFieldSpecs.h"
 #include "TimeoutPolicy.h"
 #include "PinpadTypes.h"
+#include "SignpadFieldSpecs.h"
+#include "SignpadCommandCodes.h"
 
 namespace
 {
@@ -65,8 +67,36 @@ namespace
     // 여백은 축소 전과 동일(10dlu)하게 유지했다(ReaderSerialTestUI.rc 참고).
     // (P17-1) 핀패드 명령 선택 행(166dlu)이 새로 끼어들면서 리더기 필드 패널
     // 뷰포트 상단을 166→190dlu로 24dlu 더 밀었다(ReaderSerialTestUI.rc 참고).
-    constexpr int kFieldPanelTopDlu = 190;
-    constexpr int kFieldPanelHeightDlu = 140;
+    // (P25-3, 2026-09-08) 실시간 서명 캔버스를 추가하며 1920x1080 완료
+    // 조건을 맞추기 위해 뷰포트 높이를 140→70dlu로 줄였다 — 이미 스크롤바로
+    // 접근하는 구조라 기능적으로 문제없다(ReaderSerialTestUI.rc 참고).
+    // (P25-3 재배치, 2026-09-09) 630dlu 최종 빌드를 실제로 띄워 측정한 결과
+    // 창 전체 높이가 1100px로 작업 영역(1920x1080 화면의 taskbar 제외
+    // 1032px)을 68px 초과 — 이전 기록의 "1009px < 1032px"는 700dlu 빌드
+    // 실측치(1061px)에서 비율로 추정한 값이었고 630dlu로 재측정하지
+    // 않아 틀렸다(교훈: 추정치를 실측으로 착각하지 말 것). 동시에
+    // "리더기 명령 행 바로 아래 리더기 필드 패널, 핀패드 명령 행 바로
+    // 아래 핀패드 필드 패널"로 배치를 바꿔달라는 요청도 반영해, 세
+    // 장비(리더기/핀패드/사인패드) 각각을 "명령 선택 행 + 그 필드 패널"
+    // 묶음으로 세로로 쌓는 구조로 전면 재배치했다(기존에는 명령 선택
+    // 행 세 개가 먼저 몰려 있고 그 아래 필드 패널 세 개가 몰려 있어
+    // 어느 필드 패널이 어느 명령 행에 속하는지 헷갈렸다). 리더기 필드
+    // 패널은 명령 행(122~140dlu) 바로 아래 148dlu에서 시작한다.
+    // (2026-09-09, 2차 축소) 첫 재배치(530dlu)로 재측정한 결과 창 전체 높이가
+    // 1033px로 작업 영역(1032px)을 1px 초과 — 사실상 딱 맞지만 여유가 없어
+    // 위험하다. 필드 패널/캔버스/로그를 추가로 줄여 다이얼로그 총 높이를
+    // 470dlu로 더 낮췄다.
+    // (2026-09-09, 겹침 버그 수정) 148dlu는 IDC_BUTTON_SEND_FAILOVER(.rc,
+    // y=142~160dlu)와 겹쳤다 — 두 창 다 WS_CLIPSIBLINGS가 없어 겹친 영역의
+    // 페인트 순서가 정의되지 않아 두 텍스트가 뒤섞여 보이는 버그로
+    // 나타났다(사용자가 실제 화면에서 발견·보고). fieldPanelWnd/
+    // fieldScrollBar Create에 WS_CLIPSIBLINGS를 추가해 겹침 자체를 화면에
+    // 드러냈고(이제 그리는 게 아니라 진짜 원인이 보임), 여기서는 근본
+    // 원인대로 페일오버 버튼 아래(166dlu, 6dlu 여백)로 옮겨 겹침을 없앴다.
+    // 이 값이 바뀌면 아래 kPinpadFieldPanelTopDlu 이하 전부가 같은 폭만큼
+    // 밀려야 한다(각 주석 참고).
+    constexpr int kFieldPanelTopDlu = 166;
+    constexpr int kFieldPanelHeightDlu = 48;
     constexpr int kFieldScrollBarWidthDlu = 13;
     constexpr int kFieldRowGapDlu = 6;
     constexpr int kFieldLabelXDlu = 4;
@@ -80,14 +110,59 @@ namespace
     // 그대로 재사용한다 — 다른 것은 세로 위치/높이뿐이다. 핀패드 명령의
     // 최대 필드 수는 6개(PIN_DES)로 리더기(최대 13개)보다 적어 더 낮은
     // 뷰포트로도 대체로 스크롤 없이 들어간다.
-    constexpr int kPinpadFieldPanelTopDlu = 340;
-    constexpr int kPinpadFieldPanelHeightDlu = 80;
+    // (P25-3, 2026-09-08) 리더기 필드 패널 뷰포트 축소(140→70dlu)에 맞춰
+    // 상단을 340→268dlu로 당기고, 높이도 80→50dlu로 줄였다(사유는
+    // kFieldPanelHeightDlu 주석과 동일).
+    // (P25-3 재배치, 2026-09-09) 핀패드 명령 선택 행을 리더기 필드 패널
+    // 뒤(210dlu)로 옮기고, 이 뷰포트를 그 명령 행 바로 아래(234dlu)로
+    // 재배치했다 — "핀패드 명령 + 핀패드 입력"이 화면에서 붙어 보이도록
+    // 하기 위함(kFieldPanelTopDlu 주석 참고). 세로 공간을 아끼기 위해
+    // 높이도 50→42dlu로 줄였다(스크롤바 접근 구조는 그대로 유효).
+    // (2026-09-09, 겹침 버그 수정) kFieldPanelTopDlu가 148->166dlu로 18dlu
+    // 밀리면서 이 값도 같은 폭만큼 밀었다(222->240) - 상대 배치(리더기 필드
+    // 패널 바로 아래, gap 6dlu)는 그대로 유지.
+    constexpr int kPinpadFieldPanelTopDlu = 240;
+    constexpr int kPinpadFieldPanelHeightDlu = 36;
 
     // 핀패드 동적 필드 컨트롤 ID 대역 — 리더기용(kFieldLabelIdBase=2000/
     // kFieldEditIdBase=2100)과 절대 겹치지 않도록 완전히 다른 대역을 쓴다
     // (위 kFieldLabelIdBase 주석의 "전체 대화상자 범위에서 유일해야 하는" 이유와 동일).
     constexpr UINT kPinpadFieldLabelIdBase = 4000;
     constexpr UINT kPinpadFieldEditIdBase = 4100;
+
+    // P25-2: 사인패드 필드 패널 뷰포트. 좌우 컬럼 위치는 리더기/핀패드 필드
+    // 패널과 동일한 컬럼을 그대로 재사용한다 — 세로 위치/높이만 다르다.
+    // 핀패드 필드 패널 아래에 명령 선택 행을 하나 더 끼워 넣고, 그 아래에
+    // 사인패드 필드 패널 뷰포트를 둔다(ReaderSerialTestUI.rc 참조). 최대
+    // 필드 수는 0xA6의 10개로 리더기/핀패드보다 많지만, 필드 패널은 이미
+    // 스크롤바로 접근하는 구조라 축소된 높이로도 기능적으로 문제없다.
+    // (P25-3, 2026-09-08) 실시간 서명 캔버스를 추가하며 1920x1080 완료
+    // 조건을 맞추기 위해 상단을 452→352dlu로 당기고 높이도 80→50dlu로
+    // 줄였다(사유는 kFieldPanelHeightDlu 주석과 동일).
+    // (P25-3 재배치, 2026-09-09) 사인패드 명령 선택 행을 핀패드 필드 패널
+    // 뒤(282dlu)로 옮기고, 이 뷰포트를 그 명령 행 바로 아래(306dlu)로
+    // 재배치했다(kFieldPanelTopDlu 주석 참고). 높이도 50→42dlu로 줄였다.
+    // (2026-09-09, 겹침 버그 수정) kFieldPanelTopDlu가 18dlu 밀리며 이 값도
+    // 같은 폭만큼 밀었다(284->302).
+    constexpr int kSignpadFieldPanelTopDlu = 302;
+    constexpr int kSignpadFieldPanelHeightDlu = 36;
+
+    // 사인패드 동적 필드 컨트롤 ID 대역 — 리더기(2000/2100)/핀패드(4000/4100)와
+    // 겹치지 않는 대역을 쓴다(위 kFieldLabelIdBase 주석의 이유와 동일).
+    constexpr UINT kSignpadFieldLabelIdBase = 6000;
+    constexpr UINT kSignpadFieldEditIdBase = 6100;
+
+    // P25-3: 실시간 서명 캔버스(CSignatureCanvas) 뷰포트. 좌우 컬럼은 위
+    // 필드 패널들과 동일한 컬럼(kFieldPanelLeftDlu/RightDlu)을 재사용한다.
+    // "점만 표시" 체크박스 행(.rc의 IDC_CHECK_SIGNPAD_POINTS_ONLY_A/B, y=412)
+    // 아래에 캔버스를 둔다.
+    // (P25-3 재배치, 2026-09-09) 세 장비 필드 패널을 각자의 명령 행 바로
+    // 아래로 재배치하며 전체가 위로 당겨졌다 — 체크박스 행(354dlu) 아래
+    // 372dlu에서 시작.
+    // (2026-09-09, 겹침 버그 수정) kFieldPanelTopDlu가 18dlu 밀리며 이 값도
+    // 같은 폭만큼 밀었다(340->358).
+    constexpr int kSignpadCanvasTopDlu = 358;
+    constexpr int kSignpadCanvasHeightDlu = 65;
 
     // ReaderResult(ReaderErrors.h) 값을 사람이 읽을 수 있는 이름으로 변환한다.
     // 테스트 UI 로그 표시 전용이며, DLL 공개/내부 헤더에는 영향을 주지 않는다.
@@ -115,6 +190,18 @@ namespace
         // 이 값을 쓴다. 2026-08-12부터 PINPAD_CALLBACK에는 더 이상 이 값이 실리지
         // 않는다(3번째 파라미터가 result에서 commandCode로 바뀜, ReaderSerial.h 참조).
         case READER_ERR_PINPAD_NOT_SUPPORTED:  return _T("READER_ERR_PINPAD_NOT_SUPPORTED");
+        // P21: 사인패드 오류 코드(ReaderErrors.h) — Signpad_SendCommand의 반환값이
+        // 이 값을 쓴다. Phase 21에서 이 case가 누락됐던 것을 2026-09-16에 발견해 추가.
+        case READER_ERR_SIGNPAD_NOT_SUPPORTED: return _T("READER_ERR_SIGNPAD_NOT_SUPPORTED");
+        // 2026-09-16: Reader_SendCommand도 Pinpad_SendCommand/Signpad_SendCommand와
+        // 동일하게 readerCallback 미등록을 admission 단계에서 즉시 거부하도록 맞췄다
+        // (ReaderErrors.h의 READER_ERR_READER_NOT_SUPPORTED 주석 참조).
+        case READER_ERR_READER_NOT_SUPPORTED:  return _T("READER_ERR_READER_NOT_SUPPORTED");
+        // 2026-12-03: 펌웨어 업데이트(XMODEM) - Reader_FirmwareUpdateXmodem만 반환한다.
+        case READER_ERR_FW_MODE_REJECTED:     return _T("READER_ERR_FW_MODE_REJECTED");
+        case READER_ERR_FW_TRANSFER_FAILED:   return _T("READER_ERR_FW_TRANSFER_FAILED");
+        case READER_ERR_FW_RESULT_UNCONFIRMED: return _T("READER_ERR_FW_RESULT_UNCONFIRMED");
+        case READER_ERR_FW_USER_CANCELLED:    return _T("READER_ERR_FW_USER_CANCELLED");
         // 2026-08-12: READER_ERR_PINPAD_STEP_FAILED(-1401)/READER_ERR_PINPAD_TIMEOUT
         // (-1402)는 PINPAD_CALLBACK 재설계로 반환 경로가 사라져 ReaderErrors.h에서
         // 제거됐다 - 이 case들도 함께 삭제.
@@ -176,6 +263,102 @@ namespace
         return text;
     }
 
+    // SignpadEventType(ReaderSerial.h) 값을 사람이 읽을 수 있는 이름으로
+    // 변환한다. 0~7은 PinpadEventType과 자리가 같고(4번만 REJECTED로 의미가
+    // 갈림), 8/9는 사인패드 전용 좌표 이벤트다 — 이 두 이벤트는
+    // OnSignpadCallback에서 걸러져 OnSignpadEvent까지 도달하지 않지만, 완료
+    // 조건("10종 표시명 매핑 전부")을 위해 이 표에는 빠짐없이 넣어둔다.
+    LPCTSTR SignpadEventTypeToString(int eventType)
+    {
+        switch (eventType)
+        {
+        case SIGNPAD_EVENT_RESPONSE:       return _T("SIGNPAD_EVENT_RESPONSE");
+        case SIGNPAD_EVENT_TIMEOUT:        return _T("SIGNPAD_EVENT_TIMEOUT");
+        case SIGNPAD_EVENT_NAK:            return _T("SIGNPAD_EVENT_NAK");
+        case SIGNPAD_EVENT_LRC_ERROR:      return _T("SIGNPAD_EVENT_LRC_ERROR");
+        case SIGNPAD_EVENT_REJECTED:       return _T("SIGNPAD_EVENT_REJECTED");
+        case SIGNPAD_EVENT_SEND_FAIL:      return _T("SIGNPAD_EVENT_SEND_FAIL");
+        case SIGNPAD_EVENT_RECEIVE_ERROR:  return _T("SIGNPAD_EVENT_RECEIVE_ERROR");
+        case SIGNPAD_EVENT_FRAME_STALL:    return _T("SIGNPAD_EVENT_FRAME_STALL");
+        case SIGNPAD_EVENT_COORD:          return _T("SIGNPAD_EVENT_COORD");
+        case SIGNPAD_EVENT_COORD_CLEAR:    return _T("SIGNPAD_EVENT_COORD_CLEAR");
+        default:                           return _T("UNKNOWN");
+        }
+    }
+
+    CString FormatSignpadEventType(int eventType)
+    {
+        CString text;
+        text.Format(_T("%d (%s)"), eventType, SignpadEventTypeToString(eventType));
+        return text;
+    }
+
+    // 0xB2(서명 전송 응답) 로그 전용 요약기. PRD_사인패드.md §14.3(서명 데이터
+    // 마스킹)에 따라 서명 데이터 본문(최대 1536Byte)은 로그 어디에도 남기지
+    // 않는다 — 원본 hex/ASCII 덤프 대신 필드 구조를 파싱해 요약만 남긴다.
+    //
+    // Data 레이아웃(SignpadCommandCodes.h 주석, PRD_사인패드.md §5.3.2 근거):
+    //   제품코드(16) + 서명데이터길이(2) + 서명데이터(N) + FS(1) + 해쉬결과값(32)
+    // "서명데이터길이" 2byte의 엔디안은 SPEC/실측 어디에도 명시돼 있지 않다 —
+    // 추측하지 않고, dataLength와 실제로 맞아떨어지는 해석만 채택한다. 어느
+    // 쪽도 맞지 않거나 최소 길이(51byte)에 못 미치면 구조를 신뢰할 수 없다는
+    // 뜻이므로 길이만 표시하고 값은 표시하지 않는다(§0.1 "확인 불가는 정직하게
+    // 기록" 관례).
+    CString FormatSignatureResponseSummary(const unsigned char* data, int dataLength, int dataCapacity)
+    {
+        constexpr int kProductCodeLen = 16;
+        constexpr int kLenFieldLen = 2;
+        constexpr int kFsLen = 1;
+        constexpr int kHashLen = 32;
+        constexpr int kFixedOverhead = kProductCodeLen + kLenFieldLen + kFsLen + kHashLen; // 51
+
+        const int safeLen = min(dataLength, dataCapacity);
+        if (data == nullptr || safeLen < kFixedOverhead)
+        {
+            CString fallback;
+            fallback.Format(_T("data=(구조 파싱 실패 - dataLength=%d만 표시, 본문은 표시하지 않음)"), dataLength);
+            return fallback;
+        }
+
+        auto sigLenFor = [&](bool bigEndian) -> int
+        {
+            return bigEndian
+                ? ((static_cast<int>(data[kProductCodeLen]) << 8) | data[kProductCodeLen + 1])
+                : ((static_cast<int>(data[kProductCodeLen + 1]) << 8) | data[kProductCodeLen]);
+        };
+
+        const int sigLenBE = sigLenFor(true);
+        const int sigLenLE = sigLenFor(false);
+        int sigLen = -1;
+        if (kFixedOverhead + sigLenBE == dataLength)
+        {
+            sigLen = sigLenBE;
+        }
+        else if (kFixedOverhead + sigLenLE == dataLength)
+        {
+            sigLen = sigLenLE;
+        }
+
+        if (sigLen < 0)
+        {
+            CString fallback;
+            fallback.Format(_T("data=(구조 파싱 실패(길이 필드 불일치) - dataLength=%d만 표시, 본문은 표시하지 않음)"), dataLength);
+            return fallback;
+        }
+
+        CString productCode;
+        for (int i = 0; i < kProductCodeLen; ++i)
+        {
+            const unsigned char b = data[i];
+            productCode += (b == 0) ? _T('␀') : static_cast<TCHAR>(b);
+        }
+
+        CString summary;
+        summary.Format(_T("data=(제품코드=\"%s\" 서명데이터길이=%d 해쉬=%dByte, 서명 데이터 본문은 표시하지 않음)"),
+            productCode.GetString(), sigLen, kHashLen);
+        return summary;
+    }
+
     // ReaderEventType(ReaderSerial.h) 값을 사람이 읽을 수 있는 이름으로 변환한다.
     LPCTSTR ReaderEventTypeToString(int eventType)
     {
@@ -187,6 +370,7 @@ namespace
         case READER_EVENT_RECEIVE_ERROR:   return _T("READER_EVENT_RECEIVE_ERROR");
         case READER_EVENT_UNSOLICITED:     return _T("READER_EVENT_UNSOLICITED");
         case READER_EVENT_FRAME_STALL:     return _T("READER_EVENT_FRAME_STALL");
+        case READER_EVENT_NAK:             return _T("READER_EVENT_NAK");
         default:                           return _T("UNKNOWN");
         }
     }
@@ -347,17 +531,27 @@ BEGIN_MESSAGE_MAP(CReaderSerialTestUIDlg, CDialogEx)
     ON_CBN_SELCHANGE(IDC_COMBO_PINPAD_B, &CReaderSerialTestUIDlg::OnCbnSelchangeComboPinpadB)
     ON_BN_CLICKED(IDC_BUTTON_SEND_PINPAD_A, &CReaderSerialTestUIDlg::OnBnClickedButtonSendPinpadA)
     ON_BN_CLICKED(IDC_BUTTON_SEND_PINPAD_B, &CReaderSerialTestUIDlg::OnBnClickedButtonSendPinpadB)
+    ON_CBN_SELCHANGE(IDC_COMBO_SIGNPAD_A, &CReaderSerialTestUIDlg::OnCbnSelchangeComboSignpadA)
+    ON_CBN_SELCHANGE(IDC_COMBO_SIGNPAD_B, &CReaderSerialTestUIDlg::OnCbnSelchangeComboSignpadB)
+    ON_BN_CLICKED(IDC_BUTTON_SEND_SIGNPAD_A, &CReaderSerialTestUIDlg::OnBnClickedButtonSendSignpadA)
+    ON_BN_CLICKED(IDC_BUTTON_SEND_SIGNPAD_B, &CReaderSerialTestUIDlg::OnBnClickedButtonSendSignpadB)
+    ON_BN_CLICKED(IDC_CHECK_SIGNPAD_POINTS_ONLY_A, &CReaderSerialTestUIDlg::OnBnClickedCheckSignpadPointsOnlyA)
+    ON_BN_CLICKED(IDC_CHECK_SIGNPAD_POINTS_ONLY_B, &CReaderSerialTestUIDlg::OnBnClickedCheckSignpadPointsOnlyB)
     ON_WM_DESTROY()
     ON_WM_SIZE()
     ON_WM_VSCROLL()
     ON_WM_MOUSEWHEEL()
     ON_MESSAGE(WM_APP_READER_EVENT, &CReaderSerialTestUIDlg::OnReaderEvent)
     ON_MESSAGE(WM_APP_PINPAD_EVENT, &CReaderSerialTestUIDlg::OnPinpadEvent)
+    ON_MESSAGE(WM_APP_SIGNPAD_EVENT, &CReaderSerialTestUIDlg::OnSignpadEvent)
 END_MESSAGE_MAP()
+
+CReaderSerialTestUIDlg* CReaderSerialTestUIDlg::s_instance = nullptr;
 
 CReaderSerialTestUIDlg::CReaderSerialTestUIDlg(CWnd* pParent)
     : CDialogEx(IDD_READERSERIALTESTUI_DIALOG, pParent)
 {
+    s_instance = this;
 }
 
 void CReaderSerialTestUIDlg::DoDataExchange(CDataExchange* pDX)
@@ -370,6 +564,10 @@ void CReaderSerialTestUIDlg::DoDataExchange(CDataExchange* pDX)
     DDX_Control(pDX, IDC_STATIC_STATUS_B, m_statusLabels[1]);
     DDX_Control(pDX, IDC_COMBO_PINPAD_A, m_pinpadPanels[0].commandCombo);
     DDX_Control(pDX, IDC_COMBO_PINPAD_B, m_pinpadPanels[1].commandCombo);
+    DDX_Control(pDX, IDC_COMBO_SIGNPAD_A, m_signpadPanels[0].commandCombo);
+    DDX_Control(pDX, IDC_COMBO_SIGNPAD_B, m_signpadPanels[1].commandCombo);
+    DDX_Control(pDX, IDC_CHECK_SIGNPAD_POINTS_ONLY_A, m_signpadPointsOnlyCheck[0]);
+    DDX_Control(pDX, IDC_CHECK_SIGNPAD_POINTS_ONLY_B, m_signpadPointsOnlyCheck[1]);
 }
 
 BOOL CReaderSerialTestUIDlg::OnInitDialog()
@@ -422,12 +620,12 @@ BOOL CReaderSerialTestUIDlg::OnInitDialog()
         CRect panelDlu(kFieldPanelLeftDlu[slot], kFieldPanelTopDlu, kFieldPanelRightDlu[slot], kFieldPanelTopDlu + kFieldPanelHeightDlu);
         MapDialogRect(&panelDlu);
         panel.fieldPanelRectPx = panelDlu;
-        panel.fieldPanelWnd.Create(_T(""), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SS_LEFT,
+        panel.fieldPanelWnd.Create(_T(""), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | SS_LEFT,
             panel.fieldPanelRectPx, this, fieldPanelWndIds[slot]);
 
         CRect scrollDlu(kFieldScrollBarLeftDlu[slot], kFieldPanelTopDlu, kFieldScrollBarLeftDlu[slot] + kFieldScrollBarWidthDlu, kFieldPanelTopDlu + kFieldPanelHeightDlu);
         MapDialogRect(&scrollDlu);
-        panel.fieldScrollBar.Create(WS_CHILD | WS_VISIBLE | SBS_VERT, scrollDlu, this, fieldScrollBarIds[slot]);
+        panel.fieldScrollBar.Create(WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SBS_VERT, scrollDlu, this, fieldScrollBarIds[slot]);
         panel.fieldScrollBar.EnableScrollBar(ESB_DISABLE_BOTH);
 
         if (!m_commandCodesByComboIndex.empty())
@@ -459,18 +657,75 @@ BOOL CReaderSerialTestUIDlg::OnInitDialog()
         CRect panelDlu(kFieldPanelLeftDlu[slot], kPinpadFieldPanelTopDlu, kFieldPanelRightDlu[slot], kPinpadFieldPanelTopDlu + kPinpadFieldPanelHeightDlu);
         MapDialogRect(&panelDlu);
         panel.fieldPanelRectPx = panelDlu;
-        panel.fieldPanelWnd.Create(_T(""), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | SS_LEFT,
+        panel.fieldPanelWnd.Create(_T(""), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | SS_LEFT,
             panel.fieldPanelRectPx, this, pinpadFieldPanelWndIds[slot]);
 
         CRect scrollDlu(kFieldScrollBarLeftDlu[slot], kPinpadFieldPanelTopDlu, kFieldScrollBarLeftDlu[slot] + kFieldScrollBarWidthDlu, kPinpadFieldPanelTopDlu + kPinpadFieldPanelHeightDlu);
         MapDialogRect(&scrollDlu);
-        panel.fieldScrollBar.Create(WS_CHILD | WS_VISIBLE | SBS_VERT, scrollDlu, this, pinpadFieldScrollBarIds[slot]);
+        panel.fieldScrollBar.Create(WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SBS_VERT, scrollDlu, this, pinpadFieldScrollBarIds[slot]);
         panel.fieldScrollBar.EnableScrollBar(ESB_DISABLE_BOTH);
 
         if (!m_pinpadCommandCodesByComboIndex.empty())
         {
             RebuildPinpadFieldPanel(slot, m_pinpadCommandCodesByComboIndex[0]);
         }
+    }
+
+    // P25-2: 사인패드 명령 콤보박스를 5종으로 채우고, 리더기/핀패드 필드
+    // 패널과 동일한 방식으로 슬롯별 뷰포트를 만든다.
+    m_signpadCommandCodesByComboIndex = GetAllSignpadCommandCodes();
+
+    const UINT signpadFieldPanelWndIds[kReaderSlotCount] = { IDC_STATIC_SIGNPAD_FIELD_PANEL_A, IDC_STATIC_SIGNPAD_FIELD_PANEL_B };
+    const UINT signpadFieldScrollBarIds[kReaderSlotCount] = { IDC_SCROLLBAR_SIGNPAD_FIELD_PANEL_A, IDC_SCROLLBAR_SIGNPAD_FIELD_PANEL_B };
+
+    for (int slot = 0; slot < kReaderSlotCount; ++slot)
+    {
+        for (SignpadCommandCode code : m_signpadCommandCodesByComboIndex)
+        {
+            m_signpadPanels[slot].commandCombo.AddString(GetSignpadCommandDisplayName(code));
+        }
+        if (m_signpadPanels[slot].commandCombo.GetCount() > 0)
+        {
+            m_signpadPanels[slot].commandCombo.SetCurSel(0);
+        }
+
+        SignpadCommandPanel& panel = m_signpadPanels[slot];
+
+        CRect panelDlu(kFieldPanelLeftDlu[slot], kSignpadFieldPanelTopDlu, kFieldPanelRightDlu[slot], kSignpadFieldPanelTopDlu + kSignpadFieldPanelHeightDlu);
+        MapDialogRect(&panelDlu);
+        panel.fieldPanelRectPx = panelDlu;
+        panel.fieldPanelWnd.Create(_T(""), WS_CHILD | WS_VISIBLE | WS_CLIPCHILDREN | WS_CLIPSIBLINGS | SS_LEFT,
+            panel.fieldPanelRectPx, this, signpadFieldPanelWndIds[slot]);
+
+        CRect scrollDlu(kFieldScrollBarLeftDlu[slot], kSignpadFieldPanelTopDlu, kFieldScrollBarLeftDlu[slot] + kFieldScrollBarWidthDlu, kSignpadFieldPanelTopDlu + kSignpadFieldPanelHeightDlu);
+        MapDialogRect(&scrollDlu);
+        panel.fieldScrollBar.Create(WS_CHILD | WS_VISIBLE | WS_CLIPSIBLINGS | SBS_VERT, scrollDlu, this, signpadFieldScrollBarIds[slot]);
+        panel.fieldScrollBar.EnableScrollBar(ESB_DISABLE_BOTH);
+
+        if (!m_signpadCommandCodesByComboIndex.empty())
+        {
+            RebuildSignpadFieldPanel(slot, m_signpadCommandCodesByComboIndex[0]);
+        }
+    }
+
+    // P25-3: 슬롯별 실시간 서명 캔버스. 다른 뷰포트(fieldPanelWnd 등)와 동일한
+    // 패턴으로 MapDialogRect를 거쳐 런타임 생성한다.
+    const UINT signatureCanvasIds[kReaderSlotCount] = { IDC_STATIC_SIGNPAD_CANVAS_A, IDC_STATIC_SIGNPAD_CANVAS_B };
+    for (int slot = 0; slot < kReaderSlotCount; ++slot)
+    {
+        CRect canvasDlu(kFieldPanelLeftDlu[slot], kSignpadCanvasTopDlu, kFieldPanelRightDlu[slot], kSignpadCanvasTopDlu + kSignpadCanvasHeightDlu);
+        MapDialogRect(&canvasDlu);
+        m_signatureCanvases[slot].CreateCanvas(canvasDlu, this, signatureCanvasIds[slot]);
+
+        // 2026-09-09 실사용 중 발견 - 선으로 잇는 렌더링(기본값이었던 시절)은
+        // 획 경계 판정(kStrokeGapMs)에 의존하는데, 실측 결과 사람이 실제로
+        // 짧게(150ms 미만) 펜을 뗐다 다시 찍는 경우 서로 다른 글자가 선으로
+        // 이어져 보이는 문제가 실장비로 확인됐다. 점만 찍는 방식은 이 판정
+        // 자체가 필요 없어 그 버그 부류가 구조적으로 발생하지 않는다 -
+        // 사용자가 실측 비교 후 "이게 더 낫다"고 확정해 기본값을 바꿨다.
+        // 선 연결 모드 자체는 옵션으로 남겨둔다(체크 해제 시 계속 사용 가능).
+        m_signpadPointsOnlyCheck[slot].SetCheck(BST_CHECKED);
+        m_signatureCanvases[slot].SetPointsOnly(true);
     }
 
     return TRUE;
@@ -482,6 +737,8 @@ void CReaderSerialTestUIDlg::OnDestroy()
     DestroyFieldPanelControls(1);
     DestroyPinpadFieldPanelControls(0);
     DestroyPinpadFieldPanelControls(1);
+    DestroySignpadFieldPanelControls(0);
+    DestroySignpadFieldPanelControls(1);
     ClosePortIfOpen();
     CDialogEx::OnDestroy();
 }
@@ -568,6 +825,34 @@ void CReaderSerialTestUIDlg::OnVScroll(UINT nSBCode, UINT nPos, CScrollBar* pScr
         return;
     }
 
+    // P25-2: 사인패드 필드 패널의 스크롤바도 동일하게 처리한다.
+    for (int slot = 0; slot < kReaderSlotCount; ++slot)
+    {
+        SignpadCommandPanel& panel = m_signpadPanels[slot];
+        if (pScrollBar == nullptr || pScrollBar->GetSafeHwnd() != panel.fieldScrollBar.GetSafeHwnd())
+        {
+            continue;
+        }
+
+        const int lineStep = 20;
+        const int pageStep = max(20, panel.fieldPanelRectPx.Height());
+        int pos = panel.fieldScrollPos;
+
+        switch (nSBCode)
+        {
+        case SB_LINEUP:        pos -= lineStep; break;
+        case SB_LINEDOWN:      pos += lineStep; break;
+        case SB_PAGEUP:        pos -= pageStep; break;
+        case SB_PAGEDOWN:      pos += pageStep; break;
+        case SB_THUMBTRACK:
+        case SB_THUMBPOSITION: pos = static_cast<int>(nPos); break;
+        default: return;
+        }
+
+        ScrollSignpadFieldPanel(slot, pos);
+        return;
+    }
+
     CDialogEx::OnVScroll(nSBCode, nPos, pScrollBar);
 }
 
@@ -601,6 +886,19 @@ BOOL CReaderSerialTestUIDlg::OnMouseWheel(UINT nFlags, short zDelta, CPoint pt)
         {
             const int wheelStep = 60;
             ScrollPinpadFieldPanel(slot, panel.fieldScrollPos - (zDelta / WHEEL_DELTA) * wheelStep);
+            return TRUE;
+        }
+    }
+
+    // P25-2: 사인패드 필드 패널 위에서도 마우스 휠 스크롤을 지원한다.
+    for (int slot = 0; slot < kReaderSlotCount; ++slot)
+    {
+        SignpadCommandPanel& panel = m_signpadPanels[slot];
+        if (panel.fieldScrollBar.GetSafeHwnd() != nullptr && panel.fieldScrollBar.IsWindowEnabled()
+            && panel.fieldPanelRectPx.PtInRect(clientPt))
+        {
+            const int wheelStep = 60;
+            ScrollSignpadFieldPanel(slot, panel.fieldScrollPos - (zDelta / WHEEL_DELTA) * wheelStep);
             return TRUE;
         }
     }
@@ -678,9 +976,11 @@ void CReaderSerialTestUIDlg::OpenReader(int index)
     // 멀티패드(리더기와 같은 포트에 핀패드 내장)로 쓰이면 두 콜백이 같은
     // readerId로 함께 동작하고, 별도 핀패드 전용 포트로 쓰이면 리더기 패널
     // 쪽은 그냥 사용하지 않으면 된다(리더기 콜백을 NULL로 만들 필요 없음).
+    // P25-2(2026-09-08): signpadCallback 인자에 OnSignpadCallback을 등록한다
+    // (Phase 21에서 인자만 추가되고 nullptr이던 것을 이 Task에서 실제로 배선).
     const int result = Reader_OpenPort(
         portNumber, baudRate, &CReaderSerialTestUIDlg::OnReaderCallback, &CReaderSerialTestUIDlg::OnPinpadCallback,
-        static_cast<void*>(GetSafeHwnd()), &newReaderId);
+        &CReaderSerialTestUIDlg::OnSignpadCallback, static_cast<void*>(GetSafeHwnd()), &newReaderId);
 
     CString msg;
     if (result == READER_OK)
@@ -720,9 +1020,10 @@ int CReaderSerialTestUIDlg::TryAutoOpenReader(int slot, const CString& logPrefix
     int newReaderId = -1;
     // P17-1: OpenReader와 동일하게 readerCallback/pinpadCallback을 둘 다
     // 등록한다(멀티패드/별도 핀패드 두 구성 모두 이 한 번의 Open으로 지원됨).
+    // P25-2(2026-09-08): signpadCallback도 OnSignpadCallback으로 등록한다.
     const int result = Reader_OpenPort(
         portNumber, baudRate, &CReaderSerialTestUIDlg::OnReaderCallback, &CReaderSerialTestUIDlg::OnPinpadCallback,
-        static_cast<void*>(GetSafeHwnd()), &newReaderId);
+        &CReaderSerialTestUIDlg::OnSignpadCallback, static_cast<void*>(GetSafeHwnd()), &newReaderId);
 
     CString msg;
     if (result == READER_OK)
@@ -922,6 +1223,83 @@ void __stdcall CReaderSerialTestUIDlg::OnPinpadCallback(
     ::PostMessage(hWnd, WM_APP_PINPAD_EVENT, static_cast<WPARAM>(readerId), reinterpret_cast<LPARAM>(eventData));
 }
 
+// P25-2/P25-3: 사인패드 시퀀스 엔진(수신 스레드)에서 직접 호출된다.
+// OnReaderCallback/OnPinpadCallback과 동일한 이유로 UI를 여기서 절대
+// 건드리지 않는다.
+//
+// SIGNPAD_EVENT_COORD/_COORD_CLEAR는 이 경로를 타지 않는다 — 좌표는 초당
+// 수십~수백 회 발생할 수 있어, 프레임 1개당 힙 할당 + PostMessage를 거치는
+// 일반 로그 큐로는 실시간 렌더링을 감당할 수 없다(PRD_사인패드.md §7.4).
+// 대신 해당 슬롯 CSignatureCanvas의 PushPoint/ClearPointsForCorrection을
+// 이 콜백 스레드에서 직접 호출한다(SignatureCanvas.h 상단 주석 (a) 참고) —
+// 힙 할당/PostMessage는 이 두 이벤트에서는 절대 실행되지 않는다.
+//
+// 그 외 모든 이벤트("종결 이벤트")는 캔버스의 EndSigningSession()을 먼저
+// 이 콜백 스레드에서 동기 호출한 뒤(§7.2.1 지침, SignatureCanvas.h 참고),
+// 로그 표시만 기존과 동일하게 PostMessage로 UI 스레드에 위임한다.
+void __stdcall CReaderSerialTestUIDlg::OnSignpadCallback(
+    int readerId,
+    int eventType,
+    unsigned char commandCode,
+    const unsigned char* data,
+    int dataLength,
+    void* userContext)
+{
+    if (eventType == SIGNPAD_EVENT_COORD || eventType == SIGNPAD_EVENT_COORD_CLEAR)
+    {
+        if (s_instance != nullptr)
+        {
+            const int index = s_instance->FindReaderIndexById(readerId);
+            if (index >= 0)
+            {
+                if (eventType == SIGNPAD_EVENT_COORD)
+                {
+                    if (dataLength == 2 && data != nullptr)
+                    {
+                        s_instance->m_signatureCanvases[index].PushPoint(data[0], data[1]);
+                    }
+                }
+                else
+                {
+                    s_instance->m_signatureCanvases[index].ClearPointsForCorrection();
+                }
+            }
+        }
+        return;
+    }
+
+    if (s_instance != nullptr)
+    {
+        const int index = s_instance->FindReaderIndexById(readerId);
+        if (index >= 0)
+        {
+            s_instance->m_signatureCanvases[index].EndSigningSession();
+        }
+    }
+
+    HWND hWnd = static_cast<HWND>(userContext);
+    if (hWnd == nullptr || !::IsWindow(hWnd))
+    {
+        return;
+    }
+
+    SignpadEventData* eventData = new SignpadEventData();
+    eventData->readerId = readerId;
+    eventData->eventType = eventType;
+    eventData->commandCode = commandCode;
+
+    const int copyLength = (dataLength > 0)
+        ? min(dataLength, static_cast<int>(sizeof(eventData->data)))
+        : 0;
+    eventData->dataLength = dataLength;
+    if (copyLength > 0 && data != nullptr)
+    {
+        memcpy(eventData->data, data, copyLength);
+    }
+
+    ::PostMessage(hWnd, WM_APP_SIGNPAD_EVENT, static_cast<WPARAM>(readerId), reinterpret_cast<LPARAM>(eventData));
+}
+
 LRESULT CReaderSerialTestUIDlg::OnReaderEvent(WPARAM wParam, LPARAM lParam)
 {
     ReaderEventData* eventData = reinterpret_cast<ReaderEventData*>(lParam);
@@ -988,7 +1366,7 @@ LRESULT CReaderSerialTestUIDlg::OnReaderEvent(WPARAM wParam, LPARAM lParam)
     // 여전히 유효하므로 자동 재연결이 곧바로 걸리지는 않는다 — Reader_SendCommand를
     // 실제로 시도했을 때 포트 계열 에러(READER_ERR_PORT_NOT_OPEN)로
     // 돌아와야 그때 SendCommandSafe가 Close→Open을 트리거한다("Send 우선 시도"
-    // 원칙, Reader_IsPortOpen 사전 체크를 쓰지 않음).
+    // 원칙, 포트 상태 사전 체크를 쓰지 않음).
     if (index >= 0 && eventData->eventType == READER_EVENT_RECEIVE_ERROR)
     {
         m_readers[index].portError = true;
@@ -1157,6 +1535,64 @@ LRESULT CReaderSerialTestUIDlg::OnPinpadEvent(WPARAM wParam, LPARAM lParam)
     return 0;
 }
 
+// P25-2, 2026-09-08: SIGNPAD_CALLBACK 로그. 리더기/핀패드 CALLBACK 로그와
+// 같은 관례(commandCode에 심볼릭 이름 병기)를 따르되, 0xB2(서명 전송 응답)
+// 만큼은 원본 데이터를 표시하지 않는다 — 리더기 로그가 사용자 요청으로
+// 원본 Data를 raw ASCII로 그대로 보여주는 것(CLAUDE.md의 "user-accepted
+// gap")과 달리, 서명 데이터는 PRD §14.3(서명 데이터 마스킹) 요구사항을 그대로
+// 적용한다. 1400+Byte 덤프가 로그창을 쓸어버려 진단에도 도움이 안 되기도
+// 한다. commandCode는 READER_CALLBACK과 동일하게 "수신한 실제 응답 Command
+// ID"다(PINPAD_CALLBACK의 "요청 코드 고정"과 다름) — GetSignpadCommandDisplayName은
+// 요청 코드 5종만 알고 있어 응답 코드(0xB2/0xBC/0xB6)는 "알 수 없는 사인패드
+// 명령(0xNN)"으로 표시되지만, hex 값 자체는 정확하므로 진단에는 지장이 없다
+// (표시명 테이블을 이 파일에 별도로 만들지 않기 위한 의도적 타협, §0.6).
+//
+// SIGNPAD_EVENT_COORD/_COORD_CLEAR는 OnSignpadCallback에서 이미 걸러져 이
+// 핸들러까지 도달하지 않는다.
+LRESULT CReaderSerialTestUIDlg::OnSignpadEvent(WPARAM wParam, LPARAM lParam)
+{
+    SignpadEventData* eventData = reinterpret_cast<SignpadEventData*>(lParam);
+    if (eventData == nullptr)
+    {
+        return 0;
+    }
+
+    const int index = FindReaderIndexById(eventData->readerId);
+    const CString tag = (index >= 0) ? ReaderTag(index) : CString(_T("리더기?"));
+
+    CString line;
+    line.Format(
+        _T("[%d][%s][사인패드] readerId=%d eventType=%s commandCode=%s dataLength=%d "),
+        static_cast<int>(wParam),
+        tag.GetString(),
+        eventData->readerId,
+        FormatSignpadEventType(eventData->eventType).GetString(),
+        GetSignpadCommandDisplayName(static_cast<SignpadCommandCode>(eventData->commandCode)).GetString(),
+        eventData->dataLength);
+
+    if (eventData->eventType == SIGNPAD_EVENT_RESPONSE && eventData->commandCode == SignpadCommandCodes::RSP_SIGN_SEND)
+    {
+        line += FormatSignatureResponseSummary(eventData->data, eventData->dataLength, static_cast<int>(sizeof(eventData->data)));
+    }
+    else
+    {
+        CString ascii;
+        const int asciiLength = min(eventData->dataLength, static_cast<int>(sizeof(eventData->data)));
+        for (int i = 0; i < asciiLength; ++i)
+        {
+            const unsigned char b = eventData->data[i];
+            ascii += (b == 0) ? _T('␀') : static_cast<TCHAR>(b);
+        }
+        line += _T("data=");
+        line += ascii.IsEmpty() ? CString(_T("(none)")) : ascii;
+    }
+
+    AppendLog(line);
+
+    delete eventData;
+    return 0;
+}
+
 void CReaderSerialTestUIDlg::OnBnClickedButtonOpenA()
 {
     OpenReader(0);
@@ -1187,18 +1623,12 @@ void CReaderSerialTestUIDlg::OnBnClickedButtonStatus()
             continue;
         }
 
-        const int isOpen = Reader_IsPortOpen(m_readers[i].readerId);
+        // 포트 상태는 DLL에 묻지 않고 이 앱이 기록한 값(OpenPort 성공 / RECEIVE_ERROR 수신)으로 표시한다
+        // (2026-11-16 Reader_IsPortOpen 제거).
         CString msg;
-        if (isOpen < 0)
-        {
-            msg.Format(_T("[상태 확인] %s readerId=%d -> Reader_IsPortOpen=%s"),
-                ReaderTag(i).GetString(), m_readers[i].readerId, FormatResult(isOpen).GetString());
-        }
-        else
-        {
-            msg.Format(_T("[상태 확인] %s readerId=%d -> Reader_IsPortOpen=%d"),
-                ReaderTag(i).GetString(), m_readers[i].readerId, isOpen);
-        }
+        msg.Format(_T("[상태 확인] %s readerId=%d -> %s"),
+            ReaderTag(i).GetString(), m_readers[i].readerId,
+            m_readers[i].portError ? _T("포트 오류(RECEIVE_ERROR 수신) - 닫고 다시 여십시오") : _T("열림"));
         AppendLog(msg);
     }
 }
@@ -1630,6 +2060,184 @@ void CReaderSerialTestUIDlg::ScrollPinpadFieldPanel(int slot, int newPos)
     panel.fieldScrollBar.SetScrollPos(newPos, TRUE);
 }
 
+// P25-2: 사인패드 필드 패널 세 함수(DestroySignpadFieldPanelControls/
+// RebuildSignpadFieldPanel/ScrollSignpadFieldPanel)는 리더기/핀패드용과 같은
+// 레이아웃 로직을 쓴다 — 차이는 필드 스펙 타입(SignpadFieldSpec)과 ID 대역
+// (kSignpadFieldLabelIdBase/kSignpadFieldEditIdBase), 그리고 LITERAL_BYTE
+// 필드는 입력 컨트롤 없이 라벨만 만든다는 점이다(SignpadFieldSpecs.h 참조).
+void CReaderSerialTestUIDlg::DestroySignpadFieldPanelControls(int slot)
+{
+    SignpadCommandPanel& panel = m_signpadPanels[slot];
+
+    for (CEdit* edit : panel.fieldEdits)
+    {
+        if (edit != nullptr)
+        {
+            edit->DestroyWindow();
+            delete edit;
+        }
+    }
+    panel.fieldEdits.clear();
+
+    for (CStatic* label : panel.fieldLabels)
+    {
+        if (label != nullptr)
+        {
+            label->DestroyWindow();
+            delete label;
+        }
+    }
+    panel.fieldLabels.clear();
+}
+
+void CReaderSerialTestUIDlg::RebuildSignpadFieldPanel(int slot, SignpadCommandCode commandCode)
+{
+    DestroySignpadFieldPanelControls(slot);
+
+    SignpadCommandPanel& panel = m_signpadPanels[slot];
+    panel.currentCommandCode = static_cast<unsigned char>(commandCode);
+    panel.currentFieldSpecs = GetSignpadCommandFieldSpecs(commandCode);
+
+    CRect labelLeftDlu(0, 0, kFieldLabelXDlu, 0);
+    MapDialogRect(&labelLeftDlu);
+    const int labelLeftPx = labelLeftDlu.right;
+
+    CRect labelWidthDlu(0, 0, kFieldLabelWidthDlu, 0);
+    MapDialogRect(&labelWidthDlu);
+    const int labelWidthPx = labelWidthDlu.right;
+
+    CRect editLeftDlu(0, 0, kFieldEditXDlu, 0);
+    MapDialogRect(&editLeftDlu);
+    const int editLeftPx = editLeftDlu.right;
+
+    CRect editWidthDlu(0, 0, kFieldEditWidthDlu, 0);
+    MapDialogRect(&editWidthDlu);
+    const int editWidthPx = editWidthDlu.right;
+
+    int currentTopPx = 0;
+
+    CRect rowHeightDlu(0, 0, 0, kFieldControlHeightDlu);
+    MapDialogRect(&rowHeightDlu);
+    const int singleLineHeightPx = rowHeightDlu.bottom;
+
+    CRect gapDlu(0, 0, 0, kFieldRowGapDlu);
+    MapDialogRect(&gapDlu);
+    const int rowGapPx = gapDlu.bottom;
+
+    const UINT slotIdOffset = static_cast<UINT>(slot) * kFieldIdSlotStride;
+
+    if (panel.currentFieldSpecs.empty())
+    {
+        CRect labelPx(labelLeftPx, currentTopPx, labelLeftPx + labelWidthPx, currentTopPx + singleLineHeightPx);
+
+        CStatic* label = new CStatic();
+        label->Create(_T("이 명령은 Data 필드가 없습니다."),
+            WS_CHILD | WS_VISIBLE, labelPx, &panel.fieldPanelWnd, kSignpadFieldLabelIdBase + slotIdOffset);
+        label->SetFont(GetFont());
+        panel.fieldLabels.push_back(label);
+
+        panel.fieldContentHeightPx = singleLineHeightPx;
+        panel.fieldScrollBar.EnableScrollBar(ESB_DISABLE_BOTH);
+        panel.fieldScrollPos = 0;
+        return;
+    }
+
+    const int rowCount = min(static_cast<int>(panel.currentFieldSpecs.size()), kMaxFieldRows);
+    for (int i = 0; i < rowCount; ++i)
+    {
+        const SignpadFieldSpec& spec = panel.currentFieldSpecs[i];
+
+        // LITERAL_BYTE(FS 구분자)는 입력 컨트롤이 없다 — 라벨에 값을 병기해
+        // 무엇이 자동으로 채워지는지만 보여준다(SignpadFieldSpecs.h §설계 의도).
+        CString labelText = spec.label;
+        if (spec.kind == SignpadFieldKind::LITERAL_BYTE)
+        {
+            labelText += _T(" = ") + spec.defaultValue;
+        }
+
+        CRect calcRect(0, 0, labelWidthPx, 0);
+        {
+            CClientDC dc(this);
+            CFont* oldFont = dc.SelectObject(GetFont());
+            dc.DrawText(labelText, &calcRect, DT_CALCRECT | DT_WORDBREAK | DT_LEFT);
+            dc.SelectObject(oldFont);
+        }
+        const int labelHeightPx = max(calcRect.Height(), singleLineHeightPx);
+        const int rowHeightPx = max(labelHeightPx, singleLineHeightPx);
+
+        CRect labelPx(labelLeftPx, currentTopPx, labelLeftPx + labelWidthPx, currentTopPx + labelHeightPx);
+
+        CStatic* label = new CStatic();
+        label->Create(labelText, WS_CHILD | WS_VISIBLE, labelPx, &panel.fieldPanelWnd, kSignpadFieldLabelIdBase + slotIdOffset + i);
+        label->SetFont(GetFont());
+        panel.fieldLabels.push_back(label);
+
+        if (spec.kind == SignpadFieldKind::LITERAL_BYTE)
+        {
+            // 인덱스 정합을 위해 nullptr을 넣어둔다 — BuildAndLogSignpadSendBuffer는
+            // panel.fieldEdits[i] == nullptr이면 빈 문자열을 userInput으로 넘기고,
+            // EncodeSignpadFieldValue(LITERAL_BYTE)는 어차피 userInput을 무시하고
+            // spec.literalValue를 그대로 채운다.
+            panel.fieldEdits.push_back(nullptr);
+        }
+        else
+        {
+            CRect editPx(editLeftPx, currentTopPx, editLeftPx + editWidthPx, currentTopPx + singleLineHeightPx);
+
+            CEdit* edit = new CEdit();
+            edit->Create(WS_CHILD | WS_VISIBLE | WS_BORDER | ES_AUTOHSCROLL, editPx, &panel.fieldPanelWnd, kSignpadFieldEditIdBase + slotIdOffset + i);
+            edit->SetFont(GetFont());
+            edit->SetWindowText(spec.defaultValue);
+            panel.fieldEdits.push_back(edit);
+        }
+
+        currentTopPx += rowHeightPx + rowGapPx;
+    }
+
+    panel.fieldContentHeightPx = currentTopPx;
+    panel.fieldScrollPos = 0;
+
+    const int panelHeightPx = panel.fieldPanelRectPx.Height();
+    const int maxScrollPx = max(0, panel.fieldContentHeightPx - panelHeightPx);
+    if (maxScrollPx > 0)
+    {
+        panel.fieldScrollBar.EnableScrollBar(ESB_ENABLE_BOTH);
+
+        SCROLLINFO si = {};
+        si.cbSize = sizeof(si);
+        si.fMask = SIF_RANGE | SIF_PAGE | SIF_POS;
+        si.nMin = 0;
+        si.nMax = panel.fieldContentHeightPx - 1;
+        si.nPage = panelHeightPx;
+        si.nPos = 0;
+        panel.fieldScrollBar.SetScrollInfo(&si, TRUE);
+    }
+    else
+    {
+        panel.fieldScrollBar.EnableScrollBar(ESB_DISABLE_BOTH);
+        panel.fieldScrollBar.SetScrollRange(0, 0, FALSE);
+    }
+}
+
+void CReaderSerialTestUIDlg::ScrollSignpadFieldPanel(int slot, int newPos)
+{
+    SignpadCommandPanel& panel = m_signpadPanels[slot];
+
+    const int minPos = 0;
+    const int maxPos = max(0, panel.fieldContentHeightPx - panel.fieldPanelRectPx.Height());
+    newPos = max(minPos, min(maxPos, newPos));
+
+    const int dy = panel.fieldScrollPos - newPos;
+    if (dy != 0)
+    {
+        ::ScrollWindowEx(panel.fieldPanelWnd.GetSafeHwnd(), 0, dy, nullptr, nullptr, nullptr, nullptr,
+            SW_SCROLLCHILDREN | SW_INVALIDATE);
+    }
+
+    panel.fieldScrollPos = newPos;
+    panel.fieldScrollBar.SetScrollPos(newPos, TRUE);
+}
+
 void CReaderSerialTestUIDlg::OnCbnSelchangeComboCommandA()
 {
     const int sel = m_commandPanels[0].commandCombo.GetCurSel();
@@ -1670,6 +2278,28 @@ void CReaderSerialTestUIDlg::OnCbnSelchangeComboPinpadB()
         return;
     }
     RebuildPinpadFieldPanel(1, m_pinpadCommandCodesByComboIndex[sel]);
+}
+
+// P25-2: 사인패드 명령 콤보박스도 리더기/핀패드 콤보와 동일한 패턴 — 콤보
+// 변경 시 그 슬롯의 사인패드 필드 패널만 재생성한다.
+void CReaderSerialTestUIDlg::OnCbnSelchangeComboSignpadA()
+{
+    const int sel = m_signpadPanels[0].commandCombo.GetCurSel();
+    if (sel < 0 || sel >= static_cast<int>(m_signpadCommandCodesByComboIndex.size()))
+    {
+        return;
+    }
+    RebuildSignpadFieldPanel(0, m_signpadCommandCodesByComboIndex[sel]);
+}
+
+void CReaderSerialTestUIDlg::OnCbnSelchangeComboSignpadB()
+{
+    const int sel = m_signpadPanels[1].commandCombo.GetCurSel();
+    if (sel < 0 || sel >= static_cast<int>(m_signpadCommandCodesByComboIndex.size()))
+    {
+        return;
+    }
+    RebuildSignpadFieldPanel(1, m_signpadCommandCodesByComboIndex[sel]);
 }
 
 // slot(0=A, 1=B) 필드 패널의 EditText 값을 SPEC 필드 순서/폭 그대로 구분자
@@ -1771,7 +2401,7 @@ bool CReaderSerialTestUIDlg::BuildAndLogSendBuffer(int slot, unsigned char* buff
 // 판정 로직에 넣지 않는다.
 //
 // P10-1b: 미연결/portError를 이유로 여기서 조기 반환하지 않는다 —
-// Reader_IsPortOpen 사전 체크 없이 SendCommandSafe로 Send를 우선 시도하고,
+// 포트 상태 사전 체크 없이 SendCommandSafe로 Send를 우선 시도하고,
 // readerId가 없거나 포트 계열 에러면 SendCommandSafe 내부에서 자동으로
 // Open(또는 Close 후 재오픈)한 뒤 재시도한다(DOC/개발문서/실행계획서.md P10-1b).
 void CReaderSerialTestUIDlg::SendToReader(int index, unsigned char commandCode, const unsigned char* data, int dataLength, const CString& label)
@@ -1971,4 +2601,136 @@ void CReaderSerialTestUIDlg::OnBnClickedButtonSendPinpadB()
     }
     SendToPinpad(1, static_cast<PinpadCommandCode>(m_pinpadPanels[1].currentCommandCode),
         dataLength > 0 ? buffer : nullptr, dataLength, label);
+}
+
+// P25-2: 사인패드 필드 패널의 EditText 값을 SignpadFieldSpecs 순서 그대로
+// EncodeSignpadFieldValue로 인코딩해 concat한다. LITERAL_BYTE(FS 구분자)
+// 필드는 fieldEdits[i] == nullptr이므로 빈 문자열을 userInput으로 넘기지만,
+// EncodeSignpadFieldValue가 그 값을 무시하고 spec.literalValue를 채운다
+// (SignpadFieldSpecs.cpp 참고). SIGNPAD_CMD_SIGN_SEND(0xA2)/SIGN_CANCEL(0xAC)는
+// currentFieldSpecs가 비어 있어(GetSignpadCommandFieldSpecs) 루프 자체가
+// 실행되지 않으므로 dataLength는 자연히 0으로 반환된다 — 별도 강제 분기가
+// 필요 없다(PRD_사인패드.md §7.3.2, "0xA2/0xAC에 Data가 실려 있으면 거절").
+bool CReaderSerialTestUIDlg::BuildAndLogSignpadSendBuffer(int slot, unsigned char* buffer, size_t bufferCapacity, int& dataLength, CString& label)
+{
+    SignpadCommandPanel& panel = m_signpadPanels[slot];
+    label = GetSignpadCommandDisplayName(static_cast<SignpadCommandCode>(panel.currentCommandCode));
+
+    dataLength = 0;
+
+    for (size_t i = 0; i < panel.currentFieldSpecs.size() && i < panel.fieldEdits.size(); ++i)
+    {
+        const SignpadFieldSpec& spec = panel.currentFieldSpecs[i];
+        CString editText;
+        if (panel.fieldEdits[i] != nullptr)
+        {
+            panel.fieldEdits[i]->GetWindowText(editText);
+        }
+
+        CString encodeError;
+        std::vector<unsigned char> encoded = EncodeSignpadFieldValue(spec, editText, encodeError);
+        if (!encodeError.IsEmpty())
+        {
+            CString errMsg;
+            errMsg.Format(_T("[사인패드][%s 전송 중단] 필드 \"%s\" 값 \"%s\" 파싱 실패: %s"),
+                label.GetString(), spec.label.GetString(), editText.GetString(), encodeError.GetString());
+            AppendLog(errMsg);
+            dataLength = 0;
+            return false;
+        }
+
+        for (unsigned char b : encoded)
+        {
+            if (dataLength < static_cast<int>(bufferCapacity))
+            {
+                buffer[dataLength++] = b;
+            }
+        }
+    }
+
+    // 응답 CALLBACK 로그(OnSignpadEvent)와 동일하게, byte를 그대로 1문자로
+    // 이어붙인 raw ASCII로 표시한다(hex dump 아님, 사용자 요청 관례). 전송
+    // 미리보기는 사인패드 서명 데이터가 아니라 POS가 직접 입력한 필드 값이라
+    // §14.3 마스킹 대상이 아니다 — 리더기/핀패드 전송Data 로그와 동일하게
+    // 그대로 보여준다.
+    CString sendPreview;
+    for (int i = 0; i < dataLength; ++i)
+    {
+        sendPreview += (buffer[i] == 0) ? _T('␀') : static_cast<TCHAR>(buffer[i]);
+    }
+    CString previewLog;
+    previewLog.Format(_T("[사인패드][%s 전송Data] len=%d data="), label.GetString(), dataLength);
+    previewLog += sendPreview.IsEmpty() ? CString(_T("(none)")) : sendPreview;
+    AppendLog(previewLog);
+    return true;
+}
+
+// index(0=A, 1=B)에 대응하는 포트로 사인패드 명령을 전송한다. SendToPinpad와
+// 동일한 이유로 SendCommandSafe의 자동 재연결 대상이 아니다 — 사인패드 명령
+// 실패는 대개 조합 시퀀스 자체의 실패(NAK/타임아웃/REJECTED 등)이지 포트가
+// 끊긴 것이 아니며, Signpad_SendCommand는 포트가 열려 있지 않으면 즉시
+// READER_ERR_PORT_NOT_OPEN을 반환할 뿐 자동으로 복구되지 않는다(PRD §19-18).
+void CReaderSerialTestUIDlg::SendToSignpad(int index, SignpadCommandCode commandCode, const unsigned char* data, int dataLength, const CString& label)
+{
+    if (!m_readers[index].connected)
+    {
+        AppendLog(_T("[사인패드] ") + ReaderTag(index)
+            + _T(": 열려 있는 포트가 없습니다 - 먼저 그 슬롯의 \"열기\"로 포트를 여세요"));
+        return;
+    }
+
+    // P25-3: 새 서명 세션을 여는 명령(서명 입력/현금카드 입력)을 보내기
+    // 직전에 그 슬롯 캔버스를 클리어하고 좌표 수신을 허용한다(C#
+    // MainForm.cs의 동일 분기와 대칭).
+    if (commandCode == SIGNPAD_CMD_SIGN_INPUT || commandCode == SIGNPAD_CMD_CASH_RANDOM)
+    {
+        m_signatureCanvases[index].BeginSigningSession();
+    }
+
+    const int result = Signpad_SendCommand(m_readers[index].readerId, commandCode, data, dataLength);
+    CString msg;
+    msg.Format(_T("[사인패드][%s] %s(readerId=%d, COM%d) -> result=%s"),
+        ReaderTag(index).GetString(), label.GetString(), m_readers[index].readerId, m_readers[index].comPort,
+        FormatResult(result).GetString());
+    AppendLog(msg);
+}
+
+// 리더기 1(A) 포트로 사인패드 패널1의 세팅을 전송한다.
+void CReaderSerialTestUIDlg::OnBnClickedButtonSendSignpadA()
+{
+    unsigned char buffer[256]; // 0xA6 최대 117byte보다 넉넉히 확보
+    int dataLength = 0;
+    CString label;
+    if (!BuildAndLogSignpadSendBuffer(0, buffer, sizeof(buffer), dataLength, label))
+    {
+        return;
+    }
+    SendToSignpad(0, static_cast<SignpadCommandCode>(m_signpadPanels[0].currentCommandCode),
+        dataLength > 0 ? buffer : nullptr, dataLength, label);
+}
+
+// 리더기 2(B) 포트로 사인패드 패널2의 세팅을 전송한다.
+void CReaderSerialTestUIDlg::OnBnClickedButtonSendSignpadB()
+{
+    unsigned char buffer[256];
+    int dataLength = 0;
+    CString label;
+    if (!BuildAndLogSignpadSendBuffer(1, buffer, sizeof(buffer), dataLength, label))
+    {
+        return;
+    }
+    SendToSignpad(1, static_cast<SignpadCommandCode>(m_signpadPanels[1].currentCommandCode),
+        dataLength > 0 ? buffer : nullptr, dataLength, label);
+}
+
+// P25-3: "점만 표시" 체크박스 - 슬롯별로 그 슬롯의 CSignatureCanvas에만
+// 적용된다(다른 슬롯 세팅은 보존됨, 다른 패널 독립 원칙과 동일).
+void CReaderSerialTestUIDlg::OnBnClickedCheckSignpadPointsOnlyA()
+{
+    m_signatureCanvases[0].SetPointsOnly(m_signpadPointsOnlyCheck[0].GetCheck() == BST_CHECKED);
+}
+
+void CReaderSerialTestUIDlg::OnBnClickedCheckSignpadPointsOnlyB()
+{
+    m_signatureCanvases[1].SetPointsOnly(m_signpadPointsOnlyCheck[1].GetCheck() == BST_CHECKED);
 }

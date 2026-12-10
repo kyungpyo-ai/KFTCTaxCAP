@@ -12,12 +12,13 @@
 - **2026-08-13 시그니처 변경**: `Pinpad_SendCommand`의 `commandCode` 파라미터 타입을 `int`에서 `unsigned char`로 통일했다(§2, §10) — `PinpadCommandCode` 값(`0xD0`~`0xD4`)이 `Reader_SendCommand`의 `commandCode`와 마찬가지로 1byte 범위 안에 들어가는데도 타입이 달랐던 것은 근거 없는 우연한 불일치였다. MFC/C# 샘플, 테스트 전체 갱신.
 - **2026-11-16 제거**: `Reader_IsPortOpen`을 공개 API에서 제거했다(§2, §5). 사용자 결정 - 장비 연결 여부로 오해되기 쉽고 같은 정보를 다른 경로로 얻을 수 있다.
 - **2026-09-08 갱신 (3차 개발, 사인패드 SPEC 연동, P25-6)**: `Reader_OpenPort`가 6개 파라미터에서 **7개**로 바뀌었다(§3) — 5번째 인자로 `SIGNPAD_CALLBACK signpadCallback`이 추가됐다. `Signpad_SendCommand`/`SIGNPAD_CALLBACK`/`SignpadCommandCode`/`SignpadEventType` 절을 신설했다(§13). 근거 소스에 `src/ReaderSerial/SignpadCommandCodes.h`/`SignpadSequence.cpp`를 추가한다. 착수 시점 확인 결과 이 문서는 Phase 21(2026-09-07, `Reader_OpenPort` 6→7 변경)조차 반영돼 있지 않았다 — 사인패드를 쓰지 않는 기존 POS 코드도 이 문서만 보고 작성하면 컴파일이 깨지는 상태였다.
+- **2026-12-03 추가 (리더기 펌웨어 업데이트, XMODEM)**: `Reader_FirmwareUpdateXmodem`/`Reader_FirmwareUpdateCancel`/`XMODEM_PROGRESS_CALLBACK`을 추가했다(§2, §17). 기존 함수·CALLBACK·`ReaderEventType`은 바뀌지 않는다. 오류코드 `-1700`~`-1703`(`READER_ERR_FW_*`, 2026-12-09 8종→4종 통합)을 기존 값 뒤에 추가했다(`오류코드정의서.md` §3.10). 근거 소스에 `src/ReaderSerial/FirmwareUpdate.cpp`/`FirmwareUpdateSession.cpp`/`FirmwareUpdatePolicy.h`를 추가한다.
 
 ---
 
 ## 2. 공개 함수 개요
 
-`ReaderSerial.h`가 export하는 함수는 정확히 5개이며, 모두 C ABI + `__stdcall`이다(2026-11-16 `Reader_IsPortOpen` 제거, §5). 1차 개발(리더기) 3종에 2차 개발(핀패드)에서 `Pinpad_SendCommand` 1종, 3차 개발(사인패드)에서 `Signpad_SendCommand` 1종이 추가됐다.
+`ReaderSerial.h`가 export하는 함수는 정확히 7개이며, 모두 C ABI + `__stdcall`이다(2026-11-16 `Reader_IsPortOpen` 제거, §5). 1차 개발(리더기) 3종에 2차 개발(핀패드)에서 `Pinpad_SendCommand` 1종, 3차 개발(사인패드)에서 `Signpad_SendCommand` 1종, 2026-12-03 리더기 펌웨어 업데이트에서 `Reader_FirmwareUpdateXmodem`/`Reader_FirmwareUpdateCancel` 2종이 추가됐다(§17).
 
 ```cpp
 READER_API int __stdcall Reader_OpenPort(
@@ -53,6 +54,19 @@ READER_API int __stdcall Signpad_SendCommand(
     unsigned char commandCode,
     const unsigned char* data,
     int dataLength
+);
+
+READER_API int __stdcall Reader_FirmwareUpdateXmodem(
+    int readerId,
+    const unsigned char* firmware,
+    int firmwareLength,
+    XMODEM_PROGRESS_CALLBACK progress,
+    void* userContext,
+    int* outDetail
+);
+
+READER_API int __stdcall Reader_FirmwareUpdateCancel(
+    int readerId
 );
 ```
 
@@ -293,7 +307,7 @@ typedef void (__stdcall *READER_CALLBACK)(
 |---:|---|---|---|
 | 0 | `READER_EVENT_RESPONSE` | 일반 명령 또는 초기화 요청의 **최종 응답**이 정상 수신됐을 때. `commandCode`에 실제 수신된 응답 코드, `data`/`dataLength`에 응답 Data가 실린다(`SerialWorker.cpp:381`) | 거래 타임아웃 후 DLL이 내부적으로 자동 재전송한 초기화(`0x60`)의 응답(`0x70`)에 대해서는 이 이벤트가 **의도적으로 억제**된다(`suppressResponseCallback`, P9-1c) — `READER_EVENT_TIMEOUT`만으로 충분하다는 사용자 결정. POS가 직접 호출한 `0x60`에는 영향 없음. |
 | 1 | `READER_EVENT_TIMEOUT` | 진행 중인 명령이 응답 없이 Response/Trade Timeout(PRD §13, `TimeoutPolicy.h`)을 초과했을 때. **2026-08-12부터**: `commandCode`에 (과거의 요청 `commandCode`가 아니라) 그 요청이 기다리고 있던 **응답 코드**(예: `0x60` 요청이면 `0x70`)가 실린다 — "그 자리는 항상 응답 코드" 원칙 통일. `data = nullptr`(`SerialWorker.cpp`) | 발생 즉시 `operationState`가 `IDLE`로 복귀한다. Trade Timeout 대상 명령이면 곧이어 내부 자동 재초기화(`0x60`)가 시도된다(그 결과는 별도 CALLBACK 없음, 응답 억제됨). |
-| 2 | `READER_EVENT_LRC_ERROR` | 수신 프레임의 LRC 검증에 실패했을 때. `commandCode`에 수신된 `commandCode`, `data`/`dataLength`에 (검증에 실패한) 수신 Data(`FrameDispatcher.cpp`) | CALLBACK은 항상 그대로 발생한다(`OnFrameReceived`, 즉 정상 응답 판정 경로는 호출하지 않는다는 원칙은 불변). **2026-08-12부터**: `commandCode`(손상된 프레임의 `commandCode`)가 지금 기다리는 명령의 예상 응답 코드와 일치하면(=그 응답이 끊긴 것이 확실하면) `operationState`가 Timeout을 기다리지 않고 즉시 `IDLE`로 복귀한다. 코드가 다르면(비요청 이벤트 등과 무관) 기존처럼 `operationState`가 변경되지 않는다. |
+| 2 | `READER_EVENT_LRC_ERROR` | 수신 프레임의 LRC 검증에 실패했을 때. `commandCode`에 수신된 `commandCode`, `data`/`dataLength`는 `nullptr`/`0`(2026-11-16 변경 - 손상된 Data는 넘기지 않는다. 원문은 DLL 로그에 남는다, `FrameDispatcher.cpp`) | CALLBACK은 항상 그대로 발생한다(`OnFrameReceived`, 즉 정상 응답 판정 경로는 호출하지 않는다는 원칙은 불변). **2026-08-12부터**: `commandCode`(손상된 프레임의 `commandCode`)가 지금 기다리는 명령의 예상 응답 코드와 일치하면(=그 응답이 끊긴 것이 확실하면) `operationState`가 Timeout을 기다리지 않고 즉시 `IDLE`로 복귀한다. 코드가 다르면(비요청 이벤트 등과 무관) 기존처럼 `operationState`가 변경되지 않는다. |
 | 3 | `READER_EVENT_RECEIVE_ERROR` | 수신 스레드의 `ReadFile`/`GetOverlappedResult`가 예기치 않게 실패했을 때(포트 HANDLE 오류, 장치 제거 등). `commandCode`에 그 시점에 POS가 기다리던 응답 코드(대기 중인 요청이 없으면 `0`, 2026-10-08부터 — 과거에는 항상 `0`), `data = nullptr`(`SerialWorker.cpp`, `ReportReceiveError`) | 이 경우 `ReaderPortState`가 `READER_PORT_ERROR`로 전이되고 수신 스레드가 종료된다 — 사실상 포트 자체 장애를 알리는 이벤트로, PRD가 원래 `READER_EVENT_DISCONNECTED`(2026-08-05 제거됨)에 기대했을 법한 역할을 대신 수행하고 있다.[^4] |
 | 4 | `READER_EVENT_UNSOLICITED` | POS 요청 없이 리더기가 자발적으로 보낸 전문(현재는 카드 감지 이벤트 `0x76` 한 종류)을 수신했을 때. `commandCode = 0x76`, `data`/`dataLength`에 이벤트 Data(`SerialWorker.cpp:351~353`) | `operationState`를 변경하지 않는다. |
 | 5 | `READER_EVENT_FRAME_STALL` | 누적 수신 버퍼에 미완성 프레임이 남은 채로 `TimeoutPolicy::FRAME_STALL_TIMEOUT_MS`(1000ms, 사용자 확정값 — SPEC 파생 아님) 동안 추가 byte가 도착하지 않아 그 미완성 프레임을 버렸을 때(Inter-byte Timeout). `data = nullptr`(`SerialWorker.cpp`) | **2026-08-12부터**: `commandCode`는 기본적으로 `0`이지만, 그 정체된 미완성 프레임에서 (도착한 만큼만) 미리 엿본 `commandCode`가 지금 기다리는 명령의 예상 응답 코드와 일치하면 그 응답 코드가 `commandCode`에 실리고 `operationState`가 Timeout을 기다리지 않고 즉시 `IDLE`로 복귀한다. `commandCode`를 아직 엿볼 수 없었거나(< 4byte) 다른 명령과 무관하면 `commandCode = 0`이며 `operationState`/`CommandStateManager`도 독립적으로 동작(변경 없음) — 순수한 프레임 버퍼 재동기화 목적이라는 원래 설계는 유지된다. Phase 9(P9-9)에서 추가. |
@@ -517,7 +531,7 @@ READER_API int __stdcall Signpad_SendCommand(
 
 ### Data 검증 범위 (PRD_사인패드.md §7.3.2)
 
-리더기와 동일하게 **DLL은 Data의 필드 구조(오프셋/길이)를 강제하지 않는다** — SPEC 필드 레이아웃이나 FS 위치가 실제와 달라도 DLL은 거절하지 않고 그대로 전송한다. DLL이 검증하는 것은 다음뿐이다.
+**2026-11-16 변경(사용자 결정)**: 예전에는 리더기와 같이 Data 필드 구조를 강제하지 않았으나, `0xA1`/`0xA6`은 핀패드 PIN 명령처럼 고정 구조(길이·FS 위치)가 다르면 거절한다. 길이를 틀려도 오류 없이 전송돼 장비 거부·한글 깨짐으로만 드러나던 문제 때문이다. DLL이 검증하는 것은 다음과 같다.
 
 | 검사 | 위반 시 반환값 |
 |---|---|
@@ -526,6 +540,7 @@ READER_API int __stdcall Signpad_SendCommand(
 | 최종 프레임 길이가 `SIGNPAD_MAX_LEN`(1600, `SignpadCommandCodes.h`) 초과 | `READER_ERR_INVALID_ARGUMENT` (프레임 빌드 단계에서는 `READER_ERR_INVALID_LENGTH`/`READER_ERR_BUFFER_OVERFLOW`로 세분화되어 나온다 — 아래 반환값 표 참조) |
 | `commandCode`가 `SignpadCommandCode` 5종 밖 | `READER_ERR_INVALID_ARGUMENT` |
 | `0xA2`/`0xAC`를 `0xA1` 진행 중이 아닐 때 호출 | `READER_ERR_COMMAND_NOT_ALLOWED` |
+| `0xA1`/`0xA6`의 `dataLength`가 77/117Byte가 아니거나 FS(0x1C) 위치가 다름 (2026-11-16 추가) | `READER_ERR_INVALID_ARGUMENT` |
 | `0xA2`/`0xAC`에 Data가 실려 있음 | `READER_ERR_INVALID_ARGUMENT` |
 
 ### 반환값
@@ -651,7 +666,83 @@ typedef void (__stdcall *SIGNPAD_CALLBACK)(
 
 ---
 
-## 17. 각주 — PRD 문구와 실제 구현 간 확인된 차이
+## 17. Reader_FirmwareUpdateXmodem / Reader_FirmwareUpdateCancel (2026-12-03, 리더기 펌웨어 업데이트)
+
+```cpp
+typedef void (__stdcall *XMODEM_PROGRESS_CALLBACK)(int readerId, int sentBytes, int totalBytes, void* userContext);
+
+READER_API int __stdcall Reader_FirmwareUpdateXmodem(int readerId, const unsigned char* firmware, int firmwareLength,
+                                                     XMODEM_PROGRESS_CALLBACK progress, void* userContext, int* outDetail);
+READER_API int __stdcall Reader_FirmwareUpdateCancel(int readerId);
+```
+
+SPEC §3.36(문서 p.79~81)의 XMODEM 업데이트 흐름 — `0D "XMMOD"` 송신 → `1D` 응답코드 확인 → 리더기 `'C'`(0x43) 대기 → 1K 패킷(`STX + PacketNo + ~PacketNo + DATA 1024 + CRC 2`) 전송, ACK/NAK 재전송 → `EOT` — 을 **이미 열려 있는 같은 포트에서 이 함수 하나가 끝까지 수행하고 반환한다**(블로킹). 포트를 닫았다 열 필요가 없고 `readerId`도 바뀌지 않는다. 1D 직후 바로 오는 `'C'`를 놓치지 않도록 `0D`를 보내기 전에 수신 경로를 원시 모드로 바꿔 둔다.
+
+지원 여부 확인(`CKMOD`)은 이 함수가 하지 않는다 — 필요하면 미리 `Reader_SendCommand(readerId, 0x0D, "05CKMOD", 7)`로 1D의 설정결과(`"X    "` 등)를 확인한다. `Reader_SendCommand`로 `"XMMOD"`를 직접 보내면 그 뒤의 `'C'`/ACK/NAK가 일반 프레임 파서로 들어가 `LRC_ERROR`/`FRAME_STALL`이 되므로 보내지 말 것.
+
+### 인자
+
+| 인자 | 설명 |
+|---|---|
+| `readerId` | `Reader_OpenPort`가 발급한 값. 그 포트에 `readerCallback`이 등록돼 있어야 한다 |
+| `firmware`, `firmwareLength` | 메모리에 올린 펌웨어 바이트, 1 ~ 4MiB(`FirmwareUpdatePolicy::MAX_FIRMWARE_BYTES`). DLL은 내용을 해석하지 않고 로그에도 남기지 않는다. 반환할 때까지 버퍼를 유지할 것 |
+| `progress`, `userContext` | 진행률 CALLBACK(NULL 가능)과 그대로 넘길 값 |
+| `outDetail` | NULL 가능. 아래 표의 부가 정보 |
+
+### 반환값
+
+| 반환값 | 상황 | `outDetail` |
+|---|---|---|
+| `READER_OK` | EOT까지 ACK 수신 | 0 |
+| `READER_ERR_COMMAND_NOT_ALLOWED` | CALLBACK(어느 포트든 수신 스레드) 안에서 호출 — 교착 방지 | 0 |
+| `READER_ERR_INVALID_READER_ID` | 잘못된/닫힌 `readerId` | 0 |
+| `READER_ERR_READER_NOT_SUPPORTED` | 그 포트에 `readerCallback` 미등록 | 0 |
+| `READER_ERR_INVALID_ARGUMENT` | `firmware == NULL`, `firmwareLength <= 0`, 4MiB 초과 | 0 |
+| `READER_ERR_PORT_NOT_OPEN` / `READER_ERR_PORT_CLOSING` | 포트가 열려 있지 않음 | 0 |
+| `READER_ERR_BUSY` | 같은 `readerId`에서 리더기 명령 응답 대기/초기화 중, 핀패드·사인패드 진행 중, 또는 다른 업데이트 진행 중 | 0 |
+| `READER_ERR_FW_MODE_REJECTED` (-1700) | 1D 응답코드가 `"00"`이 아님(미지원 등). 리더기는 일반 모드 그대로 | 응답코드(9/22/23 등, 숫자가 아니면 -1) |
+| `READER_ERR_FW_TRANSFER_FAILED` (-1701) | 전송 실패: 1D 무응답(5초), `'C'` 미수신(10초), 한 패킷 재전송 10회 초과, 리더기 CAN, 세션 중 송신 실패·포트 장애·`Reader_ClosePort` | 0 |
+| `READER_ERR_FW_RESULT_UNCONFIRMED` (-1702) | 모든 패킷 ACK 후 EOT에 ACK 없음(10회 재전송). 성공했을 수 있음 — `0x61`로 버전 확인 | 0 |
+| `READER_ERR_FW_USER_CANCELLED` (-1703) | `Reader_FirmwareUpdateCancel` | 0 |
+
+`-1701`의 세부 원인(`reason=modeNoResponse/readyTimeout/retryExceeded/deviceCancelled/portError`)과 패킷 순번·송신 오류코드는 종료 요약 로그 줄에 남는다(2026-12-09 사용자 결정으로 8종 → 4종 통합: 앱이 다르게 대응하는 경우만 코드로 구분).
+
+실패 시 리더기를 일반 모드로 돌려보내기 위해 `CAN` 3바이트를 보내는 경우: 사용자 취소, `'C'` 미수신, 패킷 재전송 초과, 1D 무응답(모드 전환 여부를 알 수 없어서). 보내지 않는 경우: 1D 거절(모드 전환 안 됨), 리더기 CAN, EOT 무응답(데이터는 다 보냄), 포트 오류(보낼 수 없음).
+
+### 동작 규칙
+
+- **BUSY**: 진행 중 같은 `readerId`의 `Reader_SendCommand`(0x60 초기화 포함)·`Pinpad_SendCommand`·`Signpad_SendCommand`·두 번째 `Reader_FirmwareUpdateXmodem`은 즉시 `READER_ERR_BUSY`. 다른 `readerId`는 영향 없음. 내부적으로는 `operationState = READER_OP_FIRMWARE_UPDATE`(내부 전용 값)로 표현하며 응답 타임아웃 판정 대상이 아니다.
+- **수신 경로**: 진행 중 그 포트의 수신 바이트는 프레임 파서를 거치지 않는다 — `LRC_ERROR`/`FRAME_STALL`/`UNSOLICITED`(카드 감지) CALLBACK이 나가지 않는다. 포트 물리 장애만 예외로 `READER_EVENT_RECEIVE_ERROR`가 평소대로 나간다(`commandCode = 0`).
+- **복귀**: 성공·실패·취소·포트 오류·예외 어느 경로든, 반환 전에 원시 모드를 유지한 채 남은 바이트를 최대 1초 버리고(200ms 조용하면 끝) 정상 모드·`IDLE`로 되돌린다. 반환 시점에는 다음 명령을 바로 보낼 수 있다. 리더기 쪽 상태(일반 모드 복귀, 새 펌웨어 버전)는 반환 후 `0x61`(상태 확인)로 확인한다 — SPEC에 업데이트 후 절차가 없다.
+- **진행률 CALLBACK**: `Reader_FirmwareUpdateXmodem`을 호출한 스레드에서, DLL 내부 락 없이 호출된다. 첫 통지(0)와 마지막 통지(전체)는 항상, 그 사이는 0.2초 이상 간격. `sentBytes`는 ACK된 바이트 수. 그 안에서 `Reader_FirmwareUpdateCancel`을 불러도 된다.
+- **취소**: `Reader_FirmwareUpdateCancel`은 취소를 걸고 즉시 반환한다(어느 스레드든, CALLBACK 안에서도 가능). 업데이트 함수는 다음 대기 지점(최대 한 패킷 송신 시간)에서 CAN을 보내고 드레인 후 `-1703`으로 반환한다. 진행 중 업데이트가 없으면 `READER_ERR_COMMAND_NOT_ALLOWED`, 잘못된 `readerId`면 `READER_ERR_INVALID_READER_ID`.
+- **`Reader_ClosePort`**: 다른 스레드에서 닫을 수 있다. 업데이트 함수는 `-1701`(로그 `reason=portError`)로 반환한다(리더기는 업데이트 모드에 남았을 수 있다 — SPEC상 리더기 자체 Timeout으로 일반모드 복귀).
+- **로그**: 시작(길이·패킷 수), 0D 송신, 1D 응답코드, `'C'` 수신까지 걸린 시간, 재전송 사유(패킷 순번), CAN 송신, 종료 요약(결과·세부 원인 `reason`·패킷 수·재전송·NAK·타임아웃·소요 시간)만 남긴다. 펌웨어 바이트·패킷 내용은 남기지 않는다.
+
+### SPEC에 없어 임시로 정한 값 (`FirmwareUpdatePolicy.h` 한 곳, 실리더기 측정으로 확정 예정)
+
+CRC·패킷·패딩·번호 wrap·통신 설정은 제조사 3사(SDR-300, DP636X, TCP-11) 업데이트 툴 시리얼 캡처와 일치함을 확인했다(2026-12-09). 실리더기 TCP-11(펌웨어 513,762바이트, 502패킷)로 전체 업데이트 성공 확인: 재전송 0, 64.7초(제조사 툴 64초), 업데이트 후 약 9초 뒤 0x61 정상 응답(2026-12-09). SDR-300(200,792바이트, 197패킷)도 성공: 재전송 0, 22.7초(제조사 툴 약 22초), 0x71 F/W 버전 1006→1008 변경 확인(2026-12-09). DP636X(`.tar` 1,597,440바이트를 그대로 전송, 1,560패킷, 번호 255→0 순환 포함)도 성공: 재전송 0, 216.8초, K211→K212 변경 확인. DP636X는 업데이트 직후 2초 동안은 옛 버전으로 응답하다가 내부 설치 후 재부팅(약 15~45초)하므로, 업데이트 후 버전 확인은 고정 시간 대기가 아니라 앱이 `0x61`을 반복해 판단한다 — "버전이 바뀌었거나, `TIMEOUT` 뒤 다시 응답하면 완료, 상한 3분"(2026-12-09 사용자 결정, DLL은 EOT까지만 수행하고 공개 API 변경 없음. 절차는 `DLL연동가이드.md` §9).
+
+| 항목 | 값 |
+|---|---|
+| CRC | CRC-16/XMODEM: 다항식 0x1021, 초기값 0x0000, 반사 없음, 상위 바이트 먼저 |
+| 패킷 | STX(0x02) 1024바이트 고정(SOH 128바이트·체크섬 방식 미사용) |
+| 마지막 패킷 패딩 | 0x1A |
+| 패킷 번호 | 1부터, 255 다음 0으로 wrap |
+| 1D 응답 대기 | 5초(`TimeoutPolicy::DEFAULT_RESPONSE_TIMEOUT_MS`) |
+| `'C'` 대기 | 10초 |
+| 패킷 ACK 대기 / 재시도 | 3초 / 10회 |
+| ACK 대기 중 `'C'` | 무시(재요청으로 보지 않음). 리더기는 첫 패킷 전까지 `'C'`를 0.3~0.5초마다 반복하므로 늦게 도착한 `'C'`로 패킷 1을 중복 전송하지 않는다 |
+| EOT | 1회(ACK 받으면 종료). 제조사 툴은 2회 보내지만 3사 리더기 모두 첫 EOT에 ACK함 |
+| EOT ACK 대기 / 재시도 | 3초 / 10회(NAK이면 재전송) |
+| 리더기 CAN 판정 | 1개 |
+| DLL이 보내는 CAN | 3개 |
+| 종료 후 드레인 | 200ms 조용하면 끝, 최대 1초 |
+| 펌웨어 크기 상한 | 4MiB |
+
+---
+
+## 18. 각주 — PRD 문구와 실제 구현 간 확인된 차이
 
 [^1]: 2026-08-05 이전에는 `Reader_OpenPort` 구현이 `115200`이 아닌 모든 `baudRate` 값을 `READER_ERR_INVALID_ARGUMENT`로 즉시 거부하는 하드 체크였다(당시 근거: `ReaderApi.cpp`의 `SUPPORTED_BAUD_RATE` 상수). PRD §8.4가 "기본 권장값 115200"으로 표현한 것과도 실제로는 더 좁게 동작해 각주로 남겼던 항목이다. 이후 이 하드 체크를 제거하고 `baudRate > 0`인 값은 그대로 `SetCommState`에 전달하도록 변경했다(POS가 리더기 SPEC에 맞는 값을 자유롭게 설정할 수 있어야 한다는 요구).
 

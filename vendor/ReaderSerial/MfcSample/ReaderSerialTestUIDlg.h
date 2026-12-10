@@ -13,6 +13,8 @@
 #include "ReaderSerial.h"
 #include "CommandFieldSpecs.h"
 #include "PinpadFieldSpecs.h"
+#include "SignpadFieldSpecs.h"
+#include "SignatureCanvas.h"
 
 // WM_APP_READER_EVENT의 LPARAM으로 전달되는 힙 할당 데이터. 핸들러가 처리 후
 // delete한다. data는 CALLBACK 호출이 끝나면 DLL이 무효화하므로(PRD §8.2), 반드시
@@ -42,6 +44,30 @@ struct PinpadEventData
 };
 
 #define WM_APP_PINPAD_EVENT (WM_APP + 2)
+
+// WM_APP_SIGNPAD_EVENT의 LPARAM으로 전달되는 힙 할당 데이터. SIGNPAD_CALLBACK은
+// READER_CALLBACK과 동일하게 commandCode가 "수신한 실제 응답 Command ID"다
+// (ReaderSerial.h 참조 — PINPAD_CALLBACK의 "요청 코드 고정" 규약과 다름). data
+// 수명 규칙은 ReaderEventData/PinpadEventData와 동일 — CALLBACK 안에서 즉시
+// 복사한다. 배열 크기 1600은 SIGNPAD_MAX_LEN(SignpadCommandCodes.h)과 동일 —
+// 0xB2 서명 데이터 전체(실측 최대 1451Byte, P24-5)를 담기 위함이다.
+//
+// P25-3: SIGNPAD_EVENT_COORD/_COORD_CLEAR는 이 경로를 타지 않는다 —
+// OnSignpadCallback에서 별도로 분기해 이 구조체를 만들기 전에 무시하고,
+// 대신 해당 슬롯 CSignatureCanvas의 PushPoint/ClearPointsForCorrection을
+// 콜백 스레드에서 직접 호출한다(좌표는 초당 수십~수백 회 발생할 수 있어
+// 일반 로그 PostMessage 큐와 힙 할당이 실시간 렌더링에 부적합,
+// PRD_사인패드.md §7.4/§11-8, SignatureCanvas.h 상단 주석 참고).
+struct SignpadEventData
+{
+    int readerId;
+    int eventType;
+    unsigned char commandCode;
+    int dataLength;
+    unsigned char data[1600];
+};
+
+#define WM_APP_SIGNPAD_EVENT (WM_APP + 3)
 
 // 2026-07-16 사용자 요청: POS 프로그램이 실제로 그러하듯, 한 프로세스가 리더기
 // 2대(A/B)를 동시에 열어 다룰 수 있어야 한다. m_readerId 단일 필드를 배열로
@@ -100,6 +126,26 @@ struct PinpadCommandPanel
     int fieldContentHeightPx = 0;
 };
 
+// P25-2: 사인패드 명령 패널. CommandPanel/PinpadCommandPanel과 동일한 구조를
+// 사인패드 명령 5종(SignpadFieldSpecs.h)에 대해 슬롯별로 병렬로 둔다. 다른
+// 점은 LITERAL_BYTE(FS 구분자) 필드가 입력 컨트롤 없이 라벨만 갖는다는 것 —
+// fieldEdits의 해당 인덱스는 nullptr로 채워 currentFieldSpecs와의 인덱스
+// 정합을 유지한다(RebuildSignpadFieldPanel/BuildAndLogSignpadSendBuffer 참고).
+struct SignpadCommandPanel
+{
+    CComboBox commandCombo;
+    std::vector<SignpadFieldSpec> currentFieldSpecs;
+    std::vector<CEdit*> fieldEdits;
+    std::vector<CStatic*> fieldLabels;
+    unsigned char currentCommandCode = 0;  // SignpadCommandCode 값
+
+    CStatic fieldPanelWnd;
+    CScrollBar fieldScrollBar;
+    CRect fieldPanelRectPx;
+    int fieldScrollPos = 0;
+    int fieldContentHeightPx = 0;
+};
+
 // 페일오버 전송(요구사항 3번째 버튼)에 대해 "이번 라운드에 참여한 리더기 중
 // 어느 쪽 최종 응답(READER_EVENT_RESPONSE)이 먼저 왔는지"를 UI 스레드
 // (OnReaderEvent)에서만 추적한다. CALLBACK은 PostMessage로 이미 직렬화되어
@@ -144,6 +190,7 @@ protected:
     afx_msg BOOL OnMouseWheel(UINT nFlags, short zDelta, CPoint pt);
     afx_msg LRESULT OnReaderEvent(WPARAM wParam, LPARAM lParam);
     afx_msg LRESULT OnPinpadEvent(WPARAM wParam, LPARAM lParam);
+    afx_msg LRESULT OnSignpadEvent(WPARAM wParam, LPARAM lParam);
 
     // P10-1: 명령 선택 콤보박스는 슬롯(리더기 A/B)별로 독립이다. 콤보 변경 시
     // 그 슬롯의 필드 패널만 재생성한다(다른 슬롯의 세팅은 그대로 보존됨).
@@ -155,6 +202,16 @@ protected:
     afx_msg void OnCbnSelchangeComboPinpadB();
     afx_msg void OnBnClickedButtonSendPinpadA();
     afx_msg void OnBnClickedButtonSendPinpadB();
+
+    // P25-2: 사인패드 명령 콤보박스도 슬롯별로 독립이다.
+    afx_msg void OnCbnSelchangeComboSignpadA();
+    afx_msg void OnCbnSelchangeComboSignpadB();
+    afx_msg void OnBnClickedButtonSendSignpadA();
+    afx_msg void OnBnClickedButtonSendSignpadB();
+
+    // P25-3: "점만 표시" 체크박스 - 슬롯별 CSignatureCanvas에만 적용된다.
+    afx_msg void OnBnClickedCheckSignpadPointsOnlyA();
+    afx_msg void OnBnClickedCheckSignpadPointsOnlyB();
 
     // 전송 버튼 3종류(요구사항 3):
     //   - 리더기 1/2 전송: 각 슬롯 패널의 현재 세팅으로 해당 리더기 한 대에만
@@ -169,6 +226,14 @@ protected:
     DECLARE_MESSAGE_MAP()
 
 private:
+    // P25-3: OnSignpadCallback(정적 함수, 콜백 스레드에서 직접 호출됨)이
+    // SIGNPAD_EVENT_COORD/_COORD_CLEAR를 해당 슬롯의 CSignatureCanvas로
+    // 즉시 전달하려면 다이얼로그 인스턴스가 필요하다. 이 테스트 프로그램은
+    // 다이얼로그를 항상 하나만 띄우므로(DOC/개발문서/실행계획서.md §0.4,
+    // 과도한 일반화 금지), userContext(HWND)로부터 CWnd를 복원하는 대신
+    // 가장 단순한 정적 인스턴스 포인터를 쓴다.
+    static CReaderSerialTestUIDlg* s_instance;
+
     static void __stdcall OnReaderCallback(
         int readerId,
         int eventType,
@@ -183,6 +248,19 @@ private:
     // 직접 호출되므로, 여기서도 UI를 건드리지 않고 데이터만 복사해
     // PostMessage(WM_APP_PINPAD_EVENT)로 넘긴다.
     static void __stdcall OnPinpadCallback(
+        int readerId,
+        int eventType,
+        unsigned char commandCode,
+        const unsigned char* data,
+        int dataLength,
+        void* userContext);
+
+    // P25-2: SIGNPAD_CALLBACK — commandCode의 의미는 READER_CALLBACK과 같다
+    // (수신한 실제 응답 Command ID, PINPAD_CALLBACK의 "요청 코드 고정"과 다름).
+    // 사인패드 시퀀스 엔진(수신 스레드)에서 직접 호출되므로 여기서도 UI를
+    // 건드리지 않는다. SIGNPAD_EVENT_COORD/_COORD_CLEAR는 이 함수 안에서
+    // 즉시 걸러지고 PostMessage 경로를 타지 않는다(P25-3이 별도 경로로 처리).
+    static void __stdcall OnSignpadCallback(
         int readerId,
         int eventType,
         unsigned char commandCode,
@@ -207,7 +285,7 @@ private:
     // 실패하면 Close 후 재오픈해 한 번 더
     // 재시도한다. READER_ERR_BUSY 등 포트와 무관한 에러는 이미 진행 중인
     // 다른 명령이 있다는 뜻이므로 여기서 Close를 걸면 그 명령을 강제로
-    // 죽이게 되어, 복구 대상에서 절대 제외한다. Reader_IsPortOpen을 사전
+    // 죽이게 되어, 복구 대상에서 절대 제외한다. 포트 상태를 사전
     // 체크로 쓰지 않고 Send를 우선 시도한 뒤 반환값으로만 분기한다
     // (DOC/개발문서/실행계획서.md P10-1b, 2026-07-31 설계 확정).
     //
@@ -297,6 +375,25 @@ private:
     // 대상이 아니다(핀패드 실패는 포트 상태와 무관한 조합 시퀀스 실패이므로).
     void SendToPinpad(int index, PinpadCommandCode commandCode, const unsigned char* data, int dataLength, const CString& label);
 
+    // P25-2: 사인패드 필드 패널도 리더기/핀패드 필드 패널과 동일한 패턴을
+    // 따르되, SignpadFieldSpecs.h의 필드 스펙과 별도 ID 대역/뷰포트를 쓴다.
+    void RebuildSignpadFieldPanel(int slot, SignpadCommandCode commandCode);
+    void DestroySignpadFieldPanelControls(int slot);
+    void ScrollSignpadFieldPanel(int slot, int newPos);
+
+    // slot(0=A, 1=B) 사인패드 필드 패널의 EditText 값을 SignpadFieldSpecs 순서
+    // 그대로 EncodeSignpadFieldValue로 인코딩해 concat한다. 반환값 의미는
+    // BuildAndLogSendBuffer/BuildAndLogPinpadSendBuffer와 동일(HEX_BINARY 파싱
+    // 실패 시 false). 0xA2/0xAC(SIGN_SEND/SIGN_CANCEL)는 필드 스펙이 비어 있어
+    // dataLength가 자연히 0으로 반환된다 — 별도 강제 분기가 필요 없다.
+    bool BuildAndLogSignpadSendBuffer(int slot, unsigned char* buffer, size_t bufferCapacity, int& dataLength, CString& label);
+
+    // index(0=A, 1=B)에 대응하는 포트로 사인패드 명령을 전송한다. 그 슬롯의
+    // 포트가 열려 있지 않으면 안내 로그만 남기고 아무 것도 보내지 않는다.
+    // SendToPinpad와 동일한 근거로 SendCommandSafe의 자동 재연결 대상이
+    // 아니다(사인패드 명령 실패는 포트 상태와 무관한 시퀀스 실패).
+    void SendToSignpad(int index, SignpadCommandCode commandCode, const unsigned char* data, int dataLength, const CString& label);
+
     ReaderSlot m_readers[kReaderSlotCount];
     CStatic m_statusLabels[kReaderSlotCount];
     BroadcastRound m_broadcastRound;
@@ -314,4 +411,13 @@ private:
     // P17-1: 핀패드 명령 콤보박스 목록(5종, 슬롯 무관 공유)과 슬롯별 패널.
     std::vector<PinpadCommandCode> m_pinpadCommandCodesByComboIndex;
     PinpadCommandPanel m_pinpadPanels[kReaderSlotCount];
+
+    // P25-2: 사인패드 명령 콤보박스 목록(5종, 슬롯 무관 공유)과 슬롯별 패널.
+    std::vector<SignpadCommandCode> m_signpadCommandCodesByComboIndex;
+    SignpadCommandPanel m_signpadPanels[kReaderSlotCount];
+
+    // P25-3: 슬롯별 실시간 서명 캔버스와 "점만 표시" 체크박스(DDX_Control로
+    // .rc의 IDC_CHECK_SIGNPAD_POINTS_ONLY_A/B에 연결).
+    CSignatureCanvas m_signatureCanvases[kReaderSlotCount];
+    CButton m_signpadPointsOnlyCheck[kReaderSlotCount];
 };

@@ -2,9 +2,11 @@
 
 암호화 리더기 시리얼 통신 제어 DLL — POS 연동 개발자를 위한 안내서
 
-문서 버전: 2.5 (2026-09-08) · 대상 DLL: `ReaderSerial.dll` (Win32/x86) · 대상 플랫폼: MFC / C·C++ / C#(P/Invoke)
+문서 버전: 2.5 (2026-09-08) · 대상 DLL: `ReaderSerial.dll` (x86 / x64) · 대상 플랫폼: MFC / C·C++ / C#(P/Invoke)
 
 샘플 프로젝트(MFC/C#)를 함께 제공합니다. 이 문서는 그 샘플과 함께 볼 최소한의 API 계약만 다룹니다.
+
+**2026-12-03 추가**: 리더기 펌웨어 업데이트(XMODEM) 함수 `Reader_FirmwareUpdateXmodem`/`Reader_FirmwareUpdateCancel`과 오류코드 `-1700`~`-1703`을 추가했습니다(§9 신설, §4). 기존 함수·CALLBACK·이벤트 값은 바뀌지 않습니다.
 
 **2026-09-08 갱신**: 3차 개발(사인패드 SPEC 연동)로 추가된 `Signpad_SendCommand`/`SIGNPAD_CALLBACK`과, `Reader_OpenPort`에 추가된 `signpadCallback` 인자를 반영했습니다(§1.1, §8 신설). 기존 리더기/핀패드 전용 연동(사인패드 미사용)은 `signpadCallback`에 `nullptr`을 넘기면 이전과 동일하게 동작합니다 — 이 갱신으로 인한 기존 연동 쪽 동작 변경은 없습니다. `Reader_OpenPort`가 6개에서 **7개** 파라미터로 바뀌었으니, 이 함수를 직접 호출하는 기존 연동 코드는 재빌드 전 시그니처를 반드시 갱신하세요.
 
@@ -24,9 +26,9 @@
 
 ---
 
-## 1. 공개 API 5종
+## 1. 공개 API 7종
 
-모두 C ABI + `__stdcall`. 최초 `Reader_OpenPort()` 호출이 초기화를 겸하며, `Reader_Initialize`/`Shutdown`/`GetLastError` 류는 없습니다. 리더기 전용 3종(`Reader_OpenPort`/`Reader_ClosePort`/`Reader_SendCommand`)에 핀패드 전용 1종(`Pinpad_SendCommand`), 사인패드 전용 1종(`Signpad_SendCommand`)이 더해졌습니다.
+모두 C ABI + `__stdcall`. 최초 `Reader_OpenPort()` 호출이 초기화를 겸하며, `Reader_Initialize`/`Shutdown`/`GetLastError` 류는 없습니다. 리더기 전용 3종(`Reader_OpenPort`/`Reader_ClosePort`/`Reader_SendCommand`)에 핀패드 전용 1종(`Pinpad_SendCommand`), 사인패드 전용 1종(`Signpad_SendCommand`), 리더기 펌웨어 업데이트 2종(`Reader_FirmwareUpdateXmodem`/`Reader_FirmwareUpdateCancel`, §9)이 더해졌습니다.
 
 **기본 흐름(리더기)**: `OpenPort` → `SendCommand(0x60 초기화)` → CALLBACK으로 응답 수신 → 업무 명령 반복 → `ClosePort`.
 
@@ -145,7 +147,7 @@ typedef void (__stdcall *READER_CALLBACK)(
 | `readerId` | 이벤트를 유발한 리더기 식별자 |
 | `eventType` | 아래 이벤트 표 참고 |
 | `commandCode` | 응답 전문 구분 코드(예: `0x70`). 없으면 `0`. `TIMEOUT`/`FRAME_STALL`/`NAK`/`RECEIVE_ERROR`는 기다리던 응답 코드(대기 중인 요청이 없으면 `0`)가, `RESPONSE`/`UNSOLICITED`/`LRC_ERROR`는 받은 프레임의 코드가 실립니다(위 안내 참고) |
-| `data` | 응답 Data 시작 포인터. **첫 2byte가 SPEC 업무 응답 코드(00~23, ASCII)** — §3 참고 |
+| `data` | 응답 Data 시작 포인터. **첫 2byte가 SPEC 업무 응답 코드(00~23, ASCII)** — §3 참고. `RESPONSE`/`UNSOLICITED`일 때만 실리고 그 외 이벤트는 `nullptr` |
 | `dataLength` | `data` byte 길이. 없으면 `0`이고 `data`는 `nullptr` |
 | `userContext` | `Reader_OpenPort` 호출 시 넘긴 값 그대로 |
 
@@ -202,6 +204,10 @@ typedef void (__stdcall *READER_CALLBACK)(
 | -1400 | `READER_ERR_PINPAD_NOT_SUPPORTED` | 이 포트에 `pinpadCallback`이 등록되지 않음 |
 | -1500 | `READER_ERR_SIGNPAD_NOT_SUPPORTED` | 이 포트에 `signpadCallback`이 등록되지 않음(2026-09-08 추가) |
 | -1600 | `READER_ERR_READER_NOT_SUPPORTED` | 이 포트에 `readerCallback`이 등록되지 않음(2026-09-16 추가) |
+| -1700 | `READER_ERR_FW_MODE_REJECTED` | 펌웨어 업데이트: 리더기가 업데이트 거절(미지원 등, §9) |
+| -1701 | `READER_ERR_FW_TRANSFER_FAILED` | 펌웨어 업데이트: 전송 실패 — 연결·파일 확인 후 재시도 |
+| -1702 | `READER_ERR_FW_RESULT_UNCONFIRMED` | 펌웨어 업데이트: 데이터는 다 보냈으나 종료 확인 못 함 — `0x61`로 버전 확인 |
+| -1703 | `READER_ERR_FW_USER_CANCELLED` | 펌웨어 업데이트: `Reader_FirmwareUpdateCancel`로 취소 |
 | -1900 | `READER_ERR_INTERNAL` | 분류 외 내부 오류 |
 
 > 수신 오류/응답 타임아웃/미완성 프레임 정체/LRC 검증 실패는 함수 반환값이 아니라
@@ -366,7 +372,7 @@ int __stdcall Signpad_SendCommand(int readerId, unsigned char commandCode,
 | `SIGNPAD_CMD_SIGN_CANCEL` | `0xAC` | 없음(`data = nullptr`, `dataLength = 0`) — `0xA1` 진행 중에만 허용 |
 | `SIGNPAD_CMD_CASH_RANDOM` | `0xA6` | SPEC §6.4 그대로(요청구분/Working_Key/메시지 4개/난수) |
 
-**Data 필드는 리더기(`Reader_SendCommand`)와 동일한 정책입니다** — DLL이 대신 채워 주는 고정 필드는 없고, POS가 SPEC이 정의한 Data를 그대로 채워 넘깁니다(핀패드가 고정폭 필드만 받는 것과 대조적입니다). DLL이 하는 일은 딱 두 가지뿐입니다: (1) 프레임 봉투(STX/Length/Command ID/ETX/LRC) 구성, (2) `0xA1`/`0xA6`의 메시지 필드 구간만 완성형 → 조합형으로 자동 변환. 필드 오프셋/길이가 SPEC과 달라도 DLL은 거절하지 않고 그대로 전송합니다 — 정확한 레이아웃은 §8.10 샘플 전문을 참고하세요.
+**Data 필드는 리더기(`Reader_SendCommand`)와 동일한 정책입니다** — DLL이 대신 채워 주는 고정 필드는 없고, POS가 SPEC이 정의한 Data를 그대로 채워 넘깁니다(핀패드가 고정폭 필드만 받는 것과 대조적입니다). DLL이 하는 일은 딱 두 가지뿐입니다: (1) 프레임 봉투(STX/Length/Command ID/ETX/LRC) 구성, (2) `0xA1`/`0xA6`의 메시지 필드 구간만 완성형 → 조합형으로 자동 변환. `0xA1`(77byte)/`0xA6`(117byte)은 길이나 FS(0x1C) 위치가 다르면 전송하지 않고 `READER_ERR_INVALID_ARGUMENT`를 반환합니다(2026-11-16부터) — 정확한 레이아웃은 §8.10 샘플 전문을 참고하세요.
 
 ### 8.3 자동 체이닝 — `0xA0`을 미리 보낼 필요가 없습니다
 
@@ -583,9 +589,55 @@ b7 b3 b6 61 a0 77 1c 20 20 20 20 20 20 20 20 20
 
 ---
 
-## 9. 알려진 제약
+## 9. 리더기 펌웨어 업데이트 (XMODEM, 2026-12-03 추가)
 
-- 자동 재연결 없음(§1, §5) · 리더기·핀패드·사인패드 슬롯 최대 8개(장비 종류 무관) · Win32(x86) 전용, x64 미제공
+```cpp
+typedef void (__stdcall *XMODEM_PROGRESS_CALLBACK)(int readerId, int sentBytes, int totalBytes, void* userContext);
+
+int __stdcall Reader_FirmwareUpdateXmodem(int readerId, const unsigned char* firmware, int firmwareLength,
+                                          XMODEM_PROGRESS_CALLBACK progress, void* userContext, int* outDetail);
+int __stdcall Reader_FirmwareUpdateCancel(int readerId);
+```
+
+이미 연 포트(`readerId`)에서 `XMMOD` 요청부터 XMODEM 전송 끝(EOT)까지 이 함수 하나가 수행하고 반환합니다(블로킹). 포트를 닫았다 다시 열 필요가 없고 `readerId`도 그대로입니다. 업데이트 방식 지원 여부(`CKMOD`)는 필요하면 미리 `Reader_SendCommand(0x0D, "05CKMOD")`로 확인하세요. `XMMOD`를 `Reader_SendCommand`로 직접 보내지 마세요.
+
+- **호출**: UI 스레드가 아닌 작업 스레드에서 호출하세요. CALLBACK 안에서 호출하면 `READER_ERR_COMMAND_NOT_ALLOWED`. 그 포트에 `readerCallback`이 등록돼 있어야 합니다.
+- **펌웨어**: 메모리 바이트 배열, 1바이트 ~ 4MiB. 반환할 때까지 버퍼를 유지하세요. DLL은 내용을 로그에 남기지 않습니다.
+- **진행률**: `progress`(NULL 가능)는 이 함수를 호출한 스레드에서 불립니다. 첫 통지 0, 마지막 통지 전체 크기, 그 사이는 0.2초 이상 간격입니다. `sentBytes`는 리더기가 ACK한 바이트 수입니다.
+- **취소**: 다른 스레드(또는 진행률 CALLBACK 안)에서 `Reader_FirmwareUpdateCancel(readerId)`. 즉시 반환하며, 업데이트 함수가 리더기에 CAN을 보내고 `-1703`으로 반환합니다.
+- **진행 중 다른 명령**: 같은 `readerId`의 `Reader_SendCommand`(초기화 포함)·`Pinpad_SendCommand`·`Signpad_SendCommand`는 `READER_ERR_BUSY`. 다른 `readerId`는 영향이 없습니다. 반대로 다른 명령이 진행 중이면 업데이트가 `READER_ERR_BUSY`로 거절됩니다.
+- **진행 중 CALLBACK**: 그 포트에서는 `READER_EVENT_RECEIVE_ERROR`(포트 장애)만 나옵니다. 카드 감지 등 다른 이벤트는 나오지 않습니다.
+- **반환 후**: 성공·실패와 관계없이 반환 시점에 다음 명령을 바로 보낼 수 있습니다. `READER_OK`여도 리더기는 그 뒤에 새 펌웨어를 적용하며 재기동합니다. 아래 순서로 재기동을 확인하세요.
+
+**업데이트 후 재기동 확인 (앱에서 수행)**
+
+리더기는 재기동 완료를 따로 알리지 않습니다. `0x61`로 확인합니다.
+
+1. 업데이트 전에 `0x61`을 보내 응답의 버전을 저장합니다.
+2. `READER_OK` 반환 후 약 3초 간격으로 `0x61`을 반복합니다(이전 `0x61`의 응답 또는 `TIMEOUT`을 받은 뒤 다음 전송).
+3. 다음 중 하나면 완료입니다.
+   - 응답 버전이 저장한 버전과 다름
+   - `TIMEOUT`이 한 번 이상 있었고, 그 뒤 응답이 옴(같은 버전을 다시 쓴 경우)
+4. 응답이 오는데 버전이 이전과 같고 `TIMEOUT`이 아직 없었으면 계속 반복합니다. 리더기에 따라 재기동 전 잠시 이전 버전으로 응답합니다.
+5. 3분이 지나도 완료되지 않으면 종료하고, 리더기 전원을 다시 켠 뒤 `0x61`로 확인하도록 안내합니다.
+
+| 리더기(실측) | 펌웨어 | 전송 시간 | 재기동 후 응답까지 |
+|---|---|---|---|
+| SDR-300 | 196KB | 약 23초 | 약 9초 |
+| TCP-11 | 502KB | 약 65초 | 약 9초 |
+| DP636X | 1.5MB(`.tar`) | 약 3분 37초 | 16~45초(직후 약 2초간 이전 버전으로 응답) |
+
+펌웨어 파일(`.bin`, `.tar` 등)은 내용을 가공하지 말고 파일 그대로 전달하세요.
+
+| 반환값 | `outDetail` |
+|---|---|
+| `READER_OK` | 0 |
+| `-1700` 업데이트 거절 | 리더기 응답코드(예: 9, 22, 23. 숫자가 아니면 -1) |
+| 그 외 | 0 |
+
+## 10. 알려진 제약
+
+- 자동 재연결 없음(§1, §5) · 리더기·핀패드·사인패드 슬롯 최대 8개(장비 종류 무관) · x86/x64 제공 — POS와 같은 비트의 DLL 사용(C#은 AnyCPU 불가)
 - 기본 로그 정책상 일부 응답 Data가 마스킹되어 기록되지만 완전한 무노출은 보장하지 않습니다 — 로그 파일 접근 권한 관리는 POS/운영 환경 책임입니다
 - 핀패드 진행 중 리더기 응답이 유실될 수 있는 제약은 §6.5를 반드시 읽으세요
 - **사인패드 서명 데이터는 리더기/핀패드용으로 마련된 기존 로그 마스킹 예외 대상이 아닙니다** — `0xB2` 서명 데이터가 로그에 노출될 수 있으므로, 로그 파일 접근 권한 관리에 더 유의하세요
