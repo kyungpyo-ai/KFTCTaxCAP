@@ -515,9 +515,12 @@ namespace KFTCTaxCAP.Services.Diagnostics
                 ReaderConfirmOutcome? stopped = reporter?.Completion?.Wait(TimeSpan.FromSeconds(5)) == true ? reporter.Completion.Result : null;
                 Check(n, "보관소 전체 Stop(앱 종료) → 재전송 멈춤(Stopped), 보관소 비움", stopped == ReaderConfirmOutcome.Stopped && ctx.Holder.Get(1) is null,
                     stopped?.ToString() ?? "멈추지 않음");
-                int countAfter = server.CountRequests(confirmPath);
-                Thread.Sleep(300);
-                Check(n, "멈춘 뒤 ④ 요청 더 없음", server.CountRequests(confirmPath) == countAfter, $"{countAfter}");
+                // 가짜 서버는 요청을 끝까지 읽은 뒤에 집계한다 — 멈추기 직전 이미 보낸 ④가 몇 ms 늦게 잡힐 수 있어(2026-12-11 19회 중 1회 간헐 실패),
+                // 집계가 300ms 동안 안 바뀔 때까지 기다린 뒤 기준을 잡고, 재전송 간격(50ms)의 20배 넘게 더 지켜본다.
+                int countAfter = WaitCountStable(() => server.CountRequests(confirmPath), TimeSpan.FromMilliseconds(300), TimeSpan.FromSeconds(5));
+                Thread.Sleep(1000);
+                int countLater = server.CountRequests(confirmPath);
+                Check(n, "멈춘 뒤 ④ 요청 더 없음", countLater == countAfter, $"멈춘 뒤 안정 {countAfter}회 → 1초 뒤 {countLater}회");
             }
 
             // C22 — 같은 리더기 재업데이트는 이전 것을 멈추고, 리더기 1·2는 서로 독립.
@@ -767,6 +770,29 @@ namespace KFTCTaxCAP.Services.Diagnostics
             if (completion is null)
                 return null;
             return completion.Wait(TimeSpan.FromSeconds(20)) ? completion.Result : null;
+        }
+
+        /// <summary>값이 <paramref name="quiet"/> 동안 바뀌지 않을 때까지 기다린 뒤 그 값을 돌려준다(최대 <paramref name="timeout"/> — 넘으면 마지막 값).</summary>
+        private static int WaitCountStable(Func<int> read, TimeSpan quiet, TimeSpan timeout)
+        {
+            var total = System.Diagnostics.Stopwatch.StartNew();
+            var still = System.Diagnostics.Stopwatch.StartNew();
+            int last = read();
+            while (total.Elapsed < timeout)
+            {
+                Thread.Sleep(20);
+                int now = read();
+                if (now != last)
+                {
+                    last = now;
+                    still.Restart();
+                }
+                else if (still.Elapsed >= quiet)
+                {
+                    break;
+                }
+            }
+            return last;
         }
 
         private static bool SpinUntil(Func<bool> condition, TimeSpan timeout)
