@@ -53,7 +53,7 @@ namespace KFTCTaxCAP.Services.Diagnostics
                 }
 
                 Run("J 판정기", JudgeCases);
-                Run("Z zip", ZipCases);
+                Run("Z 펌웨어 파일", FileCases);
                 using var server = InProcessRtmsServer.Start();
                 Run("S 서비스 정상", () => ServiceNormalCases(server, capture));
                 Run("F 서비스 실패", () => ServiceFailureCases(server, capture));
@@ -162,36 +162,30 @@ namespace KFTCTaxCAP.Services.Diagnostics
         }
 
         // ------------------------------------------------------------------
-        // Z — zip에서 펌웨어 꺼내기
+        // Z — ③ 펌웨어 파일(원본 그대로, 계약 C24)
         // ------------------------------------------------------------------
 
-        private static void ZipCases()
+        private static void FileCases()
         {
             const string n = "Z";
             byte[] fw = InProcessRtmsServer.FirmwareBytes("SDR", "1008");
-            ReaderFirmwareExtractResult ok = ReaderFirmwarePackage.ExtractSingleFile(new ArraySegment<byte>(
-                InProcessRtmsServer.BuildZip(("fw/", null), ("fw/a.bin", fw))));
-            Check(n, "폴더 + 파일 1개 → 성공, 바이트 그대로", ok.IsSuccess && ok.Firmware!.SequenceEqual(fw) && ok.EntryName == "fw/a.bin", ok.Failure ?? ok.EntryName);
-
-            Check(n, "파일 0개 → 실패", !ReaderFirmwarePackage.ExtractSingleFile(new ArraySegment<byte>(InProcessRtmsServer.BuildZip(("fw/", null)))).IsSuccess, "");
-            ReaderFirmwareExtractResult two = ReaderFirmwarePackage.ExtractSingleFile(new ArraySegment<byte>(
-                InProcessRtmsServer.BuildZip(("a.bin", fw), ("b.bin", fw))));
-            Check(n, "파일 2개 → 실패(FileCount 2)", !two.IsSuccess && two.FileCount == 2, two.Failure);
-            Check(n, "0바이트 파일 → 실패",
-                !ReaderFirmwarePackage.ExtractSingleFile(new ArraySegment<byte>(InProcessRtmsServer.BuildZip(("a.bin", Array.Empty<byte>())))).IsSuccess, "");
-            ReaderFirmwareExtractResult big = ReaderFirmwarePackage.ExtractSingleFile(new ArraySegment<byte>(
-                InProcessRtmsServer.BuildZip(("a.bin", new byte[ReaderFirmwarePackage.MaxFirmwareBytes + 1]))));
+            ReaderFirmwareFileResult ok = ReaderFirmwarePackage.TakeFirmware(new ArraySegment<byte>(fw));
+            Check(n, "펌웨어 파일 → 성공, 받은 바이트 그대로(새 배열)", ok.IsSuccess && ok.Firmware!.SequenceEqual(fw) && !ReferenceEquals(ok.Firmware, fw), ok.Failure);
+            Check(n, "0바이트 → 실패", !ReaderFirmwarePackage.TakeFirmware(new ArraySegment<byte>(Array.Empty<byte>())).IsSuccess, "");
+            ReaderFirmwareFileResult big = ReaderFirmwarePackage.TakeFirmware(new ArraySegment<byte>(new byte[ReaderFirmwarePackage.MaxFirmwareBytes + 1]));
             Check(n, "4MiB 초과 → 실패", !big.IsSuccess, big.Failure);
-            ReaderFirmwareExtractResult max = ReaderFirmwarePackage.ExtractSingleFile(new ArraySegment<byte>(
-                InProcessRtmsServer.BuildZip(("a.bin", new byte[ReaderFirmwarePackage.MaxFirmwareBytes]))));
+            ReaderFirmwareFileResult max = ReaderFirmwarePackage.TakeFirmware(new ArraySegment<byte>(new byte[ReaderFirmwarePackage.MaxFirmwareBytes]));
             Check(n, "정확히 4MiB → 성공", max.IsSuccess && max.Firmware!.Length == ReaderFirmwarePackage.MaxFirmwareBytes, max.Failure);
-            Check(n, "zip 아님 → 실패(예외 없음)", !ReaderFirmwarePackage.ExtractSingleFile(new ArraySegment<byte>(new byte[] { 1, 2, 3, 4, 5 })).IsSuccess, "");
-            // 버퍼 중간 구간(응답 버퍼 구간 그대로 넘기는 경우)
             byte[] zip = InProcessRtmsServer.BuildZip(("a.bin", fw));
-            var padded = new byte[zip.Length + 20];
-            Buffer.BlockCopy(zip, 0, padded, 10, zip.Length);
-            ReaderFirmwareExtractResult seg = ReaderFirmwarePackage.ExtractSingleFile(new ArraySegment<byte>(padded, 10, zip.Length));
-            Check(n, "응답 버퍼 구간(오프셋)에서도 꺼냄", seg.IsSuccess && seg.Firmware!.SequenceEqual(fw), seg.Failure);
+            ReaderFirmwareFileResult zipped = ReaderFirmwarePackage.TakeFirmware(new ArraySegment<byte>(zip));
+            Check(n, "zip 바이트도 풀지 않고 그대로", zipped.IsSuccess && zipped.Firmware!.SequenceEqual(zip), zipped.Failure);
+            // 버퍼 중간 구간(응답 버퍼 구간 그대로 넘기는 경우)
+            var padded = new byte[fw.Length + 20];
+            Buffer.BlockCopy(fw, 0, padded, 10, fw.Length);
+            ReaderFirmwareFileResult seg = ReaderFirmwarePackage.TakeFirmware(new ArraySegment<byte>(padded, 10, fw.Length));
+            Check(n, "응답 버퍼 구간(오프셋)에서 정확한 길이로 복사", seg.IsSuccess && seg.Firmware!.Length == fw.Length && seg.Firmware.SequenceEqual(fw), seg.Failure);
+            Check(n, "로그용 파일 이름 — 제어 문자 제거·없으면 '-'", ReaderFirmwarePackage.SafeName("a\r\nb.tar") == "ab.tar" && ReaderFirmwarePackage.SafeName(null) == "-",
+                ReaderFirmwarePackage.SafeName("a\r\nb.tar"));
         }
 
         // ------------------------------------------------------------------
@@ -202,6 +196,7 @@ namespace KFTCTaxCAP.Services.Diagnostics
         {
             const string n = "S";
             Reset(server);
+            capture.Clear();
 
             // SDR 정상
             using (var ctx = new ServiceContext(server, FakeReaderFirmwareEndpointScenario.NormalSdr))
@@ -224,7 +219,7 @@ namespace KFTCTaxCAP.Services.Diagnostics
                 Check(n, "SDR 업데이트 — 성공, 새 F/W 1008", update.Outcome.IsSuccess && update.NewFirmwareVersion == "1008", update.Outcome.ToString());
                 Check(n, "진행 단계 순서 Checking → Downloading → Transferring → Verifying", rec.StageOrder() == "Checking>Downloading>Transferring>Verifying", rec.StageOrder());
                 int fwSize = InProcessRtmsServer.FirmwareBytes("SDR", "1008").Length;
-                Check(n, "전송 진행 바이트 0 → 전체(펌웨어 크기, zip이 아니라 꺼낸 파일)",
+                Check(n, "전송 진행 바이트 0 → 전체(펌웨어 파일 크기)",
                     rec.Transfer.FirstOrDefault().done == 0 && rec.Transfer.LastOrDefault().done == fwSize && rec.Transfer.LastOrDefault().total == fwSize,
                     $"{string.Join(",", rec.Transfer.Select(t => t.done))} / {fwSize}");
                 Check(n, "내려받기 진행 바이트 증가", rec.Download.Count >= 2 && rec.Download.Last().done > 0, string.Join(",", rec.Download.Select(t => t.done)));
@@ -238,6 +233,10 @@ namespace KFTCTaxCAP.Services.Diagnostics
                     calls);
                 Check(n, "펌웨어 바이트 Array.Clear(전송에 넘긴 배열이 끝나면 모두 0)", ctx.Endpoint.LastFirmware is byte[] f && f.Length == fwSize && f.All(b => b == 0),
                     ctx.Endpoint.LastFirmware is null ? "없음" : $"{ctx.Endpoint.LastFirmware.Count(b => b != 0)}바이트 남음");
+                Check(n, "리더기로 보낸 바이트 = 서버 ③ 파일 그대로(계약 C24)",
+                    ctx.Endpoint.LastFirmwareCopy is byte[] sent && server.LastServedFile is byte[] served && sent.SequenceEqual(served), "");
+                Check(n, "③ 로그에 파일 이름(.bin)만, 'zip' 표현 없음",
+                    capture.CountContaining(LogLevel.Info, "펌웨어 파일 'SDR_1008.bin'") == 1 && capture.CountContaining(LogLevel.Info, "zip") == 0, "");
 
                 ReaderConfirmOutcome? confirm = AwaitConfirm(ctx.Service);
                 Check(n, "④ 백그라운드 완료 보고 — 000(Confirmed)", confirm == ReaderConfirmOutcome.Confirmed, confirm?.ToString() ?? "시간 초과");
@@ -292,8 +291,8 @@ namespace KFTCTaxCAP.Services.Diagnostics
 
             foreach ((InProcessRtmsServer.DownloadMode mode, string label) in new[]
                      {
-                         (InProcessRtmsServer.DownloadMode.ZipEmpty, "zip 안 파일 0개"),
-                         (InProcessRtmsServer.DownloadMode.ZipTwo, "zip 안 파일 2개"),
+                         (InProcessRtmsServer.DownloadMode.Empty, "③ 0바이트 파일"),
+                         (InProcessRtmsServer.DownloadMode.TooLarge, "③ 4MiB 초과 파일"),
                          (InProcessRtmsServer.DownloadMode.HashMismatch, "③ 해시 불일치"),
                      })
             {
@@ -314,6 +313,19 @@ namespace KFTCTaxCAP.Services.Diagnostics
                 ctx.Service.CheckReaderAsync(CancellationToken.None).GetAwaiter().GetResult();
                 ReaderFirmwareUpdateResult r = ctx.Service.UpdateAsync("1008", null, CancellationToken.None).GetAwaiter().GetResult();
                 Check(n, "③ 서버 거절 320 → ServerError(코드 320·메시지)", r.Outcome.Kind == ReaderFirmwareUpdateOutcomeKind.ServerError && r.Outcome.ResponseCode == "320" && !string.IsNullOrEmpty(r.Outcome.Message), r.Outcome.ToString());
+            }
+
+            // 계약 C24 — zip이 와도 풀지 않고 그 바이트 그대로 전송(리더기가 판단).
+            Reset(server);
+            server.Download = InProcessRtmsServer.DownloadMode.ZipBytes;
+            using (var ctx = new ServiceContext(server, FakeReaderFirmwareEndpointScenario.NormalSdr))
+            {
+                ctx.Service.CheckReaderAsync(CancellationToken.None).GetAwaiter().GetResult();
+                ReaderFirmwareUpdateResult r = ctx.Service.UpdateAsync("1008", null, CancellationToken.None).GetAwaiter().GetResult();
+                Check(n, "③ zip 바이트 → 풀지 않고 그대로 전송(보낸 바이트 = 서버 파일, PK 머리)",
+                    r.Outcome.IsSuccess && ctx.Endpoint.LastFirmwareCopy is byte[] sent && server.LastServedFile is byte[] served && sent.SequenceEqual(served)
+                    && sent.Length > 2 && sent[0] == (byte)'P' && sent[1] == (byte)'K',
+                    $"{r.Outcome} 보낸 {ctx.Endpoint.LastFirmwareCopy?.Length} 서버 {server.LastServedFile?.Length}");
             }
 
             Reset(server);
@@ -872,6 +884,9 @@ namespace KFTCTaxCAP.Services.Diagnostics
 
             internal byte[]? LastFirmware { get; private set; }
 
+            /// <summary>전송에 넘어온 순간의 바이트 사본(서버 파일과 같은지 비교 — 원본 배열은 전송 뒤 지워진다).</summary>
+            internal byte[]? LastFirmwareCopy { get; private set; }
+
             public Task<ReaderCheckModeResult> CheckModeAsync(CancellationToken ct) => _inner.CheckModeAsync(ct);
 
             public async Task<ReaderVersionReadResult> ReadFirmwareVersionAsync(CancellationToken ct)
@@ -883,6 +898,7 @@ namespace KFTCTaxCAP.Services.Diagnostics
             public Task<ReaderTransferResult> TransferAsync(byte[] firmware, IProgress<(int sent, int total)>? progress)
             {
                 LastFirmware = firmware;
+                LastFirmwareCopy = (byte[])firmware.Clone();
                 return _inner.TransferAsync(firmware, progress);
             }
         }

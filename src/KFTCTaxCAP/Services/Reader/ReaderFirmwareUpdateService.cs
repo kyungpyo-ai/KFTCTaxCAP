@@ -50,7 +50,7 @@ namespace KFTCTaxCAP.Services.Reader
     ///
     /// <para><b>상태</b>: 마지막 `CKMOD` 정보(<see cref="LastInfo"/>)를 기억해 ②·③·④의 모델코드와 현재 F/W에 쓴다. 정보가 없으면 ② 전에 `CKMOD`를 한 번 보낸다.</para>
     ///
-    /// <para>펌웨어 바이트·zip 응답 버퍼는 끝나면 <see cref="Array.Clear(Array, int, int)"/>하고 로그에 남기지 않는다. 로그(<see cref="LogCategory.Reader"/>)에는 단계·버전 쌍(원래 값 포함)·
+    /// <para>펌웨어 바이트·③ 응답 버퍼는 끝나면 <see cref="Array.Clear(Array, int, int)"/>하고 로그에 남기지 않는다. 로그(<see cref="LogCategory.Reader"/>)에는 단계·버전 쌍(원래 값 포함)·
     /// 크기·소요 시간·DLL 반환값 이름·outDetail만 남긴다. 서버 요청·응답 줄은 <see cref="RtmsClient"/>가 UPDATE 로그로 남긴다.</para>
     /// </summary>
     internal sealed class ReaderFirmwareUpdateService : IReaderFirmwareUpdateService, IDisposable
@@ -330,7 +330,7 @@ namespace KFTCTaxCAP.Services.Reader
                 if (token.Value is null)
                     return new ReaderFirmwareUpdateResult(UpdateServerFailure("①", token.Outcome));
 
-                // ---------------- 2 내려받기(③) + 검증 + zip에서 꺼내기 ----------------
+                // ---------------- 2 내려받기(③) + 검증 — 파일은 펌웨어 원본 그대로(압축 해제 없음, 계약 C24) ----------------
                 progress?.Report(new ReaderFirmwareUpdateProgress(ReaderFirmwareUpdateStage.Downloading, 0, null));
                 IProgress<(long received, long? total)>? byteProgress = progress is null
                     ? null
@@ -340,26 +340,27 @@ namespace KFTCTaxCAP.Services.Reader
                 if (download.Value is null)
                     return new ReaderFirmwareUpdateResult(UpdateServerFailure("③", download.Outcome));
 
-                ArraySegment<byte> zip = download.Value.File;
+                ArraySegment<byte> file = download.Value.File;
                 try
                 {
                     DownloadVerification verification = DownloadVerifier.Verify(download.Value);
                     if (!verification.IsValid)
                         return Fail(ReaderFirmwareUpdateOutcomeKind.VerifyMismatch, $"③ 크기·해시 불일치 — {verification.Failure}");
 
-                    ReaderFirmwareExtractResult extract = ReaderFirmwarePackage.ExtractSingleFile(zip, _options.MaxFirmwareBytes);
-                    if (!extract.IsSuccess)
-                        return Fail(ReaderFirmwareUpdateOutcomeKind.VerifyMismatch, $"③ zip 내용 오류 — {extract.Failure}");
+                    string fileName = ReaderFirmwarePackage.SafeName(download.Value.FileName);
+                    ReaderFirmwareFileResult taken = ReaderFirmwarePackage.TakeFirmware(file, _options.MaxFirmwareBytes);
+                    if (!taken.IsSuccess)
+                        return Fail(ReaderFirmwareUpdateOutcomeKind.VerifyMismatch, $"③ 펌웨어 파일 '{fileName}' 크기 범위 밖 — {taken.Failure}");
 
-                    firmware = extract.Firmware!;
+                    firmware = taken.Firmware!;
                     FileLogger.Info(LogCategory.Reader,
-                        $"{Tag} ③ 내려받기·검증 완료 — 목표 {targetVersion}, zip {zip.Count}바이트, 펌웨어 '{extract.EntryName}' {firmware.Length}바이트, {downloadSw.Elapsed.TotalSeconds:0.0}초");
+                        $"{Tag} ③ 내려받기·검증 완료 — 목표 {targetVersion}, 펌웨어 파일 '{fileName}' {firmware.Length}바이트(가공 없이 그대로 전송), {downloadSw.Elapsed.TotalSeconds:0.0}초");
                 }
                 finally
                 {
-                    // zip 응답 버퍼는 더 쓰지 않는다 — 지운다(펌웨어 사본은 firmware에만 남는다).
-                    if (zip.Array is not null)
-                        Array.Clear(zip.Array, 0, zip.Array.Length);
+                    // ③ 응답 버퍼는 더 쓰지 않는다 — 지운다(펌웨어 사본은 firmware에만 남는다).
+                    if (file.Array is not null)
+                        Array.Clear(file.Array, 0, file.Array.Length);
                 }
 
                 // ---------------- 전송 직전: 업데이트 전 버전 저장(0x61) ----------------

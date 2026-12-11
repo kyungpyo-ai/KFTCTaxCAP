@@ -148,13 +148,14 @@
 | C21 | 고유번호 없음 막기 | `ReaderUpdateWindowViewModel` 업데이트 명령 시작 시 키오스크 고유번호(`UpdateIdentity.ToPosUniqueNo`)가 없으면 Error 알림창(앱 업데이트와 같은 문구, 새 문구 없음)·확인창 안 띄움. 서비스도 시작 전 거절(새 결과 종류면 `ReaderUpdateMessages.ForOutcome`에 같은 문구 매핑). 하네스 경로 추가 |
 | C22 | ④ 대기·보관소 | `ReaderFirmwareUpdateService.UpdateAsync`는 ④ 첫 시도 결과(성공·거절·응답 없음/15초)까지 기다린 뒤 돌아온다(진행 카드 4단계 유지, 결과 종류는 그대로 성공). 응답 없음이면 앱 수명 보관소(리더기 번호별 1개, 새 것이 이전 것을 Stop)에 넘겨 재전송 계속, 업데이트 창 Dispose는 보관소를 멈추지 않는다. 앱 종료(`App.OnExit`) 때 보관소 전체 Stop. `WaitForReaderAsync`(다시 시도) 성공 + 목표 버전 일치 → 같은 방식으로 ④ |
 | C23 | 버전 판정 기준 통일 | 0x71 규칙 밖 버전 → 판정기 `Pending`(엔드포인트가 CommunicationError로 바꾸지 않음, 원래 값 로그). 전송 직전 0x61은 버전이 읽히면 응답코드와 무관하게 전송 |
+| C24 | ③ 원본 파일 그대로 (Phase 56 커밋 뒤 정정) | `ReaderFirmwarePackage`의 zip 해제를 없애고 ③ 바이트를 그대로 펌웨어로 쓴다(크기 1B~4MiB만 검사, 확장자 검사 없음, 파일 이름 로그). 가짜 서버(`RtmsMock`)·`InProcessRtmsServer`는 원본 파일(예 `.bin`)을 내려주고 zip 이상 시나리오(`reader-zip-empty`/`reader-zip-two`)는 지운다(대신 0바이트·4MiB 초과 경로). 하네스 기대값 갱신 |
 
 구현 판단(CP2 후속, 메인 확인): ④ 첫 시도 대기 상한 **40초**(①·④ 각 15초 요청 제한 + 여유 — 닿으면 성공을 돌려주고 시도는 보관소에서 계속). 보관소는 `ReaderFirmwareConfirmHolder.Shared`(App `OnExit`에서 `StopAll`), 하네스는 별도 인스턴스. 60초 초과 시 마지막 관측이 판정 보류(응답코드 실패·규칙 밖 버전)면 리더기가 응답 중이므로 `VersionMismatch`(S16 없음) — PRD §4-7 "마지막에 응답이 없던 경우만 `RestartNoResponse`"와 일치(이전 구현은 응답코드 실패만 계속되면 `RestartNoResponse`였음).
 
 ## 착수 전 추가 확정 (사용자 확정 2026-12-10, 계획 검토 중)
 | 항목 | 확정 |
 |---|---|
-| ③ 파일 | **서버는 zip으로 내려준다.** zip 안 파일이 **정확히 1개**(폴더 제외)여야 하고, 0개·2개 이상이면 `VerifyMismatch`("내려받은 파일이 올바르지 않습니다"). **디스크에 풀지 않고 메모리에서 꺼내** 그 바이트를 가공 없이 DLL에 넘긴다. 크기·해시 검증(`DownloadVerifier`)은 zip 전체에 한다(앱 업데이트와 같음). 꺼낸 파일이 0바이트거나 4MiB를 넘으면 `VerifyMismatch` |
+| ③ 파일 | ~~서버는 zip(안에 파일 1개)~~ → **정정(사용자 확정 2026-12-10, Phase 56 커밋 뒤): 서버는 펌웨어 원본 파일(`.bin`·`.tar` 등)을 그대로 내려준다.** 압축 해제 없이 받은 바이트를 그대로 DLL에 넘기고(zip이 와도 그대로), 확장자 검사 없음(파일 이름은 로그만). 크기·해시 검증(`DownloadVerifier`)은 그대로, 0바이트·4MiB 초과면 `VerifyMismatch`. 디스크에 쓰지 않음 — C24 |
 | ④ 재전송 | **리더기 업데이트 창을 닫을 때까지만** 백그라운드로 다시 보낸다(간격은 앱 업데이트와 같은 즉시·1분·5분·30분·이후 1시간). 창을 닫으면 멈추고 디스크에 남기지 않는다. 깨진 거절 응답이면 멈추는 규칙(앱 업데이트 PRD §3.1.1 2-1)도 같다 |
 | 서버 계층 | 공통 코드 일반화(C9) — 앱 업데이트 하네스 4종 결과가 그대로여야 한다 |
 | 알림 코드 | `S15` 전송 실패(-1701), `S16` 재부팅 응답 없음(C15) |
@@ -224,13 +225,14 @@ ROADMAP Phase 56 완료 기준을 직접 실행한다. 회귀 전체(`--payment-
 | CP2 | 2026-12-10 | 새 checkpoint-reviewer: Phase 55 + 56 전체 **통과**(높음·중간 0, 낮음 6). 직접 재실행 9종 전부 통과. L-1~L-4 사용자 결정 → C22·C23, L-5 주석, L-6 app.manifest 커밋 제외 |
 | CP2 후속 V1 | 2026-12-10 | 메인 재실행: 빌드 0/0, `--reader-update-test self` 종합 통과(서비스 101), `mock` 14/0, `--update-test self` 118/118(앱 업데이트 코드 diff 없음). 에이전트 보고: reader-update-ui 106/106, payment-flow 432 |
 | P56-6 V3 | 2026-12-10 | 메인 전체 회귀: payment-flow 432/0, keydown 128/0, memory-clear 10/0, memscan scanner 종합 통과, pos-client-resilience 종합 통과, rtms self 145+69·mock 170, update self 118·mock 149, update-ui self 141·mock 75, update-auto mock 78, reader-update self 종합 통과(129·101·16)·mock 14, reader-update-ui self 106/106, reader-firmware self 129, alert-dialog 종합 통과 — **전부 통과**. 의존 방향 grep: `ViewModels/ReaderUpdate`·`Views/ReaderUpdate` → Interop·Protocol·`RtmsClient` 0건, `Services/Reader`·`Protocol/Reader` → WPF 0건. `app.manifest`는 다른 작업의 미커밋 변경(asInvoker)이라 커밋에서 제외. ROADMAP 55·56 ✅, PRD §9 #10 확정, 카탈로그 S16 비대상 보강, 58 인계 작성 |
+| C24 V1 | 2026-12-10 | ③ 원본 파일 그대로(커밋 `d1767d2` 뒤 정정). 리더기 경로에 zip·Compression 참조 0건(`System.IO.Compression`은 앱 업데이트용으로 유지). 메인 재실행: 빌드 0/0, `--reader-update-test self` 종합 통과(129·103·16), `mock` 17/0(보낸 바이트 SHA-256 = 가짜 서버 파일, 0바이트·4MiB 초과·zip 바이트 그대로), `--update-test mock` 149·`--rtms-test mock` 170 통과(앱 ③ 응답 무변경). 에이전트 보고: update self 118, reader-update-ui 106. 가짜 서버에 `reader-file-empty/-large/-zip` 시나리오와 제어 주소 `/__mock/reader-file` 추가 |
 
 ## Phase 56 → 58 인계
 Phase 56은 가짜 엔드포인트(DLL 대신)·가짜 서버(`RtmsMock`, 리더기 모델 `SDR`/`DP6`은 가상값)로만 끝까지 확인했다. Phase 58에서 실기·실서버로 확인할 것:
 1. **실리더기 XMODEM 전송 완주**(SDR 계열·DP636X): 전송 30초~4분 안내 문구와 실제 시간, 진행률 콜백 표시.
 2. **재부팅 확인**: DP636X 옛 버전 응답 약 2초 → 무응답 → 새 버전, USB 가상 COM이 재부팅 때 사라졌다 돌아오는 경우(통신 오류 = TIMEOUT, 자동 재연결), 60초 안 완료.
 3. **전송 중 종료 막기 실화면**: 트레이 "프로그램 종료"·홈 종료·X → Warning 알림창, 홈이 트레이에 숨어 있을 때 알림창 주인 창·앞으로 오기. 포트 콤보 변경이 전송 중 포트를 닫지 않는지.
-4. **실서버(tbiz) ②③④**: 리더기 `model_code`(고유번호 앞 3자리)·`prog_type_code` `1100`·`prog_ver_code` 4자리(첫 자리 영문 → `0`)로 서버가 펌웨어를 고르는지, ③ zip(파일 1개) 실제 형식, ④ `000`과 첫 시도 대기 시간(진행 카드 4단계, 상한 40초).
+4. **실서버(tbiz) ②③④**: 리더기 `model_code`(고유번호 앞 3자리)·`prog_type_code` `1100`·`prog_ver_code` 4자리(첫 자리 영문 → `0`)로 서버가 펌웨어를 고르는지, ③ 원본 파일(zip 아님, C24 — 파일 1개) 실제 형식, ④ `000`과 첫 시도 대기 시간(진행 카드 4단계, 상한 40초).
 5. **④ 재전송**: 응답 없음 → 창 닫은 뒤에도 앱 수명 동안 재전송, 앱 업데이트 ④와 겹쳐도 무간섭.
 6. **화면**: 진행 카드 전송 단계 둘째 줄 안내("펌웨어 크기에 따라 약 30초~4분 걸립니다")·아이콘 정렬 사용자 확인, 맑은 고딕 폴백에서 새 Warning 제목 폭(270.8/272 경계).
 7. **배포본 빌드**(`KFTC_DISTRIBUTION`): 업데이트 버튼 "준비 중" 유지 — 코드로만 확인함.

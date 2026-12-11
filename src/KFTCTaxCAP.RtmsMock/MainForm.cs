@@ -134,14 +134,15 @@ namespace KFTCTaxCAP.RtmsMock
                 Caption("대상 API"), _api, _apply, _scenarioDesc), 0, 2);
             root.Controls.Add(Row(Caption("업데이트 파일"), _filePath, _browse, _defaultFile), 0, 3);
             root.Controls.Add(Row(Caption(""), _fileInfo), 0, 4);
-            // 리더기 펌웨어(model_code ≠ P92) — 카탈로그는 코드 고정(ReaderCatalog). 이상 zip은 시나리오 reader-zip-empty / reader-zip-two.
+            // 리더기 펌웨어(model_code ≠ P92) — 카탈로그는 코드 고정(ReaderCatalog). ③은 펌웨어 원본 파일(.bin, 계약 C24).
             root.Controls.Add(Row(Caption("리더기 펌웨어"), new Label
             {
                 AutoSize = true,
                 Margin = new Padding(3, 8, 3, 3),
                 ForeColor = Color.DimGray,
                 Text = "model_code ≠ " + ReaderCatalog.AppModelCode + " → " + ReaderCatalog.Summary() +
-                       " · 그 밖 모델 320 · ③ 메모리 생성 zip(펌웨어 1개, 위 파일·표와 무관) · 이상 zip: " + ReaderCatalog.ScenarioZipEmpty + " / " + ReaderCatalog.ScenarioZipTwo,
+                        " · 그 밖 모델 320 · ③ 메모리 생성 펌웨어 원본 파일(.bin, zip 아님 — 위 파일·표와 무관) · 이상 파일: " +
+                       ReaderCatalog.ScenarioFileEmpty + " / " + ReaderCatalog.ScenarioFileLarge + " / " + ReaderCatalog.ScenarioFileZip,
             }), 0, 5);
 
             _versions.Columns.Add(new DataGridViewTextBoxColumn { Name = "ver", HeaderText = "버전(4자리)", FillWeight = 12 });

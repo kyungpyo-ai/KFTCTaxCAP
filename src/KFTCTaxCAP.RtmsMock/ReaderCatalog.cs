@@ -1,4 +1,4 @@
-using System;
+﻿using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.IO;
@@ -51,9 +51,13 @@ namespace KFTCTaxCAP.RtmsMock
         /// <summary>DP636X형 리더기 모델코드(가상값 — 실제 고유번호 앞 3자리 미확인). 버전 0211·0212(리더기 표기 K211·K212를 앱이 바꾼 값).</summary>
         public const string ModelCodeDp636x = "DP6";
 
-        /// <summary>③ 이상 zip 시나리오 이름(리더기 요청에만 적용 — 앱 요청은 영향 없음).</summary>
-        public const string ScenarioZipEmpty = "reader-zip-empty";
-        public const string ScenarioZipTwo = "reader-zip-two";
+        /// <summary>③ 이상 파일 시나리오 이름(리더기 요청에만 적용 — 앱 요청은 영향 없음, 계약 C24).</summary>
+        public const string ScenarioFileEmpty = "reader-file-empty";
+        public const string ScenarioFileLarge = "reader-file-large";
+        public const string ScenarioFileZip = "reader-file-zip";
+
+        /// <summary>앱 상한(4MiB, DLL 인수 범위 — PRD §3.6). reader-file-large는 이보다 1바이트 크다.</summary>
+        public const int AppMaxFirmwareBytes = 4 * 1024 * 1024;
 
         public static readonly IReadOnlyList<ReaderModel> Models = new[]
         {
@@ -83,59 +87,63 @@ namespace KFTCTaxCAP.RtmsMock
             return Models.FirstOrDefault(m => string.Equals(m.ModelCode, modelCode, StringComparison.Ordinal));
         }
 
-        /// <summary>펌웨어 파일 이름 — 예 <c>KFTC_SDR-300_1008_test.bin</c>.</summary>
+        /// <summary>펌웨어 파일 이름(③ fileDisposition·filename) — 예 <c>KFTC_SDR-300_1008_test.bin</c>.</summary>
         public static string FirmwareFileName(ReaderModel m, string ver) => "KFTC_" + m.ModelName + "_" + ver + "_test.bin";
-
-        /// <summary>③ fileDisposition·filename — 예 <c>KFTC_SDR-300_1008_test.zip</c>.</summary>
-        public static string ZipFileName(ReaderModel m, string ver) => "KFTC_" + m.ModelName + "_" + ver + "_test.zip";
-
-        /// <summary>zip 모양 — 정상 1개 / 이상 0개·2개.</summary>
-        public enum ZipShape { One, Empty, Two }
 
         private static readonly ConcurrentDictionary<string, UpdateFile> Cache = new ConcurrentDictionary<string, UpdateFile>(StringComparer.Ordinal);
 
+        /// <summary>③ 파일 모양 — 정상(원본 펌웨어) / 이상: 0바이트·4MiB 초과·zip 바이트(앱은 풀지 않고 그대로 보내야 함).</summary>
+        public enum FileShape { Normal, Empty, TooLarge, Zip }
+
+        /// <summary>요청 시나리오에서 고른 ③ 파일 모양(시나리오 이름 → 모양).</summary>
+        public static FileShape ShapeOf(string scenarioName) =>
+            scenarioName == ScenarioFileEmpty ? FileShape.Empty :
+            scenarioName == ScenarioFileLarge ? FileShape.TooLarge :
+            scenarioName == ScenarioFileZip ? FileShape.Zip :
+            FileShape.Normal;
+
+        /// <summary>③ fileDisposition·filename — 정상·0바이트·초과는 <c>.bin</c>, zip 모양은 <c>.zip</c>(확장자는 앱이 검사하지 않는다).</summary>
+        public static string FileName(ReaderModel m, string ver, FileShape shape) =>
+            shape == FileShape.Zip ? "KFTC_" + m.ModelName + "_" + ver + "_test.zip" : FirmwareFileName(m, ver);
+
         /// <summary>
-        /// ③에 실을 zip(메모리 생성, 같은 입력이면 같은 바이트 — 고정 시드·고정 시각·무압축). SHA-256은 zip 전체 바이트(앱 업데이트와 같음).
+        /// ③에 실을 펌웨어 파일 — <b>원본 그대로</b>(zip 아님, docs/reader_update/PRD.md §4.1 ③·development_plan.md 계약 C24, 사용자 확정 2026-12-10).
+        /// 메모리 생성, 같은 입력이면 같은 바이트. SHA-256·fileLength는 이 파일 바이트 그대로(이상 모양도 크기·해시는 일치).
         /// </summary>
-        public static UpdateFile Zip(ReaderModel m, string ver, ZipShape shape) =>
-            Cache.GetOrAdd(m.ModelCode + "|" + ver + "|" + shape, _ => new UpdateFile(BuildZip(m, ver, shape), ZipFileName(m, ver), isDefault: true));
+        public static UpdateFile File(ReaderModel m, string ver, FileShape shape = FileShape.Normal) =>
+            Cache.GetOrAdd(m.ModelCode + "|" + ver + "|" + shape, _ => new UpdateFile(Build(m, ver, shape), FileName(m, ver, shape), isDefault: true));
 
         private static readonly DateTimeOffset FixedTime = new DateTimeOffset(2026, 12, 10, 9, 0, 0, TimeSpan.FromHours(9));
 
-        private static byte[] BuildZip(ReaderModel m, string ver, ZipShape shape)
+        private static byte[] Build(ReaderModel m, string ver, FileShape shape)
         {
-            using (var ms = new MemoryStream())
+            switch (shape)
             {
-                using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
-                {
-                    if (shape == ZipShape.Empty)
+                case FileShape.Empty:
+                    return new byte[0];
+                case FileShape.TooLarge:
+                    return new byte[AppMaxFirmwareBytes + 1];
+                case FileShape.Zip:
+                    // 펌웨어 1개를 담은 무압축 zip(고정 시각) — 앱은 이 zip 바이트 자체를 리더기로 보내야 한다.
+                    using (var ms = new MemoryStream())
                     {
-                        // 파일 0개 — 폴더 항목만 하나 둔다(앱은 폴더를 세지 않아야 한다, 개발 계획 "③ 파일": 폴더 제외).
-                        var dir = zip.CreateEntry("firmware/", CompressionLevel.NoCompression);
-                        dir.LastWriteTime = FixedTime;
+                        using (var zip = new ZipArchive(ms, ZipArchiveMode.Create, leaveOpen: true))
+                        {
+                            var entry = zip.CreateEntry(FirmwareFileName(m, ver), CompressionLevel.NoCompression);
+                            entry.LastWriteTime = FixedTime;
+                            byte[] fw = Firmware(m, ver);
+                            using (var s = entry.Open()) s.Write(fw, 0, fw.Length);
+                        }
+                        return ms.ToArray();
                     }
-                    else
-                    {
-                        AddEntry(zip, FirmwareFileName(m, ver), Firmware(m, ver));
-                        if (shape == ZipShape.Two)
-                            AddEntry(zip, "readme_test.txt", Encoding.UTF8.GetBytes(
-                                "RtmsMock " + ScenarioZipTwo + " 시나리오 — zip 안 파일 2개(시험용, 실제 펌웨어 아님)\r\n"));
-                    }
-                }
-                return ms.ToArray();
+                default:
+                    return Firmware(m, ver);
             }
-        }
-
-        private static void AddEntry(ZipArchive zip, string name, byte[] data)
-        {
-            var entry = zip.CreateEntry(name, CompressionLevel.NoCompression);
-            entry.LastWriteTime = FixedTime;
-            using (var s = entry.Open()) s.Write(data, 0, data.Length);
         }
 
         /// <summary>
         /// 시험용 펌웨어 바이트 — 실제 펌웨어 아님. 앞 64바이트는 사람이 알아볼 머리말(ASCII), 나머지는 모델·버전으로 시드를 정한
-        /// xorshift32(System.Random 구현 차이에 기대지 않는다). 하네스가 zip에서 꺼낸 바이트를 같은 규칙으로 다시 만들어 비교할 수 있다.
+        /// xorshift32(System.Random 구현 차이에 기대지 않는다). 하네스가 리더기로 보낸 바이트를 같은 규칙으로 다시 만들어 비교할 수 있다.
         /// </summary>
         public static byte[] Firmware(ReaderModel m, string ver)
         {

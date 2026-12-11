@@ -277,7 +277,7 @@ namespace KFTCTaxCAP.Services.Diagnostics
             try
             {
                 Run("N 정상", () => MockNormalCases(baseUrl));
-                Run("A 이상 zip·해시", () => MockBadDownloadCases(baseUrl));
+                Run("A 이상 파일·해시·zip 그대로", () => MockBadDownloadCases(baseUrl));
                 Run("U 미등록 모델", () => MockUnknownModelCases(baseUrl));
                 Run("P ④", () => MockConfirmCases(baseUrl));
             }
@@ -314,9 +314,14 @@ namespace KFTCTaxCAP.Services.Diagnostics
                 });
                 ReaderFirmwareUpdateResult r = ctx.Service.UpdateAsync("1008", rec, CancellationToken.None).GetAwaiter().GetResult();
                 long? total = transfer.LastOrDefault().total;
-                Check(n, "SDR 1006 → 1008 — ③ zip에서 펌웨어 1개 꺼내 전송 → 재부팅 확인 → 성공",
+                Check(n, "SDR 1006 → 1008 — ③ 펌웨어 원본 파일을 그대로 전송 → 재부팅 확인 → 성공",
                     r.Outcome.IsSuccess && r.NewFirmwareVersion == "1008" && total > 0 && transfer.Last().done == total,
                     $"{r.Outcome} 전송 {transfer.LastOrDefault().done}/{total}");
+                string served = Control(baseUrl, "/__mock/reader-file?model=SDR&ver=1008");
+                string sentHash = Sha256Hex(ctx.Endpoint.LastFirmwareCopy);
+                Check(n, "리더기로 보낸 바이트 = 가짜 서버 ③ 파일(SHA-256·길이 일치, 계약 C24)",
+                    sentHash.Length == 64 && served.Contains("\"sha256\":\"" + sentHash + "\"") && served.Contains("\"length\":" + ctx.Endpoint.LastFirmwareCopy!.Length),
+                    $"보낸 {ctx.Endpoint.LastFirmwareCopy?.Length}바이트 {sentHash} / 서버 {Shorten(served)}");
                 bool firstDoneAtReturn = ctx.Service.ConfirmReporter?.FirstAttempt.IsCompleted == true;
                 ReaderConfirmOutcome? c = AwaitConfirm(ctx.Service);
                 Check(n, "SDR ④ — 업데이트가 ④ 첫 시도를 기다린 뒤 반환, 가짜 서버 000(Confirmed)", firstDoneAtReturn && c == ReaderConfirmOutcome.Confirmed,
@@ -347,9 +352,10 @@ namespace KFTCTaxCAP.Services.Diagnostics
             const string n = "A";
             foreach ((string scenario, string label) in new[]
                      {
-                         ("reader-zip-empty", "zip 안 파일 0개"),
-                         ("reader-zip-two", "zip 안 파일 2개"),
+                         ("reader-file-empty", "③ 0바이트 파일"),
+                         ("reader-file-large", "③ 4MiB 초과 파일"),
                          ("hash-mismatch", "③ 해시 불일치"),
+                         ("size-mismatch", "③ 크기 불일치"),
                      })
             {
                 Control(baseUrl, "/__mock/reset");
@@ -361,6 +367,23 @@ namespace KFTCTaxCAP.Services.Diagnostics
                     r.Outcome.Kind == ReaderFirmwareUpdateOutcomeKind.VerifyMismatch && !ctx.Endpoint.Calls.Any(c => c.StartsWith("Transfer", StringComparison.Ordinal))
                     && ctx.Service.ConfirmReporter is null,
                     $"{r.Outcome} / {string.Join(" ; ", ctx.Endpoint.Calls)}");
+            }
+
+            // 계약 C24 — zip 바이트가 와도 풀지 않고 그대로 전송.
+            Control(baseUrl, "/__mock/reset");
+            Control(baseUrl, "/__mock/scenario?name=reader-file-zip");
+            using (var ctx = Context(baseUrl, FakeReaderFirmwareEndpointScenario.NormalSdr))
+            {
+                ctx.Service.CheckReaderAsync(CancellationToken.None).GetAwaiter().GetResult();
+                ReaderFirmwareUpdateResult r = ctx.Service.UpdateAsync("1008", null, CancellationToken.None).GetAwaiter().GetResult();
+                byte[]? sent = ctx.Endpoint.LastFirmwareCopy;
+                string served = Control(baseUrl, "/__mock/reader-file?model=SDR&ver=1008&shape=Zip");
+                string sentHash = Sha256Hex(sent);
+                Check(n, "zip 바이트(reader-file-zip) → 풀지 않고 그대로 전송(보낸 바이트 = 서버 zip, PK 머리) → 성공",
+                    r.Outcome.IsSuccess && sent is { Length: > 2 } && sent[0] == (byte)'P' && sent[1] == (byte)'K'
+                    && served.Contains("\"sha256\":\"" + sentHash + "\"") && served.Contains("\"length\":" + sent.Length),
+                    $"{r.Outcome} 보낸 {sent?.Length}바이트 {sentHash} / 서버 {Shorten(served)}");
+                AwaitConfirm(ctx.Service);
             }
         }
 
@@ -459,6 +482,14 @@ namespace KFTCTaxCAP.Services.Diagnostics
             using var response = (HttpWebResponse)request.GetResponse();
             using var reader = new StreamReader(response.GetResponseStream()!, Encoding.UTF8);
             return reader.ReadToEnd();
+        }
+
+        private static string Sha256Hex(byte[]? data)
+        {
+            if (data is null)
+                return string.Empty;
+            using var sha = System.Security.Cryptography.SHA256.Create();
+            return string.Concat(sha.ComputeHash(data).Select(x => x.ToString("x2", System.Globalization.CultureInfo.InvariantCulture)));
         }
 
         private static string Shorten(string text) => text.Length <= 300 ? text : text.Substring(0, 300) + "…";

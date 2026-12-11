@@ -108,8 +108,10 @@ namespace KFTCTaxCAP.RtmsMock
             Tuple.Create("confirm-300", Confirm, false, "④ 값과 상관없이 HTTP 200 JSON 300 잘못된 요청(\"nonce\":null 포함)"),
             Tuple.Create("confirm-300-broken", Confirm, false, "④ 값과 상관없이 HTTP 200 Content-Type 없음 + 깨진 JSON 300(따옴표 빠짐, PRD §10 S12 모양)"),
             // 8차 Phase 56 C16 — 리더기 요청(model_code ≠ P92)에만 적용. 앱 요청(P92)은 normal과 같다.
-            Tuple.Create(ReaderCatalog.ScenarioZipEmpty, Download, false, "③ 리더기 요청만: zip 안 파일 0개(폴더 항목 1개만) — 크기·해시는 그 zip과 일치. 앱(P92) 요청은 정상"),
-            Tuple.Create(ReaderCatalog.ScenarioZipTwo, Download, false, "③ 리더기 요청만: zip 안 파일 2개(펌웨어 + readme_test.txt) — 크기·해시는 그 zip과 일치. 앱(P92) 요청은 정상"),
+            // C24 — ③ 리더기 파일은 펌웨어 원본 그대로. 아래는 이상 파일(크기·해시는 그 파일과 일치).
+            Tuple.Create(ReaderCatalog.ScenarioFileEmpty, Download, false, "③ 리더기 요청만: 0바이트 펌웨어 파일. 앱(P92) 요청은 정상"),
+            Tuple.Create(ReaderCatalog.ScenarioFileLarge, Download, false, "③ 리더기 요청만: 4MiB + 1바이트 펌웨어 파일(앱 상한 초과). 앱(P92) 요청은 정상"),
+            Tuple.Create(ReaderCatalog.ScenarioFileZip, Download, false, "③ 리더기 요청만: 펌웨어 1개를 담은 zip 바이트(앱은 풀지 않고 그대로 보내야 함). 앱(P92) 요청은 정상"),
         };
 
         public static IEnumerable<string> Names => Table.Select(t => t.Item1);

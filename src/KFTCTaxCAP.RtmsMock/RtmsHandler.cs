@@ -17,7 +17,7 @@ namespace KFTCTaxCAP.RtmsMock
     ///   2) ②③④ 토큰 검사(token-invalid면 강제 실패) → HTTP 401 + JSON(③도 JSON — PRD §3.1.1)
     ///   3) 쿼리 파라미터 검사 → 빠지면 HTTP 200 + text/plain 내부 오류 문장(PRD §3.1 실측 모양)
     ///   4) 업무 응답(시나리오에 따라 900·320·크기/해시 변조, ④ confirm-300(-broken) 300·등록 쌍 검사 323 등)
-    ///   4-1) ②③ model_code ≠ P92면 리더기 펌웨어 카탈로그(ReaderCatalog, 8차 C16) — 미등록 모델 320, ③ 펌웨어 1개 zip. ④는 앱과 같은 규칙
+    ///   4-1) ②③ model_code ≠ P92면 리더기 펌웨어 카탈로그(ReaderCatalog, 8차 C16) — 미등록 모델 320, ③ 펌웨어 원본 파일(zip 아님, C24). ④는 앱과 같은 규칙
     /// 요청 값은 ①~④ 모두 쿼리 문자열이다(본문은 읽어 기록만 하고 해석하지 않는다 — PRD §3.1).
     /// </summary>
     internal sealed class RtmsHandler
@@ -298,7 +298,7 @@ namespace KFTCTaxCAP.RtmsMock
 
             string ver = query[MockConstants.FProgVerCode];
 
-            // 8차 C16 — model_code ≠ P92면 리더기 펌웨어 zip.
+            // 8차 C16·C24 — model_code ≠ P92면 리더기 펌웨어 원본 파일.
             if (ReaderCatalog.IsReaderRequest(query[MockConstants.FModelCode]))
                 return HandleReaderDownload(ex, sc, query[MockConstants.FModelCode], query[MockConstants.FProgTypeCode], ver);
 
@@ -310,8 +310,8 @@ namespace KFTCTaxCAP.RtmsMock
         }
 
         /// <summary>
-        /// ③ 리더기 — 미등록 모델·카탈로그에 없는 버전·download-320은 multipart 320(앱과 같은 모양). 정상은 펌웨어 파일 1개를 담은 zip
-        /// (reader-zip-empty / reader-zip-two면 이상 zip). size-mismatch·hash-mismatch·stall-download는 앱과 같이 적용된다.
+        /// ③ 리더기 — 미등록 모델·카탈로그에 없는 버전·download-320은 multipart 320(앱과 같은 모양). 정상은 펌웨어 원본 파일 그대로
+        /// (.bin, zip 아님 — 계약 C24). size-mismatch·hash-mismatch·stall-download는 앱과 같이 적용된다.
         /// </summary>
         private string HandleReaderDownload(HttpExchange ex, ScenarioSetting sc, string modelCode, string progTypeCode, string ver)
         {
@@ -322,14 +322,9 @@ namespace KFTCTaxCAP.RtmsMock
             if (sc.Is("download-320", MockConstants.ApiDownload) || !known)
                 return Download320(ex, known ? "download-320" : model.ModelCode + " 카탈로그에 없는 버전 " + ver);
 
-            ReaderCatalog.ZipShape shape =
-                sc.Is(ReaderCatalog.ScenarioZipEmpty, MockConstants.ApiDownload) ? ReaderCatalog.ZipShape.Empty :
-                sc.Is(ReaderCatalog.ScenarioZipTwo, MockConstants.ApiDownload) ? ReaderCatalog.ZipShape.Two :
-                ReaderCatalog.ZipShape.One;
-            string shapeNote = shape == ReaderCatalog.ZipShape.One ? "zip 안 파일 1개 " + ReaderCatalog.FirmwareFileName(model, ver)
-                : shape == ReaderCatalog.ZipShape.Empty ? "zip 안 파일 0개 (" + ReaderCatalog.ScenarioZipEmpty + ")"
-                : "zip 안 파일 2개 (" + ReaderCatalog.ScenarioZipTwo + ")";
-            return SendDownloadFile(ex, sc, ReaderCatalog.Zip(model, ver, shape), ReaderCatalog.ZipFileName(model, ver)) + " — " + shapeNote;
+            ReaderCatalog.FileShape shape = sc.Targets.Contains(MockConstants.ApiDownload) ? ReaderCatalog.ShapeOf(sc.Name) : ReaderCatalog.FileShape.Normal;
+            return SendDownloadFile(ex, sc, ReaderCatalog.File(model, ver, shape), ReaderCatalog.FileName(model, ver, shape), MockConstants.ContentTypeOctetStream)
+                + " — 리더기 펌웨어 " + (shape == ReaderCatalog.FileShape.Normal ? "원본 파일" : "이상 파일 " + shape + " (" + sc.Name + ")");
         }
 
         /// <summary>③ 320 — 샘플 (1) "펌웨어 다운로드 파일없을때" 두 파트, 경계 33자.</summary>
@@ -346,7 +341,7 @@ namespace KFTCTaxCAP.RtmsMock
         }
 
         /// <summary>③ 정상 multipart(앱·리더기 공통) — size-mismatch·hash-mismatch·stall-download 적용.</summary>
-        private string SendDownloadFile(HttpExchange ex, ScenarioSetting sc, UpdateFile file, string fileName)
+        private string SendDownloadFile(HttpExchange ex, ScenarioSetting sc, UpdateFile file, string fileName, string contentType = MockConstants.ContentTypeZip)
         {
             long fileLength = file.Bytes.Length;
             string hash = file.Sha256;
@@ -361,7 +356,7 @@ namespace KFTCTaxCAP.RtmsMock
             {
                 MultipartPart.Text("respCode", MockConstants.RespOk),
                 MultipartPart.Text("respMessage", MockConstants.MsgOk),
-                new MultipartPart("fileAttachment", MockConstants.ContentTypeZip, file.Bytes, fileName),
+                new MultipartPart("fileAttachment", contentType, file.Bytes, fileName),
                 MultipartPart.Text("fileLength", fileLength.ToString(CultureInfo.InvariantCulture)),
                 MultipartPart.Text("fileDisposition", fileName),
                 MultipartPart.Text("fileProgHash", hash),
@@ -550,6 +545,22 @@ namespace KFTCTaxCAP.RtmsMock
                     int count = _state.ExpireTokens();
                     _log("제어 주소: 발급 토큰 " + count + "개 만료 처리");
                     ex.SendText(200, MockConstants.ContentTypeJson, new JsonObj().B("ok", true).N("expired", count).ToString());
+                    return;
+                }
+
+                case "/__mock/reader-file":
+                {
+                    // 하네스용: ?model=SDR&ver=1008[&shape=Normal|Empty|TooLarge|Zip] → ③에 실을 파일의 이름·길이·SHA-256(바이트 비교 근거).
+                    var q = req.QueryParams();
+                    q.TryGetValue("model", out string? mc);
+                    q.TryGetValue("ver", out string? rv);
+                    ReaderModel? rm = ReaderCatalog.Find(mc ?? "", ReaderCatalog.ReaderProgTypeCode);
+                    if (rm == null || !rm.Versions.Any(v => v.VerCode == rv)) { CtlError(ex, "카탈로그에 없는 model/ver: " + mc + "/" + rv); return; }
+                    ReaderCatalog.FileShape shape = ReaderCatalog.FileShape.Normal;
+                    if (q.TryGetValue("shape", out string? shs) && shs.Length > 0 && !Enum.TryParse(shs, false, out shape)) { CtlError(ex, "shape 형식 오류: " + shs); return; }
+                    UpdateFile f = ReaderCatalog.File(rm, rv!, shape);
+                    ex.SendText(200, MockConstants.ContentTypeJson,
+                        new JsonObj().S("fileName", ReaderCatalog.FileName(rm, rv!, shape)).N("length", f.Bytes.Length).S("sha256", f.Sha256).ToString());
                     return;
                 }
 

@@ -80,6 +80,8 @@ namespace KFTCTaxCAP.RtmsMock
         public const string ContentTypeJson = "application/json;charset=UTF-8";
         public const string ContentTypeText = "text/plain;charset=UTF-8";
         public const string ContentTypeZip = "application/zip";
+        /// <summary>③ 리더기 펌웨어 원본 파일(계약 C24).</summary>
+        public const string ContentTypeOctetStream = "application/octet-stream";
 
         /// <summary>① 토큰 유효시간(PRD §3.2 "유효 10분").</summary>
         public const int TokenLifetimeMinutes = 10;

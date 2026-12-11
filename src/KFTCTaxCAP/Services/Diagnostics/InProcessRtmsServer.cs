@@ -38,10 +38,12 @@ namespace KFTCTaxCAP.Services.Diagnostics
             Ok,
             /// <summary>해시 파트를 틀리게.</summary>
             HashMismatch,
-            /// <summary>zip 안 파일 0개(폴더 하나만).</summary>
-            ZipEmpty,
-            /// <summary>zip 안 파일 2개.</summary>
-            ZipTwo,
+            /// <summary>0바이트 펌웨어 파일(크기·해시는 그 0바이트와 일치).</summary>
+            Empty,
+            /// <summary>4MiB + 1바이트 펌웨어 파일(크기·해시 일치).</summary>
+            TooLarge,
+            /// <summary>zip 바이트를 펌웨어 파일로(계약 C24 — 앱은 풀지 않고 그대로 보내야 한다).</summary>
+            ZipBytes,
             /// <summary>JSON <c>respCode=320</c> 거절.</summary>
             Reject320,
             /// <summary>응답 없이 연결 끊기.</summary>
@@ -117,6 +119,9 @@ namespace KFTCTaxCAP.Services.Diagnostics
             lock (_gate)
                 _requests.Clear();
         }
+
+        /// <summary>마지막 ③ 응답에 담은 파일 바이트(사본) — 엔드포인트가 받은 바이트와 같은지 비교용.</summary>
+        internal byte[]? LastServedFile { get; private set; }
 
         /// <summary>시험용 펌웨어 바이트(모델·버전마다 정해진 값, 4KB + 버전 수).</summary>
         internal static byte[] FirmwareBytes(string modelCode, string version)
@@ -237,17 +242,19 @@ namespace KFTCTaxCAP.Services.Diagnostics
                         return Json("{\"respCode\":\"320\",\"respMessage\":\"프로그램 버전 정보 없음\"}");
                     string model = Get(query, "model_code");
                     string version = Get(query, "prog_ver_code");
-                    string fileName = $"reader_{model}_{version}.zip";
-                    byte[] zip = Download switch
+                    // 계약 C24 — ③ 파일은 펌웨어 원본 그대로(.bin 등). 이상 모드만 다른 바이트.
+                    (byte[] file, string fileName) = Download switch
                     {
-                        DownloadMode.ZipEmpty => BuildZip(("firmware/", null)),
-                        DownloadMode.ZipTwo => BuildZip(($"{model}_{version}.bin", FirmwareBytes(model, version)), ("readme.txt", Utf8.GetBytes("readme"))),
-                        _ => BuildZip(("firmware/", null), ($"firmware/{model}_{version}.bin", FirmwareBytes(model, version))),
+                        DownloadMode.Empty => (Array.Empty<byte>(), $"{model}_{version}.bin"),
+                        DownloadMode.TooLarge => (new byte[4 * 1024 * 1024 + 1], $"{model}_{version}.bin"),
+                        DownloadMode.ZipBytes => (BuildZip(($"firmware/{model}_{version}.bin", FirmwareBytes(model, version))), $"{model}_{version}.zip"),
+                        _ => (FirmwareBytes(model, version), $"{model}_{version}.bin"),
                     };
-                    string hash = Sha256(zip);
+                    string hash = Sha256(file);
                     if (Download == DownloadMode.HashMismatch)
                         hash = new string('0', 64);
-                    return Multipart(zip, fileName, hash);
+                    LastServedFile = (byte[])file.Clone();
+                    return Multipart(file, fileName, hash);
                 }
 
                 case "/tmstransfer/program/download/confirm":
@@ -288,7 +295,7 @@ namespace KFTCTaxCAP.Services.Diagnostics
 
             Part("respCode", "text/plain;charset=UTF-8", Utf8.GetBytes("000"));
             Part("respMessage", "text/plain;charset=UTF-8", Utf8.GetBytes("정상 완료"));
-            Part("fileAttachment", "application/zip", file, fileName);
+            Part("fileAttachment", "application/octet-stream", file, fileName);
             Part("fileLength", "text/plain;charset=UTF-8", Utf8.GetBytes(file.Length.ToString(CultureInfo.InvariantCulture)));
             Part("fileDisposition", "text/plain;charset=UTF-8", Utf8.GetBytes(fileName));
             Part("fileProgHash", "text/plain;charset=UTF-8", Utf8.GetBytes(hash));
