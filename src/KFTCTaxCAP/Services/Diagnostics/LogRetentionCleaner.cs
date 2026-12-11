@@ -12,7 +12,7 @@ namespace KFTCTaxCAP.Services.Diagnostics;
 /// - 삭제 기준은 <b>파일명(<see cref="LogPaths.BuildFileName"/>이 만드는 <c>KFTCTaxCAP{yyMMdd}.log</c>,
 ///   2026-09-17 변경)에서 파싱한 날짜</b>다. <c>LastWriteTime</c>은
 ///   복사·백업으로 바뀔 수 있어 쓰지 않는다(PRD.md §1.2). Phase 47(2026-11-02 사용자 결정)부터 같은 폴더의
-///   업데이트 로딩창 exe 로그 <c>KFTCUpdater{yyMMdd}.log(이전 이름 updater_{yyyyMMdd}.log 포함)</c>도 같은 90일 규칙으로 지운다(docs/app_update/PRD.md §4.3).
+///   업데이트 로딩창 exe 로그 <c>Updater\KFTCUpdater{yyMMdd}.log</c>(2026-12-07부터 하위 폴더)도 같은 90일 규칙으로 지운다(docs/app_update/PRD.md §4.3).
 ///   Phase 50(CP1 L-1)부터 RTMS 원본 덤프의 날짜 폴더 <c>rtms_dump\{yyyyMMdd}</c>도 폴더째 지운다(docs/app_update/PRD.md §8).
 /// - 파일명 패턴에 맞지 않는 파일(사용자가 넣어둔 파일 등)은 건드리지 않는다.
 /// - 실행 시점은 둘 — 앱 기동 시 1회(<see cref="RunAtStartup"/>, <c>App.xaml.cs</c> <c>OnStartup</c>)와
@@ -106,8 +106,9 @@ public static class LogRetentionCleaner
 
     /// <summary>
     /// 폴더 하나를 정리한다(로그·알림 없이 건수만 돌려줌 — 자체 검사가 임시 폴더로 부른다). 대상은 앱 로그
-    /// (<c>KFTCTaxCAP{yyMMdd}.log</c>)와 로딩창 exe 로그(<c>KFTCUpdater{yyMMdd}.log(이전 이름 updater_{yyyyMMdd}.log 포함)</c>, Phase 47 — PRD §4.3), 하위 <c>rtms_dump\{yyyyMMdd}</c> 덤프 날짜 폴더
-    /// (Phase 50 — PRD §8, 폴더 하나 = 1건)이고, 그 밖 이름은 건드리지 않는다.
+    /// (<c>KFTCTaxCAP{yyMMdd}.log</c>)와 하위 <c>Updater\</c>의 로딩창 exe 로그(<c>KFTCUpdater{yyMMdd}.log</c>, Phase 47 — PRD §4.3, 2026-12-07 하위 폴더로 분리), 하위 <c>rtms_dump\{yyyyMMdd}</c> 덤프 날짜 폴더
+    /// (Phase 50 — PRD §8, 폴더 하나 = 1건)이고, 그 밖 이름은 건드리지 않는다. 2026-12-07 전 빌드가 루트에 남긴 로딩창 exe 로그
+    /// (<c>KFTCUpdater{yyMMdd}.log</c>·<c>updater_yyyyMMdd.log</c>)도 루트에서 계속 정리한다(2026-12-11 사용자 결정 — 설치 PC에 쌓이지 않게).
     /// </summary>
     internal static (int Deleted, int Failed) CleanDirectory(string directory, DateTime today)
     {
@@ -115,10 +116,33 @@ public static class LogRetentionCleaner
         int deletedCount = 0;
         int failedCount = 0;
 
+        (int updDeleted, int updFailed) = CleanLogFiles(Path.Combine(directory, LogPaths.UpdaterLogFolderName), cutoff, LogPaths.TryParseUpdaterLogDate);
+        (deletedCount, failedCount) = CleanLogFiles(directory, cutoff, RootLogDate);
+        deletedCount += updDeleted;
+        failedCount += updFailed;
+
+        (int dumpDeleted, int dumpFailed) = CleanRtmsDumpFolders(Path.Combine(directory, LogPaths.RtmsDumpFolderName), cutoff);
+        return (deletedCount + dumpDeleted, failedCount + dumpFailed);
+    }
+
+    private delegate bool DateParser(string fileName, out DateTime date);
+
+    /// <summary>루트 폴더 정리 대상 — 앱 로그 또는 예전 위치의 로딩창 exe 로그.</summary>
+    private static bool RootLogDate(string fileName, out DateTime date) =>
+        LogPaths.TryParseDateFromFileName(fileName, out date) || LogPaths.TryParseLegacyRootUpdaterLogDate(fileName, out date);
+
+    /// <summary>폴더 하나의 <c>*.log</c> 중 <paramref name="parse"/>가 날짜를 읽은 파일만, 그 날짜가 <paramref name="cutoff"/>보다 앞이면 지운다. 폴더가 없으면 (0, 0).</summary>
+    private static (int Deleted, int Failed) CleanLogFiles(string directory, DateTime cutoff, DateParser parse)
+    {
+        int deletedCount = 0;
+        int failedCount = 0;
+        if (!Directory.Exists(directory))
+            return (0, 0);
+
         foreach (string filePath in Directory.EnumerateFiles(directory, "*.log"))
         {
             string fileName = Path.GetFileName(filePath);
-            if (!LogPaths.TryParseRetentionDate(fileName, out DateTime fileDate))
+            if (!parse(fileName, out DateTime fileDate))
             {
                 continue;
             }
@@ -142,8 +166,7 @@ public static class LogRetentionCleaner
             }
         }
 
-        (int dumpDeleted, int dumpFailed) = CleanRtmsDumpFolders(Path.Combine(directory, LogPaths.RtmsDumpFolderName), cutoff);
-        return (deletedCount + dumpDeleted, failedCount + dumpFailed);
+        return (deletedCount, failedCount);
     }
 
     /// <summary>

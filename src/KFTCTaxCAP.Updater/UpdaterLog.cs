@@ -7,8 +7,9 @@ namespace KFTCTaxCAP.Updater;
 
 /// <summary>
 /// 로딩창 exe 로그(실행계획서 Phase 47 D7·계약 C3). 앱의 FileLogger를 쓸 수 없으므로(외부 dll 없음) 앱 로그 폴더에
-/// 별도 파일 <c>C:\KFTC_PosAgent\KFTCTaxLog\KFTCUpdater{yyMMdd}.log</c>로 남긴다(2026-11-11 사용자 결정 — 앱 로그
-/// <c>KFTCTaxCAP{yyMMdd}.log</c>와 같은 "접두어+yyMMdd" 규칙. 이전 이름 <c>updater_yyyyMMdd.log</c>).
+/// 하위 폴더의 별도 파일 <c>C:\KFTC_PosAgent\KFTCTaxLog\Updater\KFTCUpdater{yyMMdd}.log</c>로 남긴다(2026-11-11 사용자 결정 — 앱 로그
+/// <c>KFTCTaxCAP{yyMMdd}.log</c>와 같은 "접두어+yyMMdd" 규칙. 2026-12-07 사용자 결정 — 앱 로그와 섞이지 않게 <c>Updater</c> 하위 폴더로 분리,
+/// 앱 <c>LogPaths.UpdaterLogDirectory</c>와 계약으로 맞춘다).
 /// 줄 형식은 앱 로그(<c>LogLineRenderer</c>)와 똑같다: <c>[yyyy-MM-dd HH:mm:ss.fff] [레벨5] [UPDATER ] [-  ] [-           ] 메시지</c>
 /// — 레벨 폭 5, 분류 폭 8, 코드 폭 3, 거래ID 폭 12, 메시지 개행은 <c>\n</c> 두 글자로. UTF-8(BOM 없음), 추가 쓰기.
 /// 쓰기 실패는 무시한다 — 로그 때문에 설치 진행이 막히면 안 된다(P47-4 규칙).
@@ -19,7 +20,7 @@ internal static class UpdaterLog
     // 자체 검사 빌드(-p:UpdaterSelfTest=true)는 운영 로그 폴더에 섞이지 않게 %TEMP% 아래에 쓴다(E2E 때 읽는 updater 로그를 흐리지 않게).
     private static readonly string LogDirectory = Path.Combine(Path.GetTempPath(), "KFTCTaxCAP_UpdaterSelfTest", "log");
 #else
-    private const string LogDirectory = @"C:\KFTC_PosAgent\KFTCTaxLog";
+    private const string LogDirectory = @"C:\KFTC_PosAgent\KFTCTaxLog\Updater";
 #endif
     private static readonly object Gate = new object();
     private static readonly Encoding Utf8NoBom = new UTF8Encoding(false);

@@ -257,7 +257,7 @@ KFTCTaxCAP_Update_<4자리>.zip            ← 서버(RTMS)에 등록하는 파�
   계속 동작, 완료 보고 대기 삭제 + ERROR 로그. 설치 파일을 앱이 직접 실행하는 대체 경로는 두지 않는다(설치 파일에 무인 전용 재실행
   장치를 따로 넣어야 해 복잡해지고, 반쯤 바뀐 상태가 생길 수 있음).
 - **로딩창 exe 로그**(사용자 확정 2026-11-02): 외부 dll이 없어 앱의 `FileLogger`를 쓰지 못하므로 앱 로그 폴더에 별도 파일
-  `C:\KFTC_PosAgent\KFTCTaxLog\KFTCUpdater{yyMMdd}.log`로 남긴다(같은 폴더라 90일 정리 대상). **파일 이름 규칙과 줄 형식은 앱 로그와 같다**(2026-11-11 사용자 결정 — 앱 `KFTCTaxCAP{yyMMdd}.log`와 같은 "접두어+yyMMdd", 줄은 `[시각] [레벨] [UPDATER ] [-  ] [-           ] 메시지`. 이전 이름 `updater_YYYYMMDD.log`는 이미 설치된 PC에 남은 것도 90일 정리). 새 앱은 기동 때 로딩창 exe가 남긴 설치 결과
+  `C:\KFTC_PosAgent\KFTCTaxLog\Updater\KFTCUpdater{yyMMdd}.log`로 남긴다(90일 정리 대상). **2026-12-07 사용자 결정 — 앱 로그와 한 폴더에 있어 헷갈리므로 하위 폴더 `Updater`로 분리**(덤프 `Dump` 폴더와 같은 방식, 1.0.1부터. 앱 90일 정리는 루트의 `KFTCTaxCAP{yyMMdd}.log`와 `Updater\KFTCUpdater{yyMMdd}.log`를 보고, 예전 빌드가 루트에 남긴 `KFTCUpdater{yyMMdd}.log`·`updater_yyyyMMdd.log`도 루트에서 계속 정리한다 — 예전 위치 파일은 옮기지 않는다. 2026-12-11 사용자 결정: 1.0.0 설치 PC에 남은 옛 파일이 쌓이지 않게). **파일 이름 규칙과 줄 형식은 앱 로그와 같다**(2026-11-11 사용자 결정 — 앱 `KFTCTaxCAP{yyMMdd}.log`와 같은 "접두어+yyMMdd", 줄은 `[시각] [레벨] [UPDATER ] [-  ] [-           ] 메시지`. 이전 이름 `updater_YYYYMMDD.log`). 새 앱은 기동 때 로딩창 exe가 남긴 설치 결과
   (종료 코드·설치 로그 경로)를 자기 로그에 `UPDATE` 줄로 한 번 더 남긴다. **설치가 실패하면(종료 코드 ≠ 0·시간 초과) 로딩창 exe가 Inno 설치 로그 내용을 `KFTCUpdater{yyMMdd}.log`에 이어 붙인다** — `%TEMP%` 설치 로그는 완료 보고 뒤 정리되므로 원인 자료를 로그 폴더에 남긴다(사용자 확정 2026-11-03, Phase 47 CP1 M-1).
 - 시간 제한: 설치 파일이 일정 시간(제안 5분) 안에 끝나지 않으면 기다림을 멈추고 앱을 다시 실행한다.
 

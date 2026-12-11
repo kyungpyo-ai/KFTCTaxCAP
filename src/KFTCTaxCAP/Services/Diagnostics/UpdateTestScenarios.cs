@@ -317,7 +317,7 @@ internal static class UpdateTestScenarios
         }
 
         // 설치 실패(종료 코드 ≠ 0·TIMEOUT)면 KFTCUpdater{yyMMdd}.log에 설치 로그가 붙어 있다(PRD §4.3) — 새 앱의 ERROR 줄이 그 파일을 가리켜야 찾을 수 있다.
-        string updaterLog = Path.Combine(LogPaths.LogDirectory, "KFTCUpdater261103.log");
+        string updaterLog = Path.Combine(LogPaths.LogDirectory, "Updater", "KFTCUpdater261103.log");
         foreach ((string code, bool appended) in new[] { ("1", true), ("-1", true), ("TIMEOUT", true), ("0", false), ("START_FAILED", false) })
         {
             InstallResultRecord rec = InstallResultRecord.Parse($"0104|{code}|20261103120000|C:\\x.log")!;
@@ -404,7 +404,7 @@ internal static class UpdateTestScenarios
 
         // #14용: 이번 실행 시작 시점의 오늘 로그 위치(이후 덧붙은 부분만 검색).
         LogMark runStart = MarkLog();
-        string updaterLogPath = Path.Combine(LogPaths.LogDirectory, LogPaths.BuildUpdaterFileName(DateTime.Now));
+        string updaterLogPath = Path.Combine(LogPaths.UpdaterLogDirectory, LogPaths.BuildUpdaterFileName(DateTime.Now));
         long updaterLogStart = SafeFileLength(updaterLogPath);
 
         FileLogger.Info($"{_prefix} 시작 — 가짜 서버 {_baseUrl}");
@@ -1144,45 +1144,51 @@ internal static class UpdateTestScenarios
         }
     }
 
-    /// <summary>S7 — updater 로그도 앱 로그와 같은 폴더라 90일 정리 대상(PRD §4.3, 2026-11-02 사용자 결정). 임시 폴더에서 정리기를 직접 부른다.</summary>
+    /// <summary>S7 — updater 로그(하위 <c>Updater\</c> 폴더, 2026-12-07)도 90일 정리 대상(PRD §4.3, 2026-11-02 사용자 결정). 임시 폴더에서 정리기를 직접 부른다.</summary>
     private static void SelfLogRetention(string dir)
     {
         const string n = "S7 updater 로그 90일 정리";
         Directory.CreateDirectory(dir);
+        string upd = Path.Combine(dir, LogPaths.UpdaterLogFolderName);
+        Directory.CreateDirectory(upd);
         var today = new DateTime(2026, 11, 2);
         DateTime old = today.AddDays(-91), recent = today.AddDays(-89), edge = today.AddDays(-90);
+        string D(DateTime d) => d.ToString("yyMMdd", CultureInfo.InvariantCulture);
+        // (폴더, 이름) — 앱 로그는 루트, 로딩창 exe 로그는 Updater\ 에서 정리한다. 예전 빌드가 루트에 남긴 로딩창 exe 로그
+        // (KFTCUpdater{yyMMdd}.log·updater_yyyyMMdd.log)도 루트에서 계속 정리한다(2026-12-11 사용자 결정).
         var expectDeleted = new[]
         {
-            "KFTCTaxCAP" + old.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",
-            "KFTCUpdater" + old.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",
-            "updater_" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log",          // 이전 이름(2026-11-11 전 빌드)도 정리
+            (dir, "KFTCTaxCAP" + D(old) + ".log"),
+            (upd, "KFTCUpdater" + D(old) + ".log"),
+            (dir, "KFTCUpdater" + D(old) + ".log"),                                                  // 예전 위치(루트)
+            (dir, "updater_" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log"),     // 예전 이름(루트)
         };
         var expectKept = new[]
         {
-            "KFTCTaxCAP" + recent.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",
-            "KFTCUpdater" + recent.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",
-            "KFTCUpdater" + edge.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",        // 정확히 90일 — 앱 로그 기존 규칙과 같게 남김
-            "updater_" + recent.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log",
-            "KFTCTaxCAP" + edge.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".log",
-            "KFTCUpdaterabc.log",
-            "KFTCUpdater260231.log",                                                               // 없는 날짜
-            "KFTCUpdater" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log",       // 자릿수 다름(8자리)
-            "KFTCUpdater" + old.ToString("yyMMdd", CultureInfo.InvariantCulture) + ".txt",
-            "updater_abc.log",
-            "xupdater_" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log",
-            "notes.log",
+            (dir, "KFTCTaxCAP" + D(recent) + ".log"),
+            (dir, "KFTCTaxCAP" + D(edge) + ".log"),
+            (upd, "KFTCUpdater" + D(recent) + ".log"),
+            (upd, "KFTCUpdater" + D(edge) + ".log"),                                                 // 정확히 90일 — 앱 로그 기존 규칙과 같게 남김
+            (upd, "KFTCUpdaterabc.log"),
+            (upd, "KFTCUpdater260231.log"),                                                          // 없는 날짜
+            (upd, "KFTCUpdater" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log"),  // 자릿수 다름(8자리)
+            (upd, "KFTCUpdater" + D(old) + ".txt"),
+            (upd, "KFTCTaxCAP" + D(old) + ".log"),                                                   // Updater\ 안의 앱 로그 이름 — 대상 아님
+            (dir, "KFTCUpdater" + D(recent) + ".log"),                                               // 예전 위치(루트) — 90일 안이면 남김
+            (dir, "updater_" + recent.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log"),  // 예전 이름(루트) — 90일 안이면 남김
+            (upd, "updater_" + old.ToString("yyyyMMdd", CultureInfo.InvariantCulture) + ".log"),     // 예전 이름은 Updater\ 안에서는 대상 아님(새 폴더엔 생길 수 없음)
+            (dir, "notes.log"),
         };
-        foreach (string name in expectDeleted.Concat(expectKept))
-            File.WriteAllText(Path.Combine(dir, name), "x");
+        foreach ((string d, string name) in expectDeleted.Concat(expectKept))
+            File.WriteAllText(Path.Combine(d, name), "x");
 
         (int deleted, int failed) = LogRetentionCleaner.CleanDirectory(dir, today);
-        Expect(n, "정리 건수", deleted == 3 && failed == 0, "삭제 3, 실패 0", $"삭제 {deleted}, 실패 {failed}", "§4.3(updater 로그도 90일 정리)·§1.2(운영 PRD 90일 보관)");
-        foreach (string name in expectDeleted)
-            Expect(n, $"삭제: {name}", !File.Exists(Path.Combine(dir, name)), "삭제됨", File.Exists(Path.Combine(dir, name)) ? "남음" : "삭제됨", "§4.3");
-        foreach (string name in expectKept)
-            Expect(n, $"남음: {name}", File.Exists(Path.Combine(dir, name)), "남음", File.Exists(Path.Combine(dir, name)) ? "남음" : "삭제됨",
-                LogPaths.TryParseUpdaterLogDate(name, out _)
-                    ? "§4.3(90일 이내)" : "§4.3(KFTCUpdater{yyMMdd}.log·이전 updater_{yyyyMMdd}.log 형식만 대상)");
+        Expect(n, "정리 건수", deleted == 4 && failed == 0, "삭제 4, 실패 0", $"삭제 {deleted}, 실패 {failed}", "§4.3(updater 로그도 90일 정리)·§1.2(운영 PRD 90일 보관)");
+        foreach ((string d, string name) in expectDeleted)
+            Expect(n, $"삭제: {Path.GetFileName(d)}\\{name}", !File.Exists(Path.Combine(d, name)), "삭제됨", File.Exists(Path.Combine(d, name)) ? "남음" : "삭제됨", "§4.3");
+        foreach ((string d, string name) in expectKept)
+            Expect(n, $"남음: {Path.GetFileName(d)}\\{name}", File.Exists(Path.Combine(d, name)), "남음", File.Exists(Path.Combine(d, name)) ? "남음" : "삭제됨",
+                "§4.3(앱 로그는 루트, KFTCUpdater{yyMMdd}.log는 Updater\\ 하위 폴더 + 예전 위치 루트)");
 
         // Phase 50 CP1 L-1 — RTMS 원본 덤프 rtms_dump\yyyyMMdd 날짜 폴더도 같은 90일 규칙으로 폴더째 삭제(PRD §8 "로그 폴더라 90일 정리 대상").
         string dumpRoot = Path.Combine(dir, LogPaths.RtmsDumpFolderName);

@@ -61,27 +61,44 @@ public static class LogPaths
     }
 
     /// <summary>
-    /// 업데이트 로딩창 exe(<c>KFTCTaxCAP.Updater.exe</c>) 로그 파일명 접두어 — 같은 폴더에 <c>KFTCUpdater{yyMMdd}.log</c>로 남는다
-    /// (docs/app_update/PRD.md §4.3, 2026-11-11 사용자 결정 — 앱 로그와 같은 "접두어+yyMMdd" 규칙). 로딩창 exe는 이 앱 코드를 참조하지
-    /// 않으므로 이름은 계약으로만 맞춘다(<c>KFTCTaxCAP.Updater/UpdaterLog.FileNamePrefix</c>). 접두어가 <c>KFTCTaxCAP</c>로 시작하지 않아
-    /// 앱 로그 판정(<see cref="TryParseDateFromFileName"/>)과 겹치지 않는다.
+    /// 업데이트 로딩창 exe(<c>KFTCTaxCAP.Updater.exe</c>) 로그 폴더 이름 — <see cref="LogDirectory"/> 바로 아래 <c>Updater</c>
+    /// (2026-12-07 사용자 결정 — 앱 로그와 한 폴더에 섞여 헷갈리지 않게 분리, 덤프 <c>Dump</c> 폴더와 같은 방식).
+    /// </summary>
+    public const string UpdaterLogFolderName = "Updater";
+
+    /// <summary>로딩창 exe 로그 폴더(<c>C:\KFTC_PosAgent\KFTCTaxLog\Updater</c>). 로딩창 exe는 이 앱 코드를 참조하지 않으므로
+    /// 경로는 계약으로만 맞춘다(<c>KFTCTaxCAP.Updater/UpdaterLog.LogDirectory</c>).</summary>
+    public const string UpdaterLogDirectory = LogDirectory + @"\" + UpdaterLogFolderName;
+
+    /// <summary>
+    /// 로딩창 exe 로그 파일명 접두어 — <see cref="UpdaterLogDirectory"/>에 <c>KFTCUpdater{yyMMdd}.log</c>로 남는다
+    /// (docs/app_update/PRD.md §4.3, 2026-11-11 사용자 결정 — 앱 로그와 같은 "접두어+yyMMdd" 규칙). 이름은 계약으로만 맞춘다
+    /// (<c>KFTCTaxCAP.Updater/UpdaterLog.FileNamePrefix</c>).
     /// </summary>
     public const string UpdaterFileNamePrefix = "KFTCUpdater";
     private const string UpdaterDateFormat = "yyMMdd";
-
-    /// <summary>이전 로딩창 exe 로그 이름(<c>updater_yyyyMMdd.log</c>, 2026-11-11 전 빌드) — 이미 설치된 PC에 남은 파일도 90일 정리되게 계속 인식한다.</summary>
-    private const string LegacyUpdaterFileNamePrefix = "updater_";
-    private const string LegacyUpdaterDateFormat = "yyyyMMdd";
 
     /// <summary>주어진 날짜의 로딩창 exe 로그 파일명(디렉터리 제외).</summary>
     public static string BuildUpdaterFileName(DateTime date) =>
         $"{UpdaterFileNamePrefix}{date.ToString(UpdaterDateFormat, CultureInfo.InvariantCulture)}.log";
 
     /// <summary>
-    /// 로딩창 exe 로그 파일명(<c>KFTCUpdater{yyMMdd}.log</c>, 또는 이전 이름 <c>updater_yyyyMMdd.log</c>)에서 날짜를 파싱한다. 그 밖 이름
+    /// 로딩창 exe 로그 파일명(<c>KFTCUpdater{yyMMdd}.log</c>)에서 날짜를 파싱한다. 그 밖 이름
     /// (<c>KFTCUpdaterabc.log</c>, 없는 날짜, 자릿수 다름)은 <see langword="false"/>.
     /// </summary>
     public static bool TryParseUpdaterLogDate(string fileName, out DateTime date) =>
+        TryParsePrefixedDate(fileName, UpdaterFileNamePrefix, UpdaterDateFormat, out date);
+
+    /// <summary>이전 로딩창 exe 로그 이름(<c>updater_yyyyMMdd.log</c>, 2026-11-11 전 빌드).</summary>
+    private const string LegacyUpdaterFileNamePrefix = "updater_";
+    private const string LegacyUpdaterDateFormat = "yyyyMMdd";
+
+    /// <summary>
+    /// <see cref="LogRetentionCleaner"/> 전용 — 2026-12-07 전 빌드가 로그 폴더 <b>바로 아래</b> 남긴 로딩창 exe 로그
+    /// (<c>KFTCUpdater{yyMMdd}.log</c>, 그보다 전 이름 <c>updater_yyyyMMdd.log</c>)의 날짜. 이미 설치된 PC에 남은 파일도 90일 정리되게
+    /// 루트 폴더에서 계속 인식한다(2026-12-11 사용자 결정). 앱 로그 판정·<see cref="LogFileReader"/>는 이 메서드를 쓰지 않는다.
+    /// </summary>
+    public static bool TryParseLegacyRootUpdaterLogDate(string fileName, out DateTime date) =>
         TryParsePrefixedDate(fileName, UpdaterFileNamePrefix, UpdaterDateFormat, out date)
         || TryParsePrefixedDate(fileName, LegacyUpdaterFileNamePrefix, LegacyUpdaterDateFormat, out date);
 
@@ -113,12 +130,4 @@ public static class LogPaths
             DateTimeStyles.None,
             out date);
     }
-
-    /// <summary>
-    /// <see cref="LogRetentionCleaner"/> 전용 — 90일 정리 대상 파일의 날짜. 앱 로그(<see cref="TryParseDateFromFileName"/>)와 로딩창 exe 로그
-    /// (<see cref="TryParseUpdaterLogDate"/>, PRD §4.3 "같은 폴더라 90일 정리 대상" — 2026-11-02 사용자 결정)를 함께 본다. 앱 로그 판정·
-    /// <see cref="LogFileReader"/>(날짜 → 앱 로그 파일명)는 이 메서드를 쓰지 않으므로 updater 로그를 앱 로그로 읽지 않는다.
-    /// </summary>
-    public static bool TryParseRetentionDate(string fileName, out DateTime date) =>
-        TryParseDateFromFileName(fileName, out date) || TryParseUpdaterLogDate(fileName, out date);
 }
