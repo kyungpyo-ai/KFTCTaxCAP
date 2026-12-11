@@ -773,6 +773,8 @@ internal sealed class PaymentOrchestrator
             _presenter.Canceled -= onCanceled;
 
             PosResponseTelegram? fieldFillFailure = fillOneCapFields(roundResult.Winner!, roundResult.CardData!, pin);
+            // #51 암호화가 끝났으므로 VAN 통신을 기다리기 전에 평문 PIN을 지운다(finally의 클리어는 취소·예외 경로용).
+            SecureClear.Clear(pin);
             if (fieldFillFailure != null)
                 return fieldFillFailure;
 
