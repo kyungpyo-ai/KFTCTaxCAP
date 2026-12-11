@@ -149,6 +149,7 @@ AlertResult AlertDialog.Show(Window? owner, string text, string caption,
 
 - `AlertKind`/`AlertButtons`/`AlertResult`/`AlertMessage`는 **WPF 타입을 참조하지 않는다** — ViewModel이 쓴다.
 - `text`의 첫 줄바꿈(`\r\n` 또는 `\n`) 앞이 제목, 뒤가 본문(사용자 확정). 줄바꿈이 없으면 제목만.
+- **정보 줄(선택, 2026-12-11 사용자 확정 — 8차 리더기 펌웨어 업데이트 완료 알림에서 시작)**: `AlertMessage`·`AlertDialog.Show`에 선택 인자로 정보 줄 목록(항목 이름·값, 값 옆 보조 문구 선택)을 넘길 수 있다. 본문 자리(또는 본문 아래)에 표처럼 그린다 — 항목 이름은 회색 보조 글자, 값은 굵게, 이름 열 폭을 맞춰 값이 세로로 정렬된다. 보조 문구는 값 오른쪽에 작은 글씨(종류별 색 — 예: 하향 경고는 주황). 정보 줄이 없으면 지금과 똑같다(기존 알림창 겉모습 무변경). WPF 타입 없음(문자열만).
 - `caption`은 창 `Title`(작업 표시줄·Alt+Tab·접근성 이름)로만 쓰고 화면에는 그리지 않는다(원본 동일). 기존
   호출부의 캡션(`가맹점 설정`, `리더기 설정`, `전표 출력`)을 그대로 넘긴다.
 - 알림창 자체도 MVVM으로 만든다(CLAUDE.md) — `AlertDialogViewModel`(제목·본문·종류·버튼 목록·결과),

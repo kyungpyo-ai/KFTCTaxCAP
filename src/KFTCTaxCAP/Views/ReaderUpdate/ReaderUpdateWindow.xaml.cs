@@ -247,8 +247,9 @@ public partial class ReaderUpdateWindow : Window
         return null;
     }
 
+    // 정보 줄(계약 C26 — 성공 알림의 모델/이전 버전/현재 버전)까지 넘기는 오버로드.
     private void ViewModel_AlertRequested(object? sender, AlertMessage m) =>
-        AlertDialog.Show(this, m.Text, AlertCaption, m.Kind);
+        AlertDialog.Show(this, m, AlertCaption);
 
     private void ViewModel_QuestionRequested(object? sender, ReaderUpdateQuestionEventArgs e) =>
         e.Accepted = AlertDialog.Show(this, e.Text, AlertCaption, AlertKind.Question, AlertButtons.YesNo) == AlertResult.Yes;

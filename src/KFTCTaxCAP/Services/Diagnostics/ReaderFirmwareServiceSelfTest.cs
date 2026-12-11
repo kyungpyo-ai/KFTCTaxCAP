@@ -821,15 +821,17 @@ namespace KFTCTaxCAP.Services.Diagnostics
             /// 실제 가짜 서버(<c>KFTCTaxCAP.RtmsMock</c>)용 — 주소만 받는다(<c>--reader-update-test mock</c>). <paramref name="holder"/>를 생략하면 이 묶음만의 ④ 보관소(운영 보관소와 섞이지 않음).
             /// <paramref name="versionTransform"/>은 0x61 결과를 바꿔 끼운다(호출 순번 1부터, 원래 결과) — 규칙 밖 버전·응답코드 실패·늦은 응답 재현.
             /// </summary>
+            /// <param name="createClient">RTMS 클라이언트 만들기(생략하면 운영 시간 제한의 <c>new RtmsClient(baseUrl)</c>) — 시간 초과 검사는 짧은 제한을 넘긴다(8차 계약 C29).</param>
             internal ServiceContext(string baseUrl, FakeReaderFirmwareEndpointScenario scenario, Func<string?> loadKioskId, int readerNumber = 1,
-                ReaderFirmwareConfirmHolder? holder = null, Func<int, ReaderVersionReadResult, ReaderVersionReadResult>? versionTransform = null)
+                ReaderFirmwareConfirmHolder? holder = null, Func<int, ReaderVersionReadResult, ReaderVersionReadResult>? versionTransform = null,
+                Func<RtmsClient>? createClient = null)
             {
                 Clock = new VirtualClock();
                 _ownsHolder = holder is null;
                 Holder = holder ?? new ReaderFirmwareConfirmHolder();
                 var fake = new FakeReaderFirmwareEndpoint(scenario, Clock.Delay, responseLatency: TimeSpan.FromMilliseconds(200), timeoutLatency: TimeSpan.FromSeconds(3));
                 Endpoint = new RecordingEndpoint(fake, versionTransform);
-                Service = new ReaderFirmwareUpdateService(readerNumber, Endpoint, () => new RtmsClient(baseUrl), loadKioskId, new ReaderFirmwareUpdateOptions
+                Service = new ReaderFirmwareUpdateService(readerNumber, Endpoint, createClient ?? (() => new RtmsClient(baseUrl)), loadKioskId, new ReaderFirmwareUpdateOptions
                 {
                     Clock = Clock,
                     ConfirmRetryDelays = new[] { TimeSpan.Zero, TimeSpan.FromMilliseconds(50) },

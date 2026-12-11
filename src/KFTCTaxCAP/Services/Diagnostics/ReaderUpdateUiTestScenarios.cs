@@ -5,6 +5,7 @@ using System.Threading;
 using System.Threading.Tasks;
 using KFTCTaxCAP.Services.Reader;
 using KFTCTaxCAP.Services.Settings;
+using KFTCTaxCAP.Services.Update;
 using KFTCTaxCAP.ViewModels;
 using KFTCTaxCAP.ViewModels.Alerts;
 using KFTCTaxCAP.ViewModels.ReaderUpdate;
@@ -55,6 +56,8 @@ internal static class ReaderUpdateUiTestScenarios
         Run("R5 창 상태", WindowStates);
         Run("R6 입력 검증", InputValidation);
         Run("R7 업데이트 흐름(성공 → 재조회)", UpdateSuccessFlow);
+        Run("R7b 하향 성공 알림(정보 줄 주황 보조 문구)", DowngradeSuccessAlert);
+        Run("R7c 내역 상세 원문 그대로(계약 C27)", DetailLinesVerbatim);
         Run("R8 확인창 아니요·하향 문구", ConfirmQuestions);
         Run("R9 진행 카드 취소(내려받기)", CancelDuringDownload);
         Run("R10 진행 카드 취소 불가(전송)", CancelIgnoredDuringTransfer);
@@ -64,6 +67,7 @@ internal static class ReaderUpdateUiTestScenarios
         Run("R14 성공 뒤 재조회 실패(리더기 재확인)", RefreshAfterSuccessFailure);
         Run("R15 재부팅 대기(반복 CKMOD)", RestartWaitPolling);
         Run("R16 재부팅 대기 시간 초과 → 창 안 오류·다시 시도", RestartNoResponseFlow);
+        Run("R17 서버 연결 실패 문구(계약 C29)", NetworkFailureTexts);
 
         bool all = _failed == 0;
         FileLogger.Info($"{Prefix} [Phase55] 완료 — " + string.Join(", ", results.Select(r => $"{r.name.Split(' ')[0]}={(r.ok ? "통과" : "실패")}")) +
@@ -339,9 +343,12 @@ internal static class ReaderUpdateUiTestScenarios
         var cases = new (string input, ReaderUpdateInputStatus status, UpdateInputMessageKind kind, string message, bool canUpdate)[]
         {
             ("", ReaderUpdateInputStatus.Empty, UpdateInputMessageKind.Error, ReaderUpdateMessages.InputEmpty, false),
-            ("9999", ReaderUpdateInputStatus.NotInList, UpdateInputMessageKind.Error, ReaderUpdateMessages.InputNotInList, false),
-            ("1.2.0", ReaderUpdateInputStatus.NotInList, UpdateInputMessageKind.Error, ReaderUpdateMessages.InputNotInList, false),
-            ("1100", ReaderUpdateInputStatus.SameAsCurrent, UpdateInputMessageKind.Error, ReaderUpdateMessages.InputSameAsCurrent, false), // 내역에 없어도 현재와 같음이 먼저
+            ("9999", ReaderUpdateInputStatus.AboveLatest, UpdateInputMessageKind.Error, "최신 버전(1200)보다 높은 버전은 입력할 수 없습니다.", false),
+            ("1.2.0", ReaderUpdateInputStatus.InvalidFormat, UpdateInputMessageKind.Error, ReaderUpdateMessages.InputInvalidFormat, false),
+            ("12a4", ReaderUpdateInputStatus.InvalidFormat, UpdateInputMessageKind.Error, ReaderUpdateMessages.InputInvalidFormat, false),
+            ("100", ReaderUpdateInputStatus.InvalidFormat, UpdateInputMessageKind.Error, ReaderUpdateMessages.InputInvalidFormat, false),
+            ("1100", ReaderUpdateInputStatus.SameAsCurrent, UpdateInputMessageKind.Error, ReaderUpdateMessages.InputSameAsCurrent, false),
+            ("0900", ReaderUpdateInputStatus.Downgrade, UpdateInputMessageKind.Warning, "현재(1100)보다 이전 버전입니다. 업데이트를 누르면 한 번 더 확인합니다.", true), // 서버 내역에 없는 하향도 허용(C25 — 서버가 ③에서 판정)
             ("1050", ReaderUpdateInputStatus.Downgrade, UpdateInputMessageKind.Warning, "현재(1100)보다 이전 버전입니다. 업데이트를 누르면 한 번 더 확인합니다.", true),
             ("1200", ReaderUpdateInputStatus.Latest, UpdateInputMessageKind.Info, "최신 버전(1200)으로 업데이트합니다.", true),
             ("1180", ReaderUpdateInputStatus.Upgrade, UpdateInputMessageKind.Info, "1180으로 업데이트합니다. 최신 버전은 1200입니다.", true),
@@ -419,11 +426,61 @@ internal static class ReaderUpdateUiTestScenarios
             $"시작={p.CancelEnabledAtStart} 끝={p.ProgressVm?.CanCancel}");
         Check(n, "진행 카드 마지막 단계 = 버전 확인", p.ProgressVm?.Steps.Take(3).All(s => s.IsDone) == true && p.ProgressVm.Steps[3].IsCurrent,
             string.Join(",", p.ProgressVm?.Steps.Select(s => s.State.ToString()) ?? Array.Empty<string>()));
-        Check(n, "성공 알림 문구", p.Alerts.Single().Text == "업데이트 완료\n리더기 1 펌웨어를 1200으로\n업데이트했습니다.", p.Alerts.Single().Text.Replace("\n", "\\n"));
+        // 계약 C26 — 제목 + 정보 줄(모델 / 이전 버전 / 현재 버전), 상향은 보조 문구 없음, "리더기 N" 없음.
+        Check(n, "성공 알림 — 제목·정보 줄(상향 1100 → 1200)",
+            p.Alerts.Single().Text == "리더기 펌웨어 업데이트 완료"
+            && InfoRowsText(p.Alerts.Single()) == "모델=KFTC-IC1000|이전 버전=1100|현재 버전=1200",
+            $"\"{p.Alerts.Single().Text}\" [{InfoRowsText(p.Alerts.Single())}]");
         Check(n, "성공 뒤 재조회 — CKMOD + ①②, 칩 현재 1200, 최신 상태, 닫기 허용", p.Service.CheckCalls == 2 && p.Service.VersionCalls == 2 && p.Vm.CurrentVersionText == "1200"
                                                                  && p.Vm.State == ReaderUpdateWindowState.UpToDate && p.Vm.IsCloseAllowed,
             $"CKMOD={p.Service.CheckCalls} ①②={p.Service.VersionCalls} 현재={p.Vm.CurrentVersionText} {p.Vm.State}");
     }
+
+    /// <summary>계약 C26 — 하향 성공 알림: 이전 버전 = 업데이트 전 F/W, 현재 버전 옆 주황(Warning) "(이전 버전으로 되돌림)".</summary>
+    private static void DowngradeSuccessAlert()
+    {
+        const string n = "R7b";
+        Probe p = new Probe(FakeReaderFirmwareScenario.UpToDate).Load();
+        p.Vm.InputText = "1150";
+        p.Update();
+        AlertMessage? a = p.Alerts.SingleOrDefault();
+        Check(n, "하향 성공 알림 — 제목·정보 줄(1200 → 1150)·주황 보조 문구",
+            a is { Kind: AlertKind.Success } && a.Text == "리더기 펌웨어 업데이트 완료"
+            && InfoRowsText(a) == "모델=KFTC-IC1000|이전 버전=1200|현재 버전=1150(이전 버전으로 되돌림)/Warning",
+            $"{a?.Kind} \"{a?.Text}\" [{(a is null ? "" : InfoRowsText(a))}]");
+        Check(n, "하향 성공 뒤 재조회 — 칩 현재 1150", p.Vm.CurrentVersionText == "1150", p.Vm.CurrentVersionText);
+    }
+
+    /// <summary>
+    /// 계약 C27 — 내역 상세는 서버 원문 그대로: 머리 기호(□·-·•·*)를 떼지 않고, 줄 앞 들여쓰기를 남기고, 탭은 공백 4칸, 줄 끝 공백·공백만 있는 줄은 버린다.
+    /// 보안 정리(제어 문자 → 공백, 200자 + …)는 그대로.
+    /// </summary>
+    private static void DetailLinesVerbatim()
+    {
+        const string n = "R7c";
+        var real = new ReaderUpdateEntryViewModel("1008", "요약", FakeReaderFirmwareUpdateService.RealServerDetailSample, false);
+        const string expectedReal = "□ 특정 해외카드 리딩 오류 수정|   - 9F02 AmountAuthN 거래금액 설정 오류 수정|   - ATR 버퍼사이즈 늘림"
+                                    + "|□ IC거래완료 처리중 카드삽입 여부 확인 로직 수정|   (삽입 여부 부분 구간 추가)|□ ACN암호화 기능 추가";
+        Check(n, "실서버 1008 원문 — □ 유지·3칸 들여쓰기 유지·줄 끝 공백만 버림", string.Join("|", real.DetailLines) == expectedReal,
+            string.Join("|", real.DetailLines).Replace(" ", "·"));
+
+        var sym = new ReaderUpdateEntryViewModel("1008", "요약", "- 대시\r\n• 점\r\n* 별\r\n\t탭 들여쓰기\r\n   \r\n\r\n제어\u0001문자", false);
+        Check(n, "머리 기호 떼지 않음·탭 → 공백 4칸·빈 줄 버림·제어 문자 → 공백",
+            string.Join("|", sym.DetailLines) == "- 대시|• 점|* 별|    탭 들여쓰기|제어 문자" && !sym.DetailLines.Any(l => l.Any(char.IsControl)),
+            string.Join("|", sym.DetailLines).Replace(" ", "·"));
+
+        var lng = new ReaderUpdateEntryViewModel("1008", "요약", "   " + new string('가', 250), false);
+        string d0 = lng.DetailLines.FirstOrDefault() ?? "";
+        Check(n, "긴 줄 200자 + …(들여쓰기 포함)", d0.Length == 201 && d0.StartsWith("   가", StringComparison.Ordinal) && d0.EndsWith("…", StringComparison.Ordinal), $"{d0.Length}자");
+
+        Probe p = new Probe(FakeReaderFirmwareScenario.Normal).Load();
+        Check(n, "가짜 서비스 Normal 최신 카드 상세 = 실서버 원문", p.Vm.LatestEntry is { } e && string.Join("|", e.DetailLines) == expectedReal,
+            p.Vm.LatestEntry is null ? "없음" : string.Join("|", p.Vm.LatestEntry.DetailLines));
+    }
+
+    /// <summary>정보 줄을 비교용 한 줄로 — "이름=값(보조)/종류"(보조 문구가 없으면 값까지만).</summary>
+    private static string InfoRowsText(AlertMessage m) =>
+        string.Join("|", m.InfoRows.Select(r => r.HasNote ? $"{r.Name}={r.Value}{r.Note}/{r.NoteKind}" : $"{r.Name}={r.Value}"));
 
     private static void ConfirmQuestions()
     {
@@ -688,5 +745,149 @@ internal static class ReaderUpdateUiTestScenarios
         Check(n, "다시 시도 성공 → 현재 1200, 최신 상태, ①② 다시 조회",
             p.Vm.State == ReaderUpdateWindowState.UpToDate && p.Vm.CurrentVersionText == "1200" && p.Service.VersionCalls == 2,
             $"{p.Vm.State} 현재={p.Vm.CurrentVersionText} ①②={p.Service.VersionCalls}");
+    }
+
+    // ===================== ④ 서버 연결 실패 문구(계약 C29, Phase 58 실기 F1) =====================
+
+    /// <summary>
+    /// 실제 서비스(<see cref="ReaderFirmwareUpdateService"/>) × 가짜 리더기 엔드포인트 × 프로세스 안 가짜 RTMS로 RTMS 결과 종류별 화면 문구를 본다 —
+    /// 연결 끊김(<c>NetworkError</c>)·시간 초과(<c>Timeout</c>, 응답하지 않는 루프백 포트 + 짧은 제한) → 앱 업데이트 창과 같은 연결 실패 문구,
+    /// 서버 거절(<c>Rejected</c>) → 지금처럼 응답 메시지·코드. 창 안 오류 블록(①②)과 업데이트 중 ①③ 실패 알림 둘 다.
+    /// </summary>
+    private static void NetworkFailureTexts()
+    {
+        const string n = "R17";
+        Check(n, "문구는 앱 업데이트와 같은 문자열", ReaderUpdateMessages.NetworkErrorMessage == UpdateMessages.NetworkErrorMessage
+                                            && ReaderUpdateMessages.NetworkErrorBody == UpdateMessages.NetworkErrorTitleLine
+                                            && ReaderUpdateMessages.NetworkErrorHint == UpdateMessages.NetworkErrorHintLine
+                                            && ReaderUpdateMessages.DownloadNetworkErrorAlert == "펌웨어를 받지 못했습니다\n" + UpdateMessages.NetworkErrorMessage,
+            ReaderUpdateMessages.DownloadNetworkErrorAlert.Replace("\n", "\\n"));
+
+        using var server = InProcessRtmsServer.Start();
+
+        // ---- ①② 버전 조회 실패 → 창 안 오류 블록 ----
+        server.Token = InProcessRtmsServer.TokenMode.Drop;
+        RealProbe drop = RealProbe.Create(server.BaseUrl);
+        drop.Vm.LoadAsync().GetAwaiter().GetResult();
+        Check(n, "① 연결 끊김(NetworkError) → 오류 블록 제목 그대로·본문 \"서버에 연결하지 못했습니다.\"·안내 네트워크·코드 없음",
+            IsNetworkBlock(drop.Vm), BlockText(drop.Vm));
+        drop.Dispose();
+
+        using (var silent = SilentListener.Start())
+        {
+            RealProbe timeout = RealProbe.Create(silent.BaseUrl, shortTimeout: true);
+            timeout.Vm.LoadAsync().GetAwaiter().GetResult();
+            Check(n, "① 시간 초과(Timeout) → 같은 연결 실패 블록", IsNetworkBlock(timeout.Vm), BlockText(timeout.Vm));
+
+            // 업데이트 중 ① 시간 초과 — 불러오기는 정상 서버, 업데이트 직전에 응답 없는 주소로 바꾼다.
+            server.Token = InProcessRtmsServer.TokenMode.Ok;
+            RealProbe upTimeout = RealProbe.Create(server.BaseUrl, shortTimeout: true);
+            upTimeout.Vm.LoadAsync().GetAwaiter().GetResult();
+            upTimeout.BaseUrl = silent.BaseUrl;
+            upTimeout.Update();
+            AlertMessage? a = upTimeout.Alerts.SingleOrDefault();
+            Check(n, "업데이트 중 ① 시간 초과 → Error 알림 \"펌웨어를 받지 못했습니다\" + 연결 실패 문구",
+                a is { Kind: AlertKind.Error } && a.Text == ReaderUpdateMessages.DownloadNetworkErrorAlert, $"{upTimeout.State} {a?.Kind} \"{a?.Text.Replace("\n", "\\n")}\"");
+            upTimeout.Dispose();
+            timeout.Dispose();
+        }
+
+        server.Token = InProcessRtmsServer.TokenMode.Reject;
+        RealProbe reject = RealProbe.Create(server.BaseUrl);
+        reject.Vm.LoadAsync().GetAwaiter().GetResult();
+        Check(n, "① 서버 거절(Rejected 900) → 지금처럼 \"서버 응답: 900\" + 응답 메시지, 안내 \"잠시 후 다시 시도해 주세요.\"",
+            reject.Vm.State == ReaderUpdateWindowState.LoadFailed && reject.Vm.ErrorTitle == ReaderUpdateMessages.ServerErrorTitle
+            && reject.Vm.ErrorCode == "900" && reject.Vm.ErrorCodeLabel == ReaderUpdateMessages.ServerCodeLabel
+            && reject.Vm.ErrorHint == ReaderUpdateMessages.ServerErrorHint && reject.Vm.ErrorMessage != ReaderUpdateMessages.NetworkErrorBody,
+            BlockText(reject.Vm));
+        reject.Dispose();
+
+        // ---- 업데이트 중 ①③ 실패 → 알림 ----
+        foreach ((string label, Action<InProcessRtmsServer> arrange, bool network) in new (string, Action<InProcessRtmsServer>, bool)[]
+                 {
+                     ("① 연결 끊김", s => s.Token = InProcessRtmsServer.TokenMode.Drop, true),
+                     ("③ 연결 끊김", s => s.Download = InProcessRtmsServer.DownloadMode.Drop, true),
+                     ("③ 서버 거절 320", s => s.Download = InProcessRtmsServer.DownloadMode.Reject320, false),
+                 })
+        {
+            server.Token = InProcessRtmsServer.TokenMode.Ok;
+            server.Download = InProcessRtmsServer.DownloadMode.Ok;
+            RealProbe p = RealProbe.Create(server.BaseUrl);
+            p.Vm.LoadAsync().GetAwaiter().GetResult();
+            arrange(server);
+            p.Update();
+            AlertMessage? a = p.Alerts.SingleOrDefault();
+            bool ok = network
+                ? a is { Kind: AlertKind.Error } && a.Text == ReaderUpdateMessages.DownloadNetworkErrorAlert
+                : a is { Kind: AlertKind.Error } && a.Text.StartsWith("펌웨어를 받지 못했습니다\n", StringComparison.Ordinal)
+                  && a.Text.EndsWith("\n(응답코드 320)", StringComparison.Ordinal) && !a.Text.Contains(UpdateMessages.NetworkErrorTitleLine);
+            Check(n, network ? $"업데이트 중 {label} → 연결 실패 알림" : $"업데이트 중 {label} → 지금처럼 응답 메시지·코드 알림",
+                ok && p.Vm.IsCloseAllowed && p.Vm.InputText == "1008", $"{p.State} {a?.Kind} \"{a?.Text.Replace("\n", "\\n")}\"");
+            p.Dispose();
+        }
+        server.Token = InProcessRtmsServer.TokenMode.Ok;
+        server.Download = InProcessRtmsServer.DownloadMode.Ok;
+
+        // 형식 오류(서버가 답했지만 respCode를 못 읽음)는 연결 실패가 아니다 — 플래그 없는 결과는 지금 문구 그대로.
+        Check(n, "연결 실패 아님(형식 오류 → 플래그 없음) — ①② 문구·③ 내려받기 실패 문구 그대로",
+            ReaderUpdateMessages.ForOutcome(ReaderFirmwareUpdateOutcome.Of(ReaderFirmwareUpdateOutcomeKind.DownloadFailed))!.StartsWith("펌웨어 파일을 내려받지 못했습니다\n", StringComparison.Ordinal)
+            && ReaderUpdateMessages.ForOutcome(ReaderFirmwareUpdateOutcome.ServerError(null, null))!.Contains(ReaderUpdateMessages.ServerErrorWithoutMessage),
+            "Of(DownloadFailed) / ServerError(null)");
+    }
+
+    private static bool IsNetworkBlock(ReaderUpdateWindowViewModel vm) =>
+        vm.State == ReaderUpdateWindowState.LoadFailed && vm.ShowsErrorBlock && vm.ErrorTitle == ReaderUpdateMessages.ServerErrorTitle
+        && vm.ErrorMessage == UpdateMessages.NetworkErrorTitleLine && vm.ErrorHint == UpdateMessages.NetworkErrorHintLine
+        && !vm.HasErrorCode && vm.ErrorCodeLabel.Length == 0 && vm.RetryCommand.CanExecute(null);
+
+    private static string BlockText(ReaderUpdateWindowViewModel vm) =>
+        $"{vm.State} 제목={vm.ErrorTitle} 라벨={vm.ErrorCodeLabel} 코드={vm.ErrorCode ?? "-"} 본문={vm.ErrorMessage} 안내={vm.ErrorHint}";
+
+    /// <summary>실제 서비스 + 가짜 리더기(SDR 1006) + 지정 RTMS 주소. 업데이트 직전에 <see cref="BaseUrl"/>을 바꿀 수 있다.</summary>
+    private sealed class RealProbe : IDisposable
+    {
+        private ReaderFirmwareServiceSelfTest.ServiceContext _ctx = null!;
+
+        internal string BaseUrl { get; set; } = string.Empty;
+        internal ReaderUpdateWindowViewModel Vm { get; private set; } = null!;
+        internal List<AlertMessage> Alerts { get; } = new();
+        internal string State => Vm.State.ToString();
+
+        internal static RealProbe Create(string baseUrl, bool shortTimeout = false)
+        {
+            var p = new RealProbe { BaseUrl = baseUrl };
+            TimeSpan limit = shortTimeout ? TimeSpan.FromMilliseconds(800) : RtmsClient.DefaultRequestTimeout;
+            p._ctx = new ReaderFirmwareServiceSelfTest.ServiceContext(baseUrl, FakeReaderFirmwareEndpointScenario.NormalSdr, () => ReaderFirmwareServiceSelfTest.KioskId,
+                createClient: () => new RtmsClient(p.BaseUrl, limit, shortTimeout ? limit : RtmsClient.DefaultNoProgressTimeout, RtmsClient.DefaultMaxDownloadBytes));
+            ReaderFirmwareInfo info = p._ctx.Service.CheckReaderAsync(CancellationToken.None).GetAwaiter().GetResult().Info
+                                      ?? throw new InvalidOperationException("가짜 CKMOD 정보 없음");
+            p.Vm = new ReaderUpdateWindowViewModel(p._ctx.Service, "COM 03", info, () => ReaderFirmwareServiceSelfTest.KioskId);
+            p.Vm.AlertRequested += (_, m) => p.Alerts.Add(m);
+            p.Vm.QuestionRequested += (_, e) => e.Accepted = true;
+            return p;
+        }
+
+        internal void Update() => Vm.UpdateCommand.ExecuteAsync(null).GetAwaiter().GetResult();
+
+        public void Dispose() => _ctx.Dispose();
+    }
+
+    /// <summary>연결은 받아 주지만(백로그) 아무것도 읽지도 답하지도 않는 루프백 포트 — RTMS 요청 시간 초과 재현.</summary>
+    private sealed class SilentListener : IDisposable
+    {
+        private readonly System.Net.Sockets.TcpListener _listener;
+
+        private SilentListener(System.Net.Sockets.TcpListener listener) => _listener = listener;
+
+        internal static SilentListener Start()
+        {
+            var listener = new System.Net.Sockets.TcpListener(System.Net.IPAddress.Loopback, 0);
+            listener.Start();
+            return new SilentListener(listener);
+        }
+
+        internal string BaseUrl => "http://127.0.0.1:" + ((System.Net.IPEndPoint)_listener.LocalEndpoint).Port;
+
+        public void Dispose() => _listener.Stop();
     }
 }

@@ -210,6 +210,8 @@ internal static class AlertFixedPhraseSelfTest
 
         ok &= RunUpdateResultNoticeCases();
 
+        ok &= RunInfoRowWidthCases();
+
         return ok;
     }
 
@@ -263,6 +265,54 @@ internal static class AlertFixedPhraseSelfTest
                         ? Measure(line.Text, family, FontWeights.Bold, titleSize)
                         : Measure(line.Text, family, FontWeights.Normal, bodySize);
                     ok &= CheckLine(line.Source, mode.Label, line.Role, line.Text, width, maxWidth, lengthUnknown: false, new List<string>());
+                }
+            }
+        });
+        return ok;
+    }
+
+    /// <summary>
+    /// 정보 줄(PRD §3.1, 8차 계약 C26) — 리더기 성공 알림(<see cref="ViewModels.ReaderUpdate.ReaderUpdateMessages.SuccessAlert"/>)의 제목과 정보 줄 폭.
+    /// 줄 폭 = 이름 열(가장 넓은 이름, 13 Regular) + 이름→값 간격(<c>AlertInfoValueMargin</c>) + 값(13 Bold) [+ 값→보조 간격(<c>AlertInfoNoteMargin</c>) + 보조(<c>AlertInfoNoteFontSize</c> Regular)].
+    /// 한도는 제목과 같은 텍스트 열 폭 272(정보 줄은 줄바꿈하지 않는다 — NoWrap). 모델명은 리더기 인증 식별번호 앞 12자리라 12자 대표값,
+    /// 버전은 4자리. 하향(보조 문구 있음)이 가장 넓다.
+    /// </summary>
+    private static bool RunInfoRowWidthCases()
+    {
+        const string representativeModel = "TS-KT-RA0002"; // 인증 식별번호(16) 앞 12자리 — H/W 모델명 최대 길이
+        var messages = new (string Source, AlertMessage Message)[]
+        {
+            ("ReaderUpdateMessages.SuccessAlert(상향)", ViewModels.ReaderUpdate.ReaderUpdateMessages.SuccessAlert(representativeModel, "1008", "1200", isDowngrade: false)),
+            ("ReaderUpdateMessages.SuccessAlert(하향)", ViewModels.ReaderUpdate.ReaderUpdateMessages.SuccessAlert(representativeModel, "1200", "1008", isDowngrade: true)),
+        };
+
+        bool ok = true;
+        RunOnUiThread(() =>
+        {
+            double valueGap = ((Thickness)Application.Current.FindResource("AlertInfoValueMargin")).Left;
+            double noteGap = ((Thickness)Application.Current.FindResource("AlertInfoNoteMargin")).Left;
+            double noteSize = (double)Application.Current.FindResource("AlertInfoNoteFontSize");
+            var fonts = new (string Label, Func<FontFamily> Family)[]
+            {
+                ("정보 줄 Pretendard", GetPretendardFontFamily),
+                ("정보 줄 Malgun Gothic", () => new FontFamily("Malgun Gothic")),
+            };
+
+            foreach (var font in fonts)
+            {
+                FontFamily family = font.Family();
+                foreach (var (source, message) in messages)
+                {
+                    ok &= CheckLine(source, font.Label, LineRole.Title, message.Text, MeasureTitle(message.Text, family), TitleMaxWidth, lengthUnknown: false, new List<string>());
+
+                    double nameColumn = message.InfoRows.Max(r => MeasureBody(r.Name, family));
+                    foreach (var row in message.InfoRows)
+                    {
+                        double width = nameColumn + valueGap + Measure(row.Value, family, FontWeights.Bold, 13);
+                        if (row.HasNote)
+                            width += noteGap + Measure(row.Note, family, FontWeights.Normal, noteSize);
+                        ok &= CheckLine($"{source} 정보 줄 \"{row.Name}\"", font.Label, LineRole.Body, row.ToCopyLine(), width, TitleMaxWidth, lengthUnknown: false, new List<string>());
+                    }
                 }
             }
         });
@@ -378,6 +428,8 @@ internal static class AlertFixedPhraseSelfTest
 
             // 8차 Phase 56 — 리더기 펌웨어 전송 중 트레이 종료 막기(docs/reader_update/development_plan.md 계약 C20 ①).
             new() { Source = "ReaderUpdateMessages.ExitBlockedDuringTransferMessage", Text = ViewModels.ReaderUpdate.ReaderUpdateMessages.ExitBlockedDuringTransferMessage },
+            // 8차 계약 C29(Phase 58 실기 F1) — 업데이트 중 ①③ 서버 연결 실패 알림("펌웨어를 받지 못했습니다" + 앱 업데이트와 같은 연결 실패 문구).
+            new() { Source = "ReaderUpdateMessages.DownloadNetworkErrorAlert", Text = ViewModels.ReaderUpdate.ReaderUpdateMessages.DownloadNetworkErrorAlert },
 
             // HomeViewModel 로그 전송 "준비 중" 안내는 버튼과 함께 제거(2026-11-11). 업데이트 "준비 중"은 Phase 48에서 제거(PRD §5.1).
 

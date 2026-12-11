@@ -140,12 +140,13 @@ namespace KFTCTaxCAP.Services.Reader
     /// <summary>결과(계약 C4) — 세 메서드가 같은 모양을 쓴다.</summary>
     internal sealed class ReaderFirmwareUpdateOutcome
     {
-        private ReaderFirmwareUpdateOutcome(ReaderFirmwareUpdateOutcomeKind kind, string? responseCode, string? message, string? detail)
+        private ReaderFirmwareUpdateOutcome(ReaderFirmwareUpdateOutcomeKind kind, string? responseCode, string? message, string? detail, bool isNetworkError = false)
         {
             Kind = kind;
             ResponseCode = responseCode;
             Message = message;
             Detail = detail;
+            IsNetworkError = isNetworkError;
         }
 
         internal ReaderFirmwareUpdateOutcomeKind Kind { get; }
@@ -171,8 +172,19 @@ namespace KFTCTaxCAP.Services.Reader
         internal static ReaderFirmwareUpdateOutcome ServerError(string? code, string? message, string? detail = null) =>
             new(ReaderFirmwareUpdateOutcomeKind.ServerError, code, message, detail);
 
+        /// <summary>
+        /// 서버에 연결하지 못함(RTMS 시간 초과·연결 불가 — <c>RtmsOutcomeKind.Timeout</c>/<c>NetworkError</c>, 계약 C29). 종류는 그대로 두고(①② 버전 조회 =
+        /// <see cref="ReaderFirmwareUpdateOutcomeKind.ServerError"/>, 업데이트 중 ①③ = <see cref="ReaderFirmwareUpdateOutcomeKind.DownloadFailed"/>)
+        /// <see cref="IsNetworkError"/>만 켠다 — 화면은 앱 업데이트 창과 같은 연결 실패 문구를 보인다.
+        /// </summary>
+        internal static ReaderFirmwareUpdateOutcome NetworkFailure(ReaderFirmwareUpdateOutcomeKind kind, string? detail = null) =>
+            new(kind, null, null, detail, isNetworkError: true);
+
+        /// <summary>서버에 연결하지 못한 실패(시간 초과·연결 불가, 계약 C29). 서버 거절·형식 오류는 false.</summary>
+        internal bool IsNetworkError { get; }
+
         public override string ToString() =>
-            Kind + (ResponseCode is null ? string.Empty : $" code={ResponseCode}") + (Detail is null ? string.Empty : $" ({Detail})");
+            Kind + (IsNetworkError ? " 연결 실패" : string.Empty) + (ResponseCode is null ? string.Empty : $" code={ResponseCode}") + (Detail is null ? string.Empty : $" ({Detail})");
     }
 
     /// <summary>`CKMOD` 결과(계약 C1). 성공이면 <see cref="Info"/>가 있다 — 'X' 미지원도 성공(정보는 있음, <see cref="ReaderFirmwareInfo.SupportsXmodem"/> false).</summary>

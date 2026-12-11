@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.Runtime.InteropServices;
 using System.Windows;
 using System.Windows.Interop;
@@ -25,7 +26,9 @@ public partial class AlertDialog
     /// <item><c>ShowInTaskbar</c> = 실제로 쓰는 owner가 없을 때만, <c>Title</c> = <paramref name="caption"/>(화면에는 안 그림).</item>
     /// </list>
     /// </summary>
-    public static AlertResult Show(Window? owner, string text, string caption, AlertKind kind, AlertButtons buttons = AlertButtons.OK)
+    /// <param name="infoRows">선택 정보 줄(PRD §3.1, 8차 계약 C26). null·빈 목록이면 예전과 똑같다.</param>
+    public static AlertResult Show(Window? owner, string text, string caption, AlertKind kind, AlertButtons buttons = AlertButtons.OK,
+        IReadOnlyList<AlertInfoRow>? infoRows = null)
     {
         var dispatcher = owner?.Dispatcher ?? Application.Current?.Dispatcher;
         if (dispatcher != null && !dispatcher.CheckAccess())
@@ -35,7 +38,7 @@ public partial class AlertDialog
             if (dispatcher.HasShutdownStarted)
                 return AlertBehavior.ResultForEscape(buttons);
 
-            return dispatcher.Invoke(() => ShowCore(owner, text, caption, kind, buttons));
+            return dispatcher.Invoke(() => ShowCore(owner, text, caption, kind, buttons, infoRows));
         }
 
         // CP1 L-2 — 넘길 Dispatcher가 없는 백그라운드(MTA) 스레드에서는 창을 만들 수 없다(STA 예외).
@@ -45,10 +48,14 @@ public partial class AlertDialog
             return AlertBehavior.ResultForEscape(buttons);
         }
 
-        return ShowCore(owner, text, caption, kind, buttons);
+        return ShowCore(owner, text, caption, kind, buttons, infoRows);
     }
 
-    private static AlertResult ShowCore(Window? owner, string text, string caption, AlertKind kind, AlertButtons buttons)
+    /// <summary>ViewModel이 올린 <see cref="AlertMessage"/>(정보 줄 포함)를 그대로 띄운다.</summary>
+    public static AlertResult Show(Window? owner, AlertMessage message, string caption, AlertButtons buttons = AlertButtons.OK) =>
+        Show(owner, message.Text, caption, message.Kind, buttons, message.InfoRows);
+
+    private static AlertResult ShowCore(Window? owner, string text, string caption, AlertKind kind, AlertButtons buttons, IReadOnlyList<AlertInfoRow>? infoRows)
     {
         var fallback = AlertBehavior.ResultForEscape(buttons);
 
@@ -65,7 +72,7 @@ public partial class AlertDialog
                 effectiveOwner = owner;
         }
 
-        var viewModel = new AlertDialogViewModel(text, kind, buttons);
+        var viewModel = new AlertDialogViewModel(text, kind, buttons, infoRows);
         var dialog = new AlertDialog(viewModel)
         {
             Title = caption ?? string.Empty,

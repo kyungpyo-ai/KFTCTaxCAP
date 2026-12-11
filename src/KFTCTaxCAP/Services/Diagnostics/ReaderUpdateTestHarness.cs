@@ -66,6 +66,7 @@ namespace KFTCTaxCAP.Services.Diagnostics
             Run("K 고유번호 없음(C21)", KioskIdCases);
             Run("H 전송 안내(C18)", TransferHintCases);
             Run("X 종료·포트 닫기 막기(C20)", ExitAndPortCases);
+            Run("B 전송 중 종료 경고창 정리(C28)", ExitWarningCleanupCases);
 
             bool screenOk = _failed == 0;
             FileLogger.Info($"{_prefix} 완료 — " + string.Join(", ", groups.Select(g => $"{g.name.Split(' ')[0]}={(g.ok ? "통과" : "실패")}")) +
@@ -184,6 +185,202 @@ namespace KFTCTaxCAP.Services.Diagnostics
             (string title, string body) = AlertTextSplitter.Split(ReaderUpdateMessages.ExitBlockedDuringTransferMessage);
             Check(n, "트레이 종료 막기 문구 — 제목 \"리더기 펌웨어를 업데이트하는 중입니다\", 본문 \"끝난 뒤 종료해 주세요.\"",
                 title == "리더기 펌웨어를 업데이트하는 중입니다" && body == "끝난 뒤 종료해 주세요.", $"{title} / {body}");
+        }
+
+        /// <summary>
+        /// C28(Phase 58 실기 B1) — 진행 카드가 떠 있는 동안 홈의 종료 막기(<c>HomeWindow.BlockExitIfFirmwareUpdating</c>, 운영 코드 그대로 반사 호출)가 띄운 경고창을
+        /// 누르지 않은 채 전송이 끝나면: 경고창이 저절로 닫히고 그 모달 대기(<c>_dispatcherFrame</c>)가 풀리며, 결과 알림이 뜨고, 업데이트 창을 닫으면 그 위
+        /// <c>ShowDialog</c>(리더기 설정 창 대역)까지 돌아와야 한다. 실제 창(가짜 서비스, 전송은 하네스가 끝낸다)을 띄워 확인한다 — 수정 전 코드에서는 경고창의
+        /// 프레임이 남아 마지막 두 검사가 실패한다(실패하면 프레임을 반사로 풀어 하네스 프로세스를 되살린다).
+        /// </summary>
+        private static void ExitWarningCleanupCases()
+        {
+            const string n = "B";
+            System.Windows.Application? app = System.Windows.Application.Current;
+            if (app is null)
+            {
+                Check(n, "WPF 앱 있음", false, "Application.Current 없음");
+                return;
+            }
+            System.Windows.Threading.Dispatcher d = app.Dispatcher;
+            T Ui<T>(Func<T> f) => d.Invoke(f);
+
+            Views.HomeWindow? home = null;
+            bool homeReady = WaitUntil(() => (home = Ui(() => app.Windows.OfType<Views.HomeWindow>().FirstOrDefault(w => w.IsLoaded))) is not null, TimeSpan.FromSeconds(30));
+            ReaderConnectionManager? connections = App.ReaderConnections;
+            MethodInfo? blockExit = typeof(Views.HomeWindow).GetMethod("BlockExitIfFirmwareUpdating", BindingFlags.Instance | BindingFlags.NonPublic);
+            if (!Check(n, "준비 — 홈 창·리더기 연결 관리자·종료 막기 함수", homeReady && connections is not null && blockExit is not null,
+                    $"홈={homeReady} 연결={connections is not null} 함수={blockExit is not null}"))
+                return;
+
+            var gate = new TaskCompletionSource<ReaderFirmwareUpdateResult>(TaskCreationOptions.RunContinuationsAsynchronously);
+            var service = new GatedService(new FakeReaderFirmwareUpdateService(1, FakeReaderFirmwareScenario.Normal, queryDelay: TimeSpan.Zero, stageDelay: TimeSpan.Zero), gate.Task);
+            ReaderFirmwareInfo info = service.CheckReaderAsync(CancellationToken.None).GetAwaiter().GetResult().Info
+                                      ?? throw new InvalidOperationException("가짜 CKMOD 정보 없음");
+            var vm = new ReaderUpdateWindowViewModel(service, "COM 03", info, () => ReaderFirmwareServiceSelfTest.KioskId);
+            vm.LoadAsync().GetAwaiter().GetResult();
+
+            var st = new CleanupState();
+            try
+            {
+                d.BeginInvoke(new Action(() =>
+                {
+                    var outer = new System.Windows.Window
+                    {
+                        Title = "하네스 C28 — 리더기 설정 창 대역", Width = 360, Height = 220, ShowInTaskbar = false,
+                        WindowStartupLocation = System.Windows.WindowStartupLocation.CenterScreen,
+                    };
+                    st.Outer = outer;
+                    outer.Loaded += (_, _) => outer.Dispatcher.BeginInvoke(new Action(() =>
+                    {
+                        var w = new Views.ReaderUpdate.ReaderUpdateWindow(vm) { Owner = outer, SkipLoadOnOpen = true };
+                        st.UpdateWindow = w;
+                        // 확인창(모달)은 하네스가 "예"로 대신 답한다 — 창이 단 처리기를 떼고 바로 수락.
+                        EventInfo question = typeof(ReaderUpdateWindowViewModel).GetEvent(nameof(ReaderUpdateWindowViewModel.QuestionRequested))!;
+                        MethodInfo viewHandler = typeof(Views.ReaderUpdate.ReaderUpdateWindow).GetMethod("ViewModel_QuestionRequested", BindingFlags.Instance | BindingFlags.NonPublic)!;
+                        question.RemoveEventHandler(vm, Delegate.CreateDelegate(question.EventHandlerType!, w, viewHandler));
+                        vm.QuestionRequested += (_, e) => e.Accepted = true;
+                        w.Loaded += (_, _) => w.Dispatcher.BeginInvoke(new Action(() => _ = vm.UpdateCommand.ExecuteAsync(null)));
+                        w.ShowDialog();
+                        st.UpdateReturned = true;
+                        outer.Close();
+                    }));
+                    outer.ShowDialog();
+                    st.OuterReturned = true;
+                }));
+
+                bool progressShown = WaitUntil(() => Ui(() => app.Windows.OfType<Views.ReaderUpdate.ReaderUpdateProgressWindow>().Any(w => w.IsVisible)), TimeSpan.FromSeconds(10));
+                if (!Check(n, "업데이트 창 → 확인 → 진행 카드 표시(전송 중)", progressShown, $"진행 카드={progressShown} 상태={vm.State}"))
+                    return;
+
+                // 홈 "프로그램 종료" = 운영 함수 그대로(전송 중 표시는 리더기1에 반사로 켬). 모달이라 UI 스레드에 넘기고 돌아오기를 기록한다.
+                SetXmodemRunning(connections!.Reader1, true);
+                d.BeginInvoke(new Action(() =>
+                {
+                    st.BlockResult = (bool)blockExit!.Invoke(home, null)!;
+                    st.BlockReturned = true;
+                }));
+
+                bool warned = WaitUntil(() => (st.Warning = Ui(() => app.Windows.OfType<Views.Dialogs.AlertDialog>()
+                    .FirstOrDefault(a => a.IsVisible && a.Owner is Views.ReaderUpdate.ReaderUpdateProgressWindow))) is not null, TimeSpan.FromSeconds(5));
+                string warningText = warned ? Ui(() => st.Warning!.ViewModel.Title + "\\n" + st.Warning.ViewModel.Body) : "-";
+                if (!Check(n, "종료 요청 → 진행 카드 위 Warning 경고창(문구 C20 ①)",
+                        warned && Ui(() => st.Warning!.ViewModel.Kind) == AlertKind.Warning && warningText == ReaderUpdateMessages.ExitBlockedDuringTransferMessage.Replace("\n", "\\n"),
+                        $"경고창={warned} {warningText}"))
+                    return;
+
+                // 전송 끝 — 경고창은 누르지 않는다.
+                SetXmodemRunning(connections.Reader1, false);
+                gate.TrySetResult(new ReaderFirmwareUpdateResult(ReaderFirmwareUpdateOutcome.Of(ReaderFirmwareUpdateOutcomeKind.TransferFailed, "하네스 C28 — 전송 실패")));
+
+                bool resultShown = WaitUntil(() => (st.ResultAlert = Ui(() => app.Windows.OfType<Views.Dialogs.AlertDialog>()
+                    .FirstOrDefault(a => a.IsVisible && ReferenceEquals(a.Owner, st.UpdateWindow)))) is not null, TimeSpan.FromSeconds(5));
+                bool warningGone = Ui(() => !st.Warning!.IsVisible && !app.Windows.OfType<Views.Dialogs.AlertDialog>().Contains(st.Warning));
+                bool frameReleased = Ui(() => DialogFrame(st.Warning!) is null);
+                bool progressGone = Ui(() => !app.Windows.OfType<Views.ReaderUpdate.ReaderUpdateProgressWindow>().Any());
+                Check(n, "전송 끝 → 진행 카드·경고창 닫힘, 경고창 모달 대기 해제(_dispatcherFrame 없음)",
+                    warningGone && frameReleased && progressGone, $"경고창 닫힘={warningGone} 대기 해제={frameReleased} 진행 카드 닫힘={progressGone}");
+                string resultText = resultShown ? Ui(() => st.ResultAlert!.ViewModel.Kind + ":" + st.ResultAlert.ViewModel.Title) : "-";
+                Check(n, "결과 알림(Error \"리더기로 펌웨어를 보내지 못했습니다\") 업데이트 창 위에 정상 표시",
+                    resultShown && resultText == "Error:리더기로 펌웨어를 보내지 못했습니다", resultText);
+
+                if (resultShown)
+                    Ui(() => { st.ResultAlert!.Close(); return 0; });
+                bool blockBack = WaitUntil(() => Ui(() => st.BlockReturned), TimeSpan.FromSeconds(3));
+                Check(n, "결과 알림 닫음 → 종료 막기 함수 복귀(true = 종료 안 함), 앱 계속 실행",
+                    blockBack && Ui(() => st.BlockResult) && !d.HasShutdownStarted && Ui(() => home!.IsLoaded), $"복귀={blockBack} 결과={st.BlockResult}");
+
+                Ui(() => { st.UpdateWindow?.Close(); return 0; });
+                bool updateBack = WaitUntil(() => Ui(() => st.UpdateReturned && st.OuterReturned), TimeSpan.FromSeconds(5));
+                Check(n, "업데이트 창 닫음 → 업데이트 창 ShowDialog 복귀 → 설정 창 대역 ShowDialog 복귀(모달 대기 남지 않음)",
+                    updateBack, $"업데이트 창 복귀={st.UpdateReturned} 설정 창 복귀={st.OuterReturned}");
+            }
+            finally
+            {
+                SetXmodemRunning(connections!.Reader1, false);
+                gate.TrySetResult(new ReaderFirmwareUpdateResult(ReaderFirmwareUpdateOutcome.Of(ReaderFirmwareUpdateOutcomeKind.Cancelled)));
+                Rescue(d, st);
+            }
+        }
+
+        /// <summary>실패해 남은 창·프레임 정리 — 경고창 프레임이 남았으면 반사로 풀고(수정 전 고장 상태) 남은 창을 닫는다. 정상 경로면 아무 일 없음.</summary>
+        private static void Rescue(System.Windows.Threading.Dispatcher d, CleanupState st)
+        {
+            if (st.OuterReturned)
+                return;
+            FileLogger.Warn($"{SelfPrefix} [화면·종료] [B] 남은 창·모달 대기 정리");
+            try
+            {
+                d.Invoke(() =>
+                {
+                    if (st.Warning is not null && DialogFrame(st.Warning) is System.Windows.Threading.DispatcherFrame frame)
+                        frame.Continue = false;
+                    st.ResultAlert?.Close();
+                });
+                d.Invoke(() => st.UpdateWindow?.Close());
+                WaitUntil(() => d.Invoke(() => st.UpdateReturned), TimeSpan.FromSeconds(3));
+                d.Invoke(() => { if (!st.OuterReturned) st.Outer?.Close(); });
+                WaitUntil(() => d.Invoke(() => st.OuterReturned), TimeSpan.FromSeconds(3));
+            }
+            catch (Exception ex)
+            {
+                FileLogger.Warn($"{SelfPrefix} [화면·종료] [B] 정리 실패 — {ex.GetType().Name}: {ex.Message}");
+            }
+        }
+
+        /// <summary>WPF <c>Window._dispatcherFrame</c>(모달 대기 프레임 — <c>DoDialogHide</c>가 null로 만든다).</summary>
+        private static System.Windows.Threading.DispatcherFrame? DialogFrame(System.Windows.Window window) =>
+            typeof(System.Windows.Window).GetField("_dispatcherFrame", BindingFlags.Instance | BindingFlags.NonPublic)?.GetValue(window) as System.Windows.Threading.DispatcherFrame;
+
+        private static bool WaitUntil(Func<bool> condition, TimeSpan timeout)
+        {
+            var sw = System.Diagnostics.Stopwatch.StartNew();
+            while (sw.Elapsed < timeout)
+            {
+                if (condition())
+                    return true;
+                Thread.Sleep(50);
+            }
+            return condition();
+        }
+
+        private sealed class CleanupState
+        {
+            internal System.Windows.Window? Outer;
+            internal Views.ReaderUpdate.ReaderUpdateWindow? UpdateWindow;
+            internal Views.Dialogs.AlertDialog? Warning;
+            internal Views.Dialogs.AlertDialog? ResultAlert;
+            internal bool UpdateReturned;
+            internal bool OuterReturned;
+            internal bool BlockReturned;
+            internal bool BlockResult;
+        }
+
+        /// <summary>①②·CKMOD는 가짜 서비스, 업데이트는 전송 단계를 알린 뒤 하네스가 결과를 줄 때까지 기다린다.</summary>
+        private sealed class GatedService : IReaderFirmwareUpdateService
+        {
+            private readonly IReaderFirmwareUpdateService _inner;
+            private readonly Task<ReaderFirmwareUpdateResult> _gate;
+
+            internal GatedService(IReaderFirmwareUpdateService inner, Task<ReaderFirmwareUpdateResult> gate)
+            {
+                _inner = inner;
+                _gate = gate;
+            }
+
+            public int ReaderNumber => _inner.ReaderNumber;
+
+            public Task<ReaderFirmwareInfoResult> CheckReaderAsync(CancellationToken ct) => _inner.CheckReaderAsync(ct);
+
+            public Task<ReaderFirmwareVersionsResult> GetVersionsAsync(CancellationToken ct) => _inner.GetVersionsAsync(ct);
+
+            public Task<ReaderFirmwareInfoResult> WaitForReaderAsync(CancellationToken ct) => _inner.WaitForReaderAsync(ct);
+
+            public async Task<ReaderFirmwareUpdateResult> UpdateAsync(string targetVersion, IProgress<ReaderFirmwareUpdateProgress>? progress, CancellationToken ct)
+            {
+                progress?.Report(new ReaderFirmwareUpdateProgress(ReaderFirmwareUpdateStage.Transferring, 0, 100));
+                return await _gate;
+            }
         }
 
         private static void SetXmodemRunning(ReaderService reader, bool running)
@@ -507,7 +704,7 @@ namespace KFTCTaxCAP.Services.Diagnostics
             }
         }
 
-        private static void Check(string group, string name, bool ok, string? detail)
+        private static bool Check(string group, string name, bool ok, string? detail)
         {
             if (ok)
                 _passed++;
@@ -518,6 +715,7 @@ namespace KFTCTaxCAP.Services.Diagnostics
                 FileLogger.Info(line);
             else
                 FileLogger.Error(line);
+            return ok;
         }
     }
 }

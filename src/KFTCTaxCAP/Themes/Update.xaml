@@ -127,20 +127,13 @@
         </Setter>
     </Style>
 
-    <!-- 상세 한 줄(글머리 점 + 글) — 서버 머리표는 ViewModel이 뗀다 -->
+    <!-- 상세 한 줄 — 서버 progDetail 원문 그대로(머리 기호·줄 앞 들여쓰기 유지, 글머리 점 없음 — 계약 C27, 사용자 확정 2026-12-11).
+         TextBlock.Text는 줄 앞 공백을 그대로 그린다. 앱 업데이트·리더기 업데이트 창이 같이 쓴다. -->
     <DataTemplate x:Key="UpdateDetailLineTemplate">
-        <Grid>
-            <Grid.ColumnDefinitions>
-                <ColumnDefinition Width="Auto"/>
-                <ColumnDefinition Width="*"/>
-            </Grid.ColumnDefinitions>
-            <Ellipse Width="{StaticResource UpdateItemBulletSize}" Height="{StaticResource UpdateItemBulletSize}"
-                     Margin="{StaticResource UpdateItemBulletMargin}" VerticalAlignment="Top" Fill="{StaticResource AlertBodyTextBrush}"/>
-            <TextBlock Grid.Column="1" Text="{Binding}" TextWrapping="Wrap"
-                       FontFamily="{StaticResource PretendardFontFamily}" FontSize="{StaticResource UpdateItemDetailFontSize}"
-                       LineHeight="{StaticResource UpdateItemDetailLineHeight}" LineStackingStrategy="BlockLineHeight"
-                       Foreground="{StaticResource AlertBodyTextBrush}"/>
-        </Grid>
+        <TextBlock Text="{Binding}" TextWrapping="Wrap"
+                   FontFamily="{StaticResource PretendardFontFamily}" FontSize="{StaticResource UpdateItemDetailFontSize}"
+                   LineHeight="{StaticResource UpdateItemDetailLineHeight}" LineStackingStrategy="BlockLineHeight"
+                   Foreground="{StaticResource AlertBodyTextBrush}"/>
     </DataTemplate>
 
     <!-- 펼친 카드 내용(버전 + 최신 배지 / 요약 줄바꿈 전부 / 상세 전부) — 최신 카드와 전체 내역 창 카드가 같이 쓴다. DataContext = 항목. -->

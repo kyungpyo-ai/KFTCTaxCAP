@@ -9,9 +9,9 @@ using KFTCTaxCAP.Views.Dialogs;
 namespace KFTCTaxCAP.Views.ReaderUpdate;
 
 /// <summary>
-/// <c>--reader-update-gallery [compact]</c>(개발 전용, docs/reader_update/development_plan.md 계약 C8·P55-4) — 리더기 업데이트 창 5개(불러오는 중·새 버전 3개·
-/// 새 버전 5개·최신·서버 오류) + 낮은 화면 흉내 1개(펼친 줄 자동 스크롤 확인용), 전체 내역 창 1개(한 카드 선택), 진행 카드 4단계(확인 · 내려받기 42% · 리더기 전송 62% · 버전 확인),
-/// 알림창 4개(창을 열기 전 리더기 확인의 XMODEM 미지원 Warning·리더기 응답 없음 Error, 업데이트 결과 성공·실패)를 가짜 서비스(<see cref="FakeReaderFirmwareUpdateService"/>,
+/// <c>--reader-update-gallery [compact]</c>(개발 전용, docs/reader_update/development_plan.md 계약 C8·P55-4) — 리더기 업데이트 창 6개(불러오는 중·새 버전 3개·
+/// 새 버전 5개·최신·서버 오류·서버 연결 실패(계약 C29)) + 낮은 화면 흉내 1개(펼친 줄 자동 스크롤 확인용), 전체 내역 창 1개(한 카드 선택), 진행 카드 4단계(확인 · 내려받기 42% · 리더기 전송 62% · 버전 확인),
+/// 알림창 7개(창을 열기 전 리더기 확인의 XMODEM 미지원 Warning·리더기 응답 없음 Error, 업데이트 결과 성공 상향·하향(계약 C26 정보 줄)·실패 전송·③ 연결 실패·③ 서버 거절(계약 C29))를 가짜 서비스(<see cref="FakeReaderFirmwareUpdateService"/>,
 /// 지연 0)로 한꺼번에 띄운다. DLL·리더기·서버를 부르지 않는다. XMODEM 미지원·리더기 응답 없음은 2026-12-09부터 창이 아니라 알림창이다(PRD §5.1).
 /// 배포본(KFTC_DISTRIBUTION)은 App이 진단 인자를 버리므로 이 경로에 오지 않는다. 앱 업데이트 갤러리(<c>UpdateGallery</c>)와 같은 배치 방식 — 업데이트 창은
 /// 화면 왼쪽부터 겹쳐, 진행 카드는 오른쪽에. 캡처는 창 핸들로 하나씩.
@@ -38,6 +38,7 @@ internal static class ReaderUpdateGallery
             ("새 버전 5개", FakeReaderFirmwareScenario.NormalManyVersions),
             ("최신", FakeReaderFirmwareScenario.UpToDate),
             ("서버 오류", FakeReaderFirmwareScenario.ServerError),
+            ("서버 연결 실패", FakeReaderFirmwareScenario.ServerNetworkError), // 계약 C29
         };
 
         for (int i = 0; i < windows.Length; i++)
@@ -122,27 +123,43 @@ internal static class ReaderUpdateGallery
         }
 
         // 알림창(운영과 같은 문구·종류 — 운영은 리더기 설정 창·업데이트 창 위 모달, 갤러리는 모달 없이 아래쪽 가운데에 나란히).
-        var alerts = new (string Name, string Text, AlertKind Kind)[]
+        // 성공은 계약 C26 정보 줄(모델 / 이전 버전 / 현재 버전) — 상향(1100 → 1200)·하향(1200 → 1050, 주황 보조 문구) 두 경우.
+        var alerts = new (string Name, AlertMessage Message)[]
         {
-            ("리더기 확인 XMODEM 미지원", ReaderUpdateMessages.NotSupportedAlert, AlertKind.Warning),
-            ("리더기 확인 응답 없음", ReaderUpdateMessages.ReaderCheckFailedAlert(ReaderFirmwareUpdateOutcome.Of(ReaderFirmwareUpdateOutcomeKind.ReaderNoResponse)), AlertKind.Error),
-            ("성공 1200", ReaderUpdateMessages.SuccessAlert(1, target), AlertKind.Success),
-            ("실패 전송", ReaderUpdateMessages.ForOutcome(ReaderFirmwareUpdateOutcome.Of(ReaderFirmwareUpdateOutcomeKind.TransferFailed))!, AlertKind.Error),
+            ("리더기 확인 XMODEM 미지원", new AlertMessage(AlertKind.Warning, ReaderUpdateMessages.NotSupportedAlert)),
+            ("리더기 확인 응답 없음", new AlertMessage(AlertKind.Error, ReaderUpdateMessages.ReaderCheckFailedAlert(ReaderFirmwareUpdateOutcome.Of(ReaderFirmwareUpdateOutcomeKind.ReaderNoResponse)))),
+            ("성공 상향 1100→1200", ReaderUpdateMessages.SuccessAlert(GalleryModelName, current, target, isDowngrade: false)),
+            ("성공 하향 1200→1050", ReaderUpdateMessages.SuccessAlert(GalleryModelName, target, "1050", isDowngrade: true)),
+            ("실패 전송", new AlertMessage(AlertKind.Error, ReaderUpdateMessages.ForOutcome(ReaderFirmwareUpdateOutcome.Of(ReaderFirmwareUpdateOutcomeKind.TransferFailed))!)),
+            // 계약 C29 — 업데이트 중 ①③ 연결 실패 / ③ 서버 거절(지금 문구).
+            ("실패 ③ 연결 실패", new AlertMessage(AlertKind.Error, ReaderUpdateMessages.ForOutcome(
+                ReaderFirmwareUpdateOutcome.NetworkFailure(ReaderFirmwareUpdateOutcomeKind.DownloadFailed, "갤러리"))!)),
+            ("실패 ③ 서버 거절", new AlertMessage(AlertKind.Error, ReaderUpdateMessages.ForOutcome(
+                ReaderFirmwareUpdateOutcome.ServerError("320", "프로그램 버전 정보 없음"))!)),
         };
+        const double alertPitch = 420; // 창 폭(카드 376 + 그림자 여백 64 = 440)보다 약간 좁게 — 그림자 여백끼리만 겹친다
+        const int alertsPerRow = 5;     // 넘치면 그 위 줄(C29로 7개)
+        int columns = Math.Min(alertsPerRow, alerts.Length);
+        double alertsLeft = workArea.Left + Math.Max(0, (workArea.Width - (columns - 1) * alertPitch - 440) / 2);
         for (int i = 0; i < alerts.Length; i++)
         {
-            var dialog = new AlertDialog(new AlertDialogViewModel(alerts[i].Text, alerts[i].Kind, AlertButtons.OK))
+            int column = i % alertsPerRow;
+            int row = i / alertsPerRow;
+            var dialog = new AlertDialog(new AlertDialogViewModel(alerts[i].Message.Text, alerts[i].Message.Kind, AlertButtons.OK, alerts[i].Message.InfoRows))
             {
                 Title = $"리더기 업데이트 알림창 — 갤러리 {alerts[i].Name}",
                 WindowStartupLocation = WindowStartupLocation.Manual,
                 ShowInTaskbar = true,
-                Left = workArea.Left + workArea.Width / 2 - 920 + i * 460,
-                Top = workArea.Bottom - 320,
+                Left = alertsLeft + column * alertPitch,
+                Top = workArea.Bottom - 320 - row * 300,
             };
             dialog.Loaded += (_, _) => dialog.ApplyKeepAllWrap(System.Windows.Media.VisualTreeHelper.GetDpi(dialog).PixelsPerDip);
             dialog.Show();
         }
     }
+
+    /// <summary>성공 알림 정보 줄의 모델 값 — 가짜 서비스 `CKMOD` 결과와 같은 값.</summary>
+    private const string GalleryModelName = "KFTC-IC1000";
 
     /// <summary>운영처럼 창을 열기 전에 `CKMOD`를 끝낸 결과(지연 0이라 바로 끝난다).</summary>
     private static ReaderFirmwareInfo CheckedInfo(FakeReaderFirmwareUpdateService service) =>

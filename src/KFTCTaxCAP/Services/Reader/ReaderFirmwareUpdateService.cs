@@ -553,23 +553,39 @@ namespace KFTCTaxCAP.Services.Reader
             }
         }
 
-        /// <summary>①② 실패(버전 조회) → 서버 오류. 서버가 응답했으면 코드·메시지, 아니면 코드 없음(화면은 "서버가 요청을 처리하지 못했습니다").</summary>
+        /// <summary>
+        /// ①② 실패(버전 조회) → 서버 오류. 서버가 응답했으면 코드·메시지, 연결 실패(시간 초과·연결 불가)면 <see cref="ReaderFirmwareUpdateOutcome.IsNetworkError"/>
+        /// (화면은 "서버에 연결하지 못했습니다" — 계약 C29), 형식 오류면 코드 없음(화면은 "서버가 요청을 처리하지 못했습니다").
+        /// </summary>
         private ReaderFirmwareUpdateOutcome ServerFailure(string api, RtmsOutcome outcome)
         {
             FileLogger.Warn(LogCategory.Reader, $"{Tag} {api} 실패 — {outcome.Kind} respCode={outcome.RespCode ?? "-"} {outcome.Detail ?? string.Empty}".TrimEnd());
-            return outcome.ServerAnswered
-                ? ReaderFirmwareUpdateOutcome.ServerError(outcome.RespCode, outcome.RespMessage, $"{api} {outcome.Kind}")
-                : ReaderFirmwareUpdateOutcome.ServerError(null, null, $"{api} {outcome.Kind} {outcome.Detail}".Trim());
+            if (outcome.ServerAnswered)
+                return ReaderFirmwareUpdateOutcome.ServerError(outcome.RespCode, outcome.RespMessage, $"{api} {outcome.Kind}");
+            string detail = $"{api} {outcome.Kind} {outcome.Detail}".Trim();
+            return IsNetworkFailure(outcome)
+                ? ReaderFirmwareUpdateOutcome.NetworkFailure(ReaderFirmwareUpdateOutcomeKind.ServerError, detail)
+                : ReaderFirmwareUpdateOutcome.ServerError(null, null, detail);
         }
 
-        /// <summary>업데이트 중 ①③ 실패 → 서버가 거절했으면 서버 오류(코드·메시지), 응답을 못 받았거나 형식 오류면 내려받기 실패.</summary>
+        /// <summary>
+        /// 업데이트 중 ①③ 실패 → 서버가 거절했으면 서버 오류(코드·메시지), 응답을 못 받았거나 형식 오류면 내려받기 실패. 그중 연결 실패(시간 초과·연결 불가)는
+        /// <see cref="ReaderFirmwareUpdateOutcome.IsNetworkError"/>를 켠다(계약 C29).
+        /// </summary>
         private ReaderFirmwareUpdateOutcome UpdateServerFailure(string api, RtmsOutcome outcome)
         {
             FileLogger.Warn(LogCategory.Reader, $"{Tag} {api} 실패 — {outcome.Kind} respCode={outcome.RespCode ?? "-"} {outcome.Detail ?? string.Empty}".TrimEnd());
-            return outcome.ServerAnswered
-                ? ReaderFirmwareUpdateOutcome.ServerError(outcome.RespCode, outcome.RespMessage, $"{api} {outcome.Kind}")
-                : ReaderFirmwareUpdateOutcome.Of(ReaderFirmwareUpdateOutcomeKind.DownloadFailed, $"{api} {outcome.Kind} {outcome.Detail}".Trim());
+            if (outcome.ServerAnswered)
+                return ReaderFirmwareUpdateOutcome.ServerError(outcome.RespCode, outcome.RespMessage, $"{api} {outcome.Kind}");
+            string detail = $"{api} {outcome.Kind} {outcome.Detail}".Trim();
+            return IsNetworkFailure(outcome)
+                ? ReaderFirmwareUpdateOutcome.NetworkFailure(ReaderFirmwareUpdateOutcomeKind.DownloadFailed, detail)
+                : ReaderFirmwareUpdateOutcome.Of(ReaderFirmwareUpdateOutcomeKind.DownloadFailed, detail);
         }
+
+        /// <summary>연결 실패 = RTMS 시간 초과·네트워크 오류(앱 업데이트 창 <c>UpdateWindowViewModel.ApplyLoadFailure</c>와 같은 기준).</summary>
+        private static bool IsNetworkFailure(RtmsOutcome outcome) =>
+            outcome.Kind is RtmsOutcomeKind.Timeout or RtmsOutcomeKind.NetworkError;
 
         private ReaderFirmwareUpdateResult Fail(ReaderFirmwareUpdateOutcomeKind kind, string detail)
         {

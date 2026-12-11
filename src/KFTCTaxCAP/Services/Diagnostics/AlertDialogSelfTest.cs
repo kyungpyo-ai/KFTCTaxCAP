@@ -213,6 +213,7 @@ internal static class AlertDialogSelfTest
         ok &= RunCloseRequestedFiresOnceCase();
         ok &= RunCopyTextCases();
         ok &= RunHasBodyCases();
+        ok &= RunInfoRowCases();
 
         return ok;
     }
@@ -297,6 +298,45 @@ internal static class AlertDialogSelfTest
 
         var withoutBody = new AlertDialogViewModel("제목만", AlertKind.Info, AlertButtons.OK);
         ok &= CheckBool("HasBody(본문 없음)", withoutBody.HasBody, false);
+
+        return ok;
+    }
+
+    /// <summary>
+    /// 정보 줄(PRD §3.1, 8차 계약 C26) — 없으면 HasInfoRows=false·HasDetail=HasBody(기존 겉모습 무변경), 있으면 제목만이어도 HasDetail=true,
+    /// AlertMessage → ViewModel로 그대로 전달, Ctrl+C 복사에 "이름 : 값 보조" 줄이 붙는다.
+    /// </summary>
+    private static bool RunInfoRowCases()
+    {
+        bool ok = true;
+
+        var plainTitle = new AlertDialogViewModel("제목만", AlertKind.Info, AlertButtons.OK);
+        ok &= CheckBool("정보 줄 없음 — HasInfoRows", plainTitle.HasInfoRows, false);
+        ok &= CheckBool("정보 줄 없음 — HasDetail = HasBody(제목만)", plainTitle.HasDetail, false);
+        var plainBody = new AlertDialogViewModel("제목\n본문", AlertKind.Info, AlertButtons.OK, infoRows: null);
+        ok &= CheckBool("정보 줄 null — HasDetail = HasBody(본문 있음)", plainBody.HasDetail, true);
+        var emptyRows = new AlertDialogViewModel("제목만", AlertKind.Info, AlertButtons.OK, Array.Empty<AlertInfoRow>());
+        ok &= CheckBool("정보 줄 빈 목록 — HasDetail", emptyRows.HasDetail, false);
+
+        var message = new AlertMessage(AlertKind.Success, "리더기 펌웨어 업데이트 완료", new[]
+        {
+            new AlertInfoRow("모델", "SDR-300"),
+            new AlertInfoRow("현재 버전", "1006", "(이전 버전으로 되돌림)", AlertInfoNoteKind.Warning),
+        });
+        var withRows = new AlertDialogViewModel(message.Text, message.Kind, AlertButtons.OK, message.InfoRows);
+        ok &= CheckBool("정보 줄 있음(제목만) — HasInfoRows", withRows.HasInfoRows, true);
+        ok &= CheckBool("정보 줄 있음(제목만) — HasDetail", withRows.HasDetail, true);
+        ok &= CheckBool("정보 줄 있음(제목만) — HasBody", withRows.HasBody, false);
+
+        string expectedCopy = "리더기 펌웨어 업데이트 완료" + Environment.NewLine + Environment.NewLine
+                              + "모델 : SDR-300" + Environment.NewLine + "현재 버전 : 1006 (이전 버전으로 되돌림)";
+        bool copyOk = withRows.CopyText == expectedCopy && withRows.InfoRows.Count == 2 && withRows.InfoRows[1].NoteKind == AlertInfoNoteKind.Warning;
+        LogViewModelCheck("CopyText(정보 줄)", copyOk, $"CopyText=\"{withRows.CopyText.Replace("\r\n", "\\r\\n")}\"");
+        ok &= copyOk;
+
+        bool plainMessageOk = new AlertMessage(AlertKind.Info, "제목").InfoRows.Count == 0;
+        LogViewModelCheck("AlertMessage 정보 줄 생략 → 빈 목록", plainMessageOk, $"Count={new AlertMessage(AlertKind.Info, "제목").InfoRows.Count}");
+        ok &= plainMessageOk;
 
         return ok;
     }

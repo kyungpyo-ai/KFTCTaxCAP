@@ -1,6 +1,8 @@
 using System;
 using System.ComponentModel;
+using System.Linq;
 using System.Windows;
+using KFTCTaxCAP.Services.Diagnostics;
 using System.Windows.Media;
 using System.Windows.Shapes;
 using System.Windows.Media.Animation;
@@ -42,11 +44,41 @@ public partial class ReaderUpdateProgressWindow : Window
 
     public ReaderUpdateProgressViewModel ViewModel { get; }
 
-    /// <summary>프로그램이 진행 카드를 닫는다(업데이트가 끝남 — 업데이트 창 복귀). 사용자 닫기(Alt+F4)는 막혀 있다.</summary>
+    /// <summary>
+    /// 프로그램이 진행 카드를 닫는다(업데이트가 끝남 — 업데이트 창 복귀). 사용자 닫기(Alt+F4)는 막혀 있다.
+    /// <para><b>소유한 창 먼저 닫기</b>(계약 C28, Phase 58 실기 B1): 전송 중 종료 요청의 경고창(<c>HomeWindow.BlockExitIfFirmwareUpdating</c>, owner = 이 카드)처럼
+    /// 이 카드가 소유한 모달 창이 떠 있으면 그 창을 먼저 정상 닫기(<see cref="Window.Close"/> → WM_CLOSE)로 닫는다. 카드만 닫으면 Win32가 소유 창을 WM_DESTROY로만
+    /// 없애는데, WPF는 모달 대기 해제(<c>DoDialogHide</c> → <c>_dispatcherFrame.Continue = false</c>)를 WM_CLOSE 경로에서만 해서 그 <c>ShowDialog</c> 프레임이
+    /// 영원히 남는다 — 그 아래 업데이트 창·리더기 설정 창의 <c>ShowDialog</c>도 돌아오지 못한다(dotnet/wpf#277).</para>
+    /// </summary>
     public void CloseFromCode()
     {
+        CloseOwnedWindows();
         _allowClose = true;
         Close();
+    }
+
+    private void CloseOwnedWindows()
+    {
+        // 닫으면 OwnedWindows가 바뀌므로 사본으로 돈다. 소유 창이 또 창을 소유하면 그 창의 닫기가 같은 규칙을 따르지 않으므로 깊은 쪽부터 닫는다.
+        foreach (Window owned in OwnedWindows.Cast<Window>().ToArray())
+            CloseOwnedTree(owned);
+    }
+
+    private static void CloseOwnedTree(Window window)
+    {
+        foreach (Window child in window.OwnedWindows.Cast<Window>().ToArray())
+            CloseOwnedTree(child);
+        try
+        {
+            FileLogger.Info(LogCategory.Ui, $"[리더기 업데이트 진행 카드] 닫기 전에 소유 창 닫음 — {window.GetType().Name} \"{window.Title}\"");
+            window.Close();
+        }
+        catch (InvalidOperationException ex)
+        {
+            // 이미 닫히는 중인 창 등 — 카드 닫기는 계속한다.
+            FileLogger.Warn(LogCategory.Ui, $"[리더기 업데이트 진행 카드] 소유 창 닫기 실패(무시) — {window.GetType().Name}: {ex.Message}");
+        }
     }
 
     private void ReaderUpdateProgressWindow_Loaded(object sender, RoutedEventArgs e)

@@ -123,6 +123,21 @@ public partial class AlertGalleryWindow : Window
                 Report(label, AlertDialog.Show(this, captured.Text, Caption, captured.Kind, captured.Buttons)));
         }
 
+        var headerInfo = new TextBlock
+        {
+            Text = "정보 줄 (8차 계약 C26)",
+            FontWeight = FontWeights.Bold,
+            Margin = new Thickness(0, 16, 0, 6),
+        };
+        CasePanel.Children.Add(headerInfo);
+
+        foreach (var c in InfoRowCases())
+        {
+            var captured = c;
+            AddButton(captured.Name, () =>
+                Report(captured.Name, AlertDialog.Show(this, captured.Message, Caption, captured.Buttons)));
+        }
+
         var header3 = new TextBlock
         {
             Text = "특수 동작",
@@ -174,6 +189,26 @@ public partial class AlertGalleryWindow : Window
             Report($"닫힌 owner ({(DateTime.Now - started).TotalMilliseconds:0}ms)", r);
         });
     }
+
+    /// <summary>
+    /// 정보 줄 예시(PRD §3.1 "정보 줄", 8차 계약 C26) — 리더기 성공 상향·하향(실제 문구 빌더 <c>ReaderUpdateMessages.SuccessAlert</c>),
+    /// 본문 + 정보 줄, 질문(YesNo) + 정보 줄(보조 문구 Normal). 갤러리 리더기 모델은 사용자 시안의 SDR-300.
+    /// </summary>
+    private static (string Name, AlertMessage Message, AlertButtons Buttons)[] InfoRowCases() => new[]
+    {
+        ("리더기 성공 상향 (1006 → 1008)", ViewModels.ReaderUpdate.ReaderUpdateMessages.SuccessAlert("SDR-300", "1006", "1008", isDowngrade: false), AlertButtons.OK),
+        ("리더기 성공 하향 (1008 → 1006, 주황 보조 문구)", ViewModels.ReaderUpdate.ReaderUpdateMessages.SuccessAlert("SDR-300", "1008", "1006", isDowngrade: true), AlertButtons.OK),
+        ("Info 본문 + 정보 줄", new AlertMessage(AlertKind.Info, "정보 줄 예시\n본문 아래에 정보 줄이 붙습니다.", new[]
+        {
+            new AlertInfoRow("모듈 ID", "C910540001"),
+            new AlertInfoRow("체크 시간", "2026-12-11 14:01:12", "(방금)"),
+        }), AlertButtons.OK),
+        ("Question YesNo + 정보 줄", new AlertMessage(AlertKind.Question, "펌웨어를 이전 버전으로 되돌릴까요?", new[]
+        {
+            new AlertInfoRow("현재 버전", "1008"),
+            new AlertInfoRow("되돌릴 버전", "1006", "(이전 버전)", AlertInfoNoteKind.Warning),
+        }), AlertButtons.YesNo),
+    };
 
     /// <summary>
     /// 조합 선택 콤보 3개(종류/본문 길이/버튼) 초기값을 채운다. 선택 가능한 수는 5×4×3=60가지지만

@@ -43,6 +43,9 @@ namespace KFTCTaxCAP.Services.Reader
 
         /// <summary>서버 ①②가 끝나지 않음(취소될 때까지) — 불러오는 중 화면용. `CKMOD`는 정상(창을 열기 전에 끝나야 하므로, 2026-12-09).</summary>
         LoadingForever,
+
+        /// <summary>서버 ①② 연결 실패(시간 초과·연결 불가 — 계약 C29). 실제 서비스가 RTMS <c>Timeout</c>/<c>NetworkError</c>에서 돌려주는 결과와 같은 모양.</summary>
+        ServerNetworkError,
     }
 
     /// <summary>
@@ -144,9 +147,18 @@ namespace KFTCTaxCAP.Services.Reader
 
             if (_scenario == FakeReaderFirmwareScenario.ServerError)
                 return new ReaderFirmwareVersionsResult(ReaderFirmwareUpdateOutcome.ServerError("320", "펌웨어 버전 정보 없음"), null);
+            if (_scenario == FakeReaderFirmwareScenario.ServerNetworkError)
+                return new ReaderFirmwareVersionsResult(ReaderFirmwareUpdateOutcome.NetworkFailure(ReaderFirmwareUpdateOutcomeKind.ServerError, "가짜 — ① Timeout"), null);
 
             return new ReaderFirmwareVersionsResult(ReaderFirmwareUpdateOutcome.Success(), BuildVersions(_scenario));
         }
+
+        /// <summary>
+        /// 실서버 리더기 1008 <c>progDetail</c> 원문(2026-12-11 실기 C14 수집, 계약 C27) — 머리 기호 <c>□</c>, 하위 항목 3칸 들여쓰기 <c>   -</c>·<c>   (</c>,
+        /// 줄 끝 공백이 섞여 있다. <see cref="FakeReaderFirmwareScenario.Normal"/>의 최신 버전 상세로 써서 갤러리·하네스가 "원문 그대로" 표시를 확인한다.
+        /// </summary>
+        internal const string RealServerDetailSample =
+            "□ 특정 해외카드 리딩 오류 수정 \n   - 9F02 AmountAuthN 거래금액 설정 오류 수정\n   - ATR 버퍼사이즈 늘림\n□ IC거래완료 처리중 카드삽입 여부 확인 로직 수정\n   (삽입 여부 부분 구간 추가)\n□ ACN암호화 기능 추가";
 
         /// <summary>시나리오별 서버 내역(최신순). 갤러리도 같은 데이터를 쓴다.</summary>
         internal static ReaderFirmwareVersions BuildVersions(FakeReaderFirmwareScenario scenario)
@@ -158,10 +170,12 @@ namespace KFTCTaxCAP.Services.Reader
                 _ => new[] { "1200", "1180", "1150" },
             };
             int[] detailLines = { 3, 2, 1, 2, 3, 1 };
-            var entries = versions.Select((v, i) => new ReaderFirmwareVersionEntry(
-                v,
-                $"리더기 펌웨어 {v} 개요 테스트",
-                string.Join("\r\n", Enumerable.Range(1, detailLines[i % detailLines.Length]).Select(n => $"- 리더기 펌웨어 {v} 변경 사항 테스트{n}"))));
+            var entries = versions.Select((v, i) => scenario == FakeReaderFirmwareScenario.Normal && i == 0
+                ? new ReaderFirmwareVersionEntry(v, "리더기 펌웨어 " + v + " 개요 테스트(실서버 1008 상세 원문)", RealServerDetailSample)
+                : new ReaderFirmwareVersionEntry(
+                    v,
+                    $"리더기 펌웨어 {v} 개요 테스트",
+                    string.Join("\r\n", Enumerable.Range(1, detailLines[i % detailLines.Length]).Select(n => $"- 리더기 펌웨어 {v} 변경 사항 테스트{n}"))));
             return new ReaderFirmwareVersions(versions[0], entries);
         }
 

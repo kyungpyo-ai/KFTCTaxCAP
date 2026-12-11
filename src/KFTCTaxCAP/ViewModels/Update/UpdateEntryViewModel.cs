@@ -8,7 +8,7 @@ namespace KFTCTaxCAP.ViewModels.Update;
 
 /// <summary>
 /// 업데이트 내역 한 버전(docs/app_update/PRD.md §5.2·§5.6 "업데이트 내역 배치(A안)"·"전체 내역 창", 시안 mockups/update_window_first_screen.html).
-/// 서버 <c>updateList[]</c> 항목 하나를 화면용으로 바꾼다 — 버전·요약·상세 줄(줄바꿈으로 나누고 빈 줄 제거)·최신 배지·선택됨·펼침.
+/// 서버 <c>updateList[]</c> 항목 하나를 화면용으로 바꾼다 — 버전·요약·상세 줄(줄바꿈으로 나누고 빈 줄 제거, 원문 머리 기호·들여쓰기 유지 — 계약 C27)·최신 배지·선택됨·펼침.
 /// 업데이트 창에서는 최신 카드(상세 전부 표시)와 이전 버전 한 줄 행(선택된 줄만 상세 펼침, <see cref="IsExpanded"/>)으로, 전체 내역 창에서는
 /// 상세까지 펼친 카드로 쓴다. 누름 처리는 부모 ViewModel 명령이 맡는다. WPF 타입을 참조하지 않는다.
 /// </summary>
@@ -27,8 +27,9 @@ public sealed partial class UpdateEntryViewModel : ObservableObject
         // (먼저 정리하면 줄바꿈이 공백이 되어 줄 구분이 사라진다).
         Summary = (RtmsLogText.Sanitize(summary, MaxSummaryChars) ?? string.Empty).Trim();
         RawDetailLines = SplitDetailLines(detail);
+        // 계약 C27(2026-12-11) — 서버 원문 그대로: 머리 기호(`-`·`□` 등)와 줄 앞 들여쓰기를 남긴다(머리표 떼기·View 글머리 점 없음).
         DetailLines = RawDetailLines
-            .Select(line => (RtmsLogText.Sanitize(StripBullet(line), MaxDetailLineChars) ?? string.Empty).Trim())
+            .Select(SanitizeDetailLine)
             .Where(line => line.Length > 0)
             .ToArray();
         IsLatest = isLatest;
@@ -58,11 +59,12 @@ public sealed partial class UpdateEntryViewModel : ObservableObject
 
     public bool HasSummary => Summary.Length > 0;
 
-    /// <summary><c>progDetail</c> 원문 줄 목록(빈 줄·공백만 있는 줄 제외, 서버 머리표 "- " 그대로, 정리 전 — 화면에 쓰지 않는다).</summary>
+    /// <summary><c>progDetail</c> 원문 줄 목록(빈 줄·공백만 있는 줄 제외, 서버 머리 기호·줄 앞 공백 그대로, 정리 전 — 화면에 쓰지 않는다).</summary>
     public IReadOnlyList<string> RawDetailLines { get; }
 
-    /// <summary>표시용 상세 줄 — 원문 줄에서 앞 머리표(<c>-</c>·<c>•</c>·<c>*</c>)와 공백을 떼고 줄마다 정리한 것(제어 문자 → 공백, 토큰 모양 가림,
-    /// <see cref="MaxDetailLineChars"/>자 + …). 글머리 점은 View가 그린다(2026-11-03 메인 확정).</summary>
+    /// <summary>표시용 상세 줄 — 원문 줄을 줄마다 정리한 것(탭 → 공백 4칸, 제어 문자 → 공백, 토큰 모양 가림, 줄 끝 공백 버림,
+    /// <see cref="MaxDetailLineChars"/>자 + …). 서버 머리 기호와 줄 앞 들여쓰기는 그대로 두고, View는 글머리 점을 그리지 않는다
+    /// (계약 C27, 사용자 확정 2026-12-11 — 이전 2026-11-03 "머리표 떼고 View가 점" 규칙을 대체).</summary>
     public IReadOnlyList<string> DetailLines { get; }
 
     public bool HasDetail => DetailLines.Count > 0;
@@ -91,26 +93,26 @@ public sealed partial class UpdateEntryViewModel : ObservableObject
     /// </summary>
     public bool IsExpanded => IsSelected && !IsDetailCollapsed;
 
+    /// <summary>탭 하나를 바꿀 공백(계약 C27 — 탭은 공백으로, 들여쓰기 의도가 화면에 남도록 4칸).</summary>
+    internal const string TabAsSpaces = "    ";
+
     /// <summary>
-    /// 줄 앞 머리표 떼기 — 앞 공백 뒤 <c>-</c>·<c>•</c>·<c>*</c> 한 글자가 공백(또는 줄 끝)과 이어질 때만 그 머리표와 공백을 뗀다
-    /// (<c>-5%</c>처럼 내용인 기호는 남긴다).
+    /// 상세 한 줄 정리(계약 C27) — 탭 → 공백 4칸 뒤 <see cref="RtmsLogText.Sanitize"/>(토큰 모양 가림, 제어 문자 → 공백, 길이 상한 + …),
+    /// 줄 끝 공백만 버린다(줄 앞 들여쓰기·머리 기호 유지). 공백만 남으면 빈 문자열(빈 줄로 보고 버린다).
     /// </summary>
-    internal static string StripBullet(string line)
+    internal static string SanitizeDetailLine(string? line)
     {
-        string t = line.Trim();
-        if (t.Length > 0 && (t[0] == '-' || t[0] == '•' || t[0] == '*') && (t.Length == 1 || char.IsWhiteSpace(t[1])))
-            return t.Substring(1).Trim();
-        return t;
+        string t = (RtmsLogText.Sanitize(line?.Replace("\t", TabAsSpaces), MaxDetailLineChars) ?? string.Empty).TrimEnd();
+        return t.Trim().Length == 0 ? string.Empty : t;
     }
 
-    /// <summary>상세 문자열 → 줄 목록. <c>\r\n</c>·<c>\n</c>·<c>\r</c>로 나누고 앞뒤 공백을 다듬어 빈 줄을 뺀다.</summary>
+    /// <summary>상세 문자열 → 줄 목록. <c>\r\n</c>·<c>\n</c>·<c>\r</c>로 나누고 공백만 있는 줄을 뺀다 — 줄 앞 공백은 남긴다(계약 C27 들여쓰기 보존).</summary>
     internal static IReadOnlyList<string> SplitDetailLines(string? detail)
     {
         if (string.IsNullOrEmpty(detail))
             return Array.Empty<string>();
         return detail!.Replace("\r\n", "\n").Replace('\r', '\n').Split('\n')
-            .Select(line => line.Trim())
-            .Where(line => line.Length > 0)
+            .Where(line => line.Trim().Length > 0)
             .ToArray();
     }
 }

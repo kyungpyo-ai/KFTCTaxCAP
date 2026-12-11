@@ -35,12 +35,13 @@ public enum ReaderUpdateWindowState
     Updating,
 }
 
-/// <summary>입력칸 검증 결과(PRD §5.2 — 서버 내역 문자열 일치).</summary>
+/// <summary>입력칸 검증 결과(PRD §5.2 — 앱 업데이트와 같은 규칙, 계약 C25).</summary>
 public enum ReaderUpdateInputStatus
 {
     NotReady,
     Empty,
-    NotInList,
+    InvalidFormat,
+    AboveLatest,
     SameAsCurrent,
     Downgrade,
     Latest,
@@ -497,12 +498,23 @@ public sealed partial class ReaderUpdateWindowViewModel : ObservableObject
     private void ApplyServerFailure(ReaderFirmwareUpdateOutcome outcome)
     {
         ErrorTitle = ReaderUpdateMessages.ServerErrorTitle;
-        ErrorCodeLabel = ReaderUpdateMessages.ServerCodeLabel;
-        ErrorCode = outcome.ResponseCode;
-        ErrorMessage = string.IsNullOrWhiteSpace(outcome.Message)
-            ? (string.IsNullOrEmpty(outcome.ResponseCode) ? ReaderUpdateMessages.ServerErrorWithoutMessage : string.Empty)
-            : ReaderUpdateEntryViewModel.Sanitize(outcome.Message);
-        ErrorHint = ReaderUpdateMessages.ServerErrorHint;
+        if (outcome.IsNetworkError)
+        {
+            // 서버 연결 실패(시간 초과·연결 불가, 계약 C29) — 앱 업데이트 창 오류 상태와 같은 두 줄, 응답코드 없음.
+            ErrorCodeLabel = string.Empty;
+            ErrorCode = null;
+            ErrorMessage = ReaderUpdateMessages.NetworkErrorBody;
+            ErrorHint = ReaderUpdateMessages.NetworkErrorHint;
+        }
+        else
+        {
+            ErrorCodeLabel = ReaderUpdateMessages.ServerCodeLabel;
+            ErrorCode = outcome.ResponseCode;
+            ErrorMessage = string.IsNullOrWhiteSpace(outcome.Message)
+                ? (string.IsNullOrEmpty(outcome.ResponseCode) ? ReaderUpdateMessages.ServerErrorWithoutMessage : string.Empty)
+                : ReaderUpdateEntryViewModel.Sanitize(outcome.Message);
+            ErrorHint = ReaderUpdateMessages.ServerErrorHint;
+        }
         FileLogger.Warn(LogCategory.Reader, $"[리더기{ReaderNumber} 업데이트 창] 버전 확인 실패 — {outcome}");
         State = ReaderUpdateWindowState.LoadFailed;
         Validate();
@@ -572,7 +584,8 @@ public sealed partial class ReaderUpdateWindowViewModel : ObservableObject
     }
 
     /// <summary>
-    /// 입력칸 검증(PRD §5.2) — 빈 값 / 현재와 같음(막음 — 현재 버전이 서버 내역에 없어도 이 안내가 먼저) / 서버 내역에 없음(문자열 일치) / 하향(경고, 허용) / 최신 / 그 밖 상향.
+    /// 입력칸 검증(PRD §5.2, 계약 C25 — 앱 업데이트와 같은 규칙) — 빈 값 / 숫자 4자리 아님 / 최신 초과 / 현재와 같음 / 하향(경고, 허용) / 최신 / 그 밖 상향.
+    /// 서버 내역 일치는 보지 않는다(운영 서버 ②는 현재보다 높은 버전만 주므로 하향 버전이 내역에 없다 — 없는 버전은 ③에서 서버가 거절).
     /// 내역 카드 선택 표시도 여기서 함께 정한다.
     /// </summary>
     internal void Validate()
@@ -602,17 +615,23 @@ public sealed partial class ReaderUpdateWindowViewModel : ObservableObject
             kind = upToDate ? UpdateInputMessageKind.None : UpdateInputMessageKind.Error;
             message = upToDate ? string.Empty : ReaderUpdateMessages.InputEmpty;
         }
+        else if (!(text.Length == 4 && text.All(c => c >= '0' && c <= '9')))
+        {
+            status = ReaderUpdateInputStatus.InvalidFormat;
+            kind = UpdateInputMessageKind.Error;
+            message = ReaderUpdateMessages.InputInvalidFormat;
+        }
+        else if (CompareVersions(text, _versions!.LatestVersion) > 0)
+        {
+            status = ReaderUpdateInputStatus.AboveLatest;
+            kind = UpdateInputMessageKind.Error;
+            message = ReaderUpdateMessages.InputAboveLatest(_versions.LatestVersion);
+        }
         else if (string.Equals(text, current, StringComparison.Ordinal))
         {
             status = ReaderUpdateInputStatus.SameAsCurrent;
             kind = UpdateInputMessageKind.Error;
             message = ReaderUpdateMessages.InputSameAsCurrent;
-        }
-        else if (!_versions!.Entries.Any(e => string.Equals(e.Version, text, StringComparison.Ordinal)))
-        {
-            status = ReaderUpdateInputStatus.NotInList;
-            kind = UpdateInputMessageKind.Error;
-            message = ReaderUpdateMessages.InputNotInList;
         }
         else if (CompareVersions(text, current) < 0)
         {
@@ -715,6 +734,7 @@ public sealed partial class ReaderUpdateWindowViewModel : ObservableObject
         if (!CanUpdate || _validatedTarget is not string target)
             return;
         string current = ComparisonCurrentVersion ?? string.Empty;
+        string modelNameBefore = ModelNameText;
         bool isDowngrade = CompareVersions(target, current) < 0;
 
         // 키오스크 고유번호(계약 C21, 사용자 확정 2026-12-10 — 앱 업데이트 UpdateWindowViewModel과 같은 기준·문구). 없으면 확인창 없이 Error 알림창.
@@ -775,8 +795,11 @@ public sealed partial class ReaderUpdateWindowViewModel : ObservableObject
         ReaderFirmwareUpdateOutcome outcome = result.Outcome;
         if (outcome.IsSuccess)
         {
-            AlertRequested?.Invoke(this, new AlertMessage(AlertKind.Success,
-                ReaderUpdateMessages.SuccessAlert(ReaderNumber, result.NewFirmwareVersion ?? target)));
+            // 계약 C26 — 모델·이전 버전은 업데이트 전 창 상태(CKMOD 결과)에서, 현재 버전은 서비스 결과(재부팅 뒤 리더기 버전)에서.
+            // 재조회(RunLoadAsync)가 Info를 바꾸기 전에 알린다.
+            string newVersion = result.NewFirmwareVersion ?? target;
+            AlertRequested?.Invoke(this, ReaderUpdateMessages.SuccessAlert(
+                modelNameBefore, current, newVersion, isDowngrade: CompareVersions(newVersion, current) < 0));
             // 성공 — 업데이트 창 정보 다시 조회(PRD §5.5): F/W가 바뀌었으므로 `CKMOD` + ①②(창 안에서).
             await RunLoadAsync(recheckReader: true);
             return;

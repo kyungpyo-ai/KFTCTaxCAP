@@ -1,4 +1,5 @@
 using KFTCTaxCAP.Services.Reader;
+using KFTCTaxCAP.ViewModels.Alerts;
 
 namespace KFTCTaxCAP.ViewModels.ReaderUpdate;
 
@@ -45,14 +46,28 @@ public static class ReaderUpdateMessages
     public const string ServerErrorHint = "잠시 후 다시 시도해 주세요.";
     public const string ServerErrorWithoutMessage = "서버가 요청을 처리하지 못했습니다.";
 
+    // 서버 연결 실패(시간 초과·연결 불가 — 계약 C29, Phase 58 실기 F1). 앱 업데이트 창과 같은 문구라 문자열을 새로 쓰지 않고 참조한다.
+    // 창 안 오류 블록: 제목은 ServerErrorTitle 그대로, 본문·안내 두 줄. 알림창: 첫 줄 제목 + 이 문구.
+    public const string NetworkErrorBody = Update.UpdateMessages.NetworkErrorTitleLine;
+    public const string NetworkErrorHint = Update.UpdateMessages.NetworkErrorHintLine;
+    public const string NetworkErrorMessage = Update.UpdateMessages.NetworkErrorMessage;
+
+    /// <summary>③(업데이트 중 ①③) 실패 알림 제목 — 서버 거절과 연결 실패가 같은 제목을 쓴다.</summary>
+    public const string DownloadServerFailedTitle = "펌웨어를 받지 못했습니다";
+
+    /// <summary>업데이트 중 ①③ 연결 실패 알림(Error, 계약 C29) — 제목 + 앱 업데이트와 같은 연결 실패 문구. 줄 폭은 <c>--alert-dialog-test self</c>.</summary>
+    public const string DownloadNetworkErrorAlert = DownloadServerFailedTitle + "\n" + NetworkErrorMessage;
+
     // ===================== 입력칸 =====================
 
     public const string UpToDateInputHint = "비워 두면 업데이트하지 않습니다";
     public const string UpToDateInputSectionNote = "이전 버전으로 되돌릴 때만 입력";
 
     public const string InputEmpty = "업데이트할 버전을 입력해 주세요.";
-    public const string InputNotInList = "서버에 등록된 버전이 아닙니다. 내역에 있는 버전을 입력해 주세요.";
+    public const string InputInvalidFormat = "버전 형식이 올바르지 않습니다. 예) 1008 (숫자 4자리)";
     public const string InputSameAsCurrent = "현재 리더기 펌웨어 버전입니다.";
+
+    internal static string InputAboveLatest(string latest) => $"최신 버전({FormatVersion(latest)})보다 높은 버전은 입력할 수 없습니다.";
 
     internal static string InputDowngrade(string current) =>
         $"현재({FormatVersion(current)})보다 이전 버전입니다. 업데이트를 누르면 한 번 더 확인합니다.";
@@ -105,10 +120,27 @@ public static class ReaderUpdateMessages
 
     // ===================== 결과 알림창 (PRD §5.5) =====================
 
-    public const string SuccessTitle = "업데이트 완료";
+    // 성공 알림(PRD §5.5 "성공:", 계약 C26, 사용자 확정 2026-12-11) — 제목 + 공용 알림창 정보 줄 3개(모델 / 이전 버전 / 현재 버전).
+    // "리더기 N"은 넣지 않는다. 하향이면 현재 버전 옆에 주황 보조 문구.
+    public const string SuccessTitle = "리더기 펌웨어 업데이트 완료";
+    public const string SuccessModelLabel = "모델";
+    public const string SuccessPreviousVersionLabel = "이전 버전";
+    public const string SuccessCurrentVersionLabel = "현재 버전";
+    public const string SuccessDowngradeNote = "(이전 버전으로 되돌림)";
 
-    internal static string SuccessAlert(int readerNumber, string version) =>
-        $"{SuccessTitle}\n리더기 {readerNumber} 펌웨어를 {FormatVersion(version)}{Particle(version)}\n업데이트했습니다.";
+    /// <param name="modelName">H/W 모델명(업데이트 창 "리더기 정보" 카드와 같은 값). 비었으면 "—".</param>
+    /// <param name="previousVersion">업데이트 전 F/W 버전.</param>
+    /// <param name="newVersion">업데이트 뒤 리더기가 알려 준 F/W 버전.</param>
+    /// <param name="isDowngrade">이전 버전으로 되돌렸으면 true — 현재 버전 옆에 <see cref="SuccessDowngradeNote"/>(경고 색).</param>
+    internal static AlertMessage SuccessAlert(string? modelName, string? previousVersion, string? newVersion, bool isDowngrade) =>
+        new(AlertKind.Success, SuccessTitle, new[]
+        {
+            new AlertInfoRow(SuccessModelLabel, string.IsNullOrWhiteSpace(modelName) ? "—" : modelName!.Trim()),
+            new AlertInfoRow(SuccessPreviousVersionLabel, FormatVersion(previousVersion)),
+            isDowngrade
+                ? new AlertInfoRow(SuccessCurrentVersionLabel, FormatVersion(newVersion), SuccessDowngradeNote, AlertInfoNoteKind.Warning)
+                : new AlertInfoRow(SuccessCurrentVersionLabel, FormatVersion(newVersion)),
+        });
 
     /// <summary>
     /// 펌웨어 전송 중 트레이 "종료"(Warning — PRD §4-7 전송 중 앱 종료, 계약 C20 ①). 종료하지 않는다. 줄 폭은 5차 자동 검증(<c>--alert-dialog-test self</c>).
@@ -141,6 +173,8 @@ public static class ReaderUpdateMessages
     internal static string? ForOutcome(ReaderFirmwareUpdateOutcome outcome) =>
         outcome.Kind switch
         {
+            // 서버 연결 실패(시간 초과·연결 불가, 계약 C29) — 앱 업데이트와 같은 문구. 서버 거절·형식 오류는 아래 그대로.
+            ReaderFirmwareUpdateOutcomeKind.ServerError or ReaderFirmwareUpdateOutcomeKind.DownloadFailed when outcome.IsNetworkError => DownloadNetworkErrorAlert,
             ReaderFirmwareUpdateOutcomeKind.Success => null,
             ReaderFirmwareUpdateOutcomeKind.Cancelled => null,
             ReaderFirmwareUpdateOutcomeKind.RestartNoResponse => null, // 알림창 없이 창 안 오류 블록(업데이트 창 ViewModel)
@@ -148,7 +182,7 @@ public static class ReaderUpdateMessages
             ReaderFirmwareUpdateOutcomeKind.ReaderNoResponse => "리더기가 응답하지 않습니다\n리더기 연결 상태를 확인한 뒤\n다시 시도해 주세요.",
             ReaderFirmwareUpdateOutcomeKind.ReaderRejected => $"리더기가 업데이트를 거절했습니다\n(응답코드 {Code(outcome.ResponseCode)})",
             ReaderFirmwareUpdateOutcomeKind.ServerError =>
-                "펌웨어를 받지 못했습니다\n"
+                DownloadServerFailedTitle + "\n"
                 + (string.IsNullOrWhiteSpace(outcome.Message) ? ServerErrorWithoutMessage : outcome.Message!.Trim())
                 + $"\n(응답코드 {Code(outcome.ResponseCode)})",
             ReaderFirmwareUpdateOutcomeKind.DownloadFailed => "펌웨어 파일을 내려받지 못했습니다\n네트워크 상태를 확인한 뒤\n다시 시도해 주세요.",

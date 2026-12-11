@@ -356,8 +356,7 @@
     <sys:Double x:Key="UpdateItemDetailFontSize">13</sys:Double>
     <sys:Double x:Key="UpdateItemDetailLineHeight">21</sys:Double>
     <Thickness x:Key="UpdateItemDetailMargin">0,6,0,0</Thickness>
-    <sys:Double x:Key="UpdateItemBulletSize">4</sys:Double>
-    <Thickness x:Key="UpdateItemBulletMargin">4,9,8,0</Thickness>
+    <!-- 상세 줄머리 점(UpdateItemBulletSize/Margin)은 계약 C27(2026-12-11)로 없앴다 — 서버 원문 머리 기호를 그대로 보인다 -->
     <!-- 스켈레톤(불러오는 중) 막대 -->
     <sys:Double x:Key="UpdateSkeletonShortWidth">90</sys:Double>
     <sys:Double x:Key="UpdateSkeletonMidWidth">200</sys:Double>

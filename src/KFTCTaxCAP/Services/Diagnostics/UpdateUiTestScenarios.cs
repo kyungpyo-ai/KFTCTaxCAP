@@ -270,13 +270,13 @@ internal static class UpdateUiTestScenarios
             "최신 1.0.2, 이전 0", $"{p1.Vm.LatestEntry?.DisplayVersion}, 이전 {p1.Vm.OlderEntries.Count}", "§5.6");
     }
 
-    /// <summary>S3 — P48-1 표(상세 줄 <c>\r\n</c>/<c>\n</c> 분리, 빈 줄 제거) + V1 기록 P48-1(서버 머리표 "- "는 떼고 글머리는 View가 그림).</summary>
+    /// <summary>S3 — P48-1 표(상세 줄 <c>\r\n</c>/<c>\n</c> 분리, 빈 줄 제거) + 8차 계약 C27(서버 원문 그대로 — 머리표 "- "·줄 앞 들여쓰기 유지, 줄 끝 공백만 버림, View 글머리 점 없음).</summary>
     private static void SelfDetailLines()
     {
         const string n = "S3 상세 줄";
         var entries = new[]
         {
-            new UpdateEntry(V("1.0.2"), "요약 A", "- 첫 줄\r\n\r\n- 둘째 줄\n   \n셋째 줄  \r\n"),
+            new UpdateEntry(V("1.0.2"), "요약 A", "- 첫 줄\r\n\r\n   - 둘째 줄\n   \n셋째 줄  \r\n"),
             new UpdateEntry(V("1.0.3"), "요약 B", ""),
         };
         Probe p = new(V("1.0.1"), _ => Task.FromResult(Ok(new VersionResponse(V("1.0.3"), "KFTCTaxCAP", entries))), FakeEngine(UpdateRunResultKind.HandedOff));
@@ -284,7 +284,7 @@ internal static class UpdateUiTestScenarios
         UpdateEntryViewModel? a = p.Vm.Entries.FirstOrDefault(e => e.DisplayVersion == "1.0.2");
         UpdateEntryViewModel? b = p.Vm.Entries.FirstOrDefault(e => e.DisplayVersion == "1.0.3");
         string lines = a is null ? "없음" : string.Join("|", a.DetailLines);
-        Expect(n, "줄 분리·빈 줄 제거·머리표 떼기", lines == "첫 줄|둘째 줄|셋째 줄", "첫 줄|둘째 줄|셋째 줄", lines, "P48-1 표(UpdateEntryViewModel)·V1 기록 P48-1");
+        Expect(n, "줄 분리·빈 줄 제거·원문 그대로(머리표·들여쓰기 유지)", lines == "- 첫 줄|   - 둘째 줄|셋째 줄", "- 첫 줄|   - 둘째 줄|셋째 줄", lines, "P48-1 표(UpdateEntryViewModel)·계약 C27");
         Expect(n, "요약·버전 문구", a is not null && a.Summary == "요약 A" && a.VersionText == "Ver 1.0.2", "요약 A / Ver 1.0.2",
             a is null ? "없음" : $"{a.Summary} / {a.VersionText}", "§5.2(버전 · progSummary · progDetail)");
         Expect(n, "상세 없음", b is not null && b.DetailLines.Count == 0 && !b.HasDetail, "0줄", b is null ? "없음" : b.DetailLines.Count + "줄", "P48-1 표");
@@ -698,7 +698,7 @@ internal static class UpdateUiTestScenarios
 
     /// <summary>
     /// S13 — CP1 L-3 회귀(서버 문자열 정리: 제어 문자 → 공백, 길이 상한 + …, 토큰 모양 가림)·PRD §5.6 "내역 요약 줄"(서버 값은 200자에서 자름)·§8 로그 가리기.
-    /// 상세 줄 분리는 유지되고(P48-1 표), 내용인 기호(<c>-5%</c>)는 남는다(V1 기록 P48-1 — 머리표 "- "만 뗌).
+    /// 상세 줄 분리는 유지되고(P48-1 표), 머리 기호는 원문 그대로 남는다(8차 계약 C27 — 이전 V1 기록 P48-1 "머리표 "- "만 뗌"을 대체). 탭은 공백 4칸.
     /// </summary>
     private static void SelfServerTextSanitize()
     {
@@ -708,16 +708,16 @@ internal static class UpdateUiTestScenarios
         var ctl = new UpdateEntryViewModel(V("1.0.2"), "요약\t탭\u0007벨\r\n줄", "- 상세\t탭\u0001\r\n- 둘째", false);
         Expect(n, "요약 제어 문자 → 공백", ctl.Summary == "요약 탭 벨  줄" && !ctl.Summary.Any(char.IsControl),
             "\"요약 탭 벨  줄\"(제어 문자 없음)", $"\"{ctl.Summary}\"", "CP1 L-3(제어 문자 정리)·§8");
-        Expect(n, "상세 줄 분리 유지 + 줄 안 제어 문자 → 공백", string.Join("|", ctl.DetailLines) == "상세 탭|둘째" && !ctl.DetailLines.Any(l => l.Any(char.IsControl)),
-            "상세 탭|둘째", string.Join("|", ctl.DetailLines), "P48-1 표(줄 분리)·CP1 L-3");
+        Expect(n, "상세 줄 분리 유지 + 탭 → 공백 4칸 + 줄 안 제어 문자 → 공백", string.Join("|", ctl.DetailLines) == "- 상세    탭|- 둘째" && !ctl.DetailLines.Any(l => l.Any(char.IsControl)),
+            "- 상세····탭|- 둘째", string.Join("|", ctl.DetailLines).Replace(" ", "·"), "P48-1 표(줄 분리)·CP1 L-3·계약 C27");
 
         string longText = new string('가', 250);
         var lng = new UpdateEntryViewModel(V("1.0.2"), longText, "- " + new string('나', 250), false);
         Expect(n, "요약 200자 + …", lng.Summary.Length == 201 && lng.Summary.EndsWith("…", StringComparison.Ordinal) && lng.Summary.Substring(0, 200) == longText.Substring(0, 200),
             "201자(200 + …)", $"{lng.Summary.Length}자, 끝 \"{lng.Summary.Substring(Math.Max(0, lng.Summary.Length - 2))}\"", "§5.6(서버 값은 200자에서 자름)·CP1 L-3");
         string d0 = lng.DetailLines.FirstOrDefault() ?? "";
-        Expect(n, "상세 한 줄 200자 + …", d0.Length == 201 && d0.EndsWith("…", StringComparison.Ordinal) && d0[0] == '나',
-            "201자(200 + …)", $"{d0.Length}자", "CP1 L-3(길이 상한)");
+        Expect(n, "상세 한 줄 200자 + …(머리표 포함)", d0.Length == 201 && d0.EndsWith("…", StringComparison.Ordinal) && d0.StartsWith("- 나", StringComparison.Ordinal),
+            "201자(200 + …), \"- 나\"로 시작", $"{d0.Length}자", "CP1 L-3(길이 상한)·계약 C27");
         var exact200 = new UpdateEntryViewModel(V("1.0.2"), new string('다', 200), "", false);
         Expect(n, "요약 정확히 200자 → 그대로", exact200.Summary.Length == 200 && !exact200.Summary.EndsWith("…", StringComparison.Ordinal), "200자, … 없음", exact200.Summary.Length + "자", "§5.6");
 
@@ -728,8 +728,8 @@ internal static class UpdateUiTestScenarios
         Expect(n, "토큰 모양 가림(상세 — token= 값·Bearer 값)", detailMasked, "원문 없음, 2줄 유지", string.Join("|", tok.DetailLines), "CP1 L-3·§8");
 
         var sym = new UpdateEntryViewModel(V("1.0.2"), "요약", "-5% 할인 적용\r\n- -5% 표기\r\n• 점 머리표\r\n* 별 머리표\r\n-", false);
-        Expect(n, "내용 기호 유지·머리표만 뗌", string.Join("|", sym.DetailLines) == "-5% 할인 적용|-5% 표기|점 머리표|별 머리표",
-            "-5% 할인 적용|-5% 표기|점 머리표|별 머리표", string.Join("|", sym.DetailLines), "V1 기록 P48-1(머리표 \"- \"는 떼고 내용 기호는 남김)·P48-1 표(빈 줄 제거)");
+        Expect(n, "머리 기호 원문 그대로(떼지 않음)", string.Join("|", sym.DetailLines) == "-5% 할인 적용|- -5% 표기|• 점 머리표|* 별 머리표|-",
+            "-5% 할인 적용|- -5% 표기|• 점 머리표|* 별 머리표|-", string.Join("|", sym.DetailLines), "계약 C27(서버 원문 그대로 — 이전 V1 기록 P48-1 머리표 떼기 대체)·P48-1 표(빈 줄 제거)");
     }
 
     // ==================================================================
@@ -934,8 +934,8 @@ internal static class UpdateUiTestScenarios
         Expect(n, "새 버전 3개 → 링크 없음", v.NewVersionCount == 3 && !v.HasHiddenEntries && v.FullHistoryLinkText.Length == 0 && !v.OpenFullHistoryCommand.CanExecute(null),
             "3개, 숨김 0, 링크 없음", $"{v.NewVersionCount}개, 숨김 {v.HiddenEntryCount}, \"{v.FullHistoryLinkText}\"", "§5.6(새 버전 4개 이상일 때만)");
         string detail = v.LatestEntry is null ? "-" : string.Join("|", v.LatestEntry.DetailLines);
-        Expect(n, "최신 카드 상세 4줄", detail == "KFTCTaxCAP 104 버전 설명 Test1|KFTCTaxCAP 104 버전 설명 Test2|KFTCTaxCAP 104 버전 설명 Test3|KFTCTaxCAP 104 버전 설명 Test4",
-            "가짜 서버 0104 progDetail 4줄(머리표 뗌)", detail, "§3.3(줄 단위)·§5.6(최신 카드 상세 전부)·V1 기록 P48-1");
+        Expect(n, "최신 카드 상세 4줄", detail == "- KFTCTaxCAP 104 버전 설명 Test1|- KFTCTaxCAP 104 버전 설명 Test2|- KFTCTaxCAP 104 버전 설명 Test3|- KFTCTaxCAP 104 버전 설명 Test4",
+            "가짜 서버 0104 progDetail 4줄(원문 그대로 — 머리표 유지)", detail, "§3.3(줄 단위)·§5.6(최신 카드 상세 전부)·계약 C27");
         Expect(n, "입력 기본값", v.InputText == "1.0.4" && v.InputStatus == UpdateInputStatus.Latest && v.InputMessage == C6Latest("1.0.4") && v.CanUpdate,
             "1.0.4, Latest, 업데이트 켜짐", $"{v.InputText}, {v.InputStatus}, \"{v.InputMessage}\", {v.CanUpdate}", "§5.3·C6");
         List<RecordedRequest> reqs = GetRequests();

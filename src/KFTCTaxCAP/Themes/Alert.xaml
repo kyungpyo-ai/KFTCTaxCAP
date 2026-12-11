@@ -50,6 +50,24 @@
     <!-- D6: 본문 최대 높이, 넘치면 본문만 스크롤 -->
     <sys:Double x:Key="AlertBodyMaxHeight">320</sys:Double>
 
+    <!-- ===================== 정보 줄(선택 — PRD §3.1, 8차 계약 C26, 2026-12-11) ===================== -->
+    <!-- 제목(또는 본문) 아래 표처럼 그리는 "이름 · 값 · 보조 문구" 줄. 정보 줄이 없으면 이 키들은 쓰이지 않는다(기존 겉모습 무변경).
+         글자 크기는 본문과 같은 13(이름 Regular 회색 · 값 Bold) — 본문 자리에 놓이므로 본문 위계를 따른다. 보조 문구만 12로 한 단계 낮춘다
+         (업데이트 창 정보 카드의 이름 12 / 값 14 위계를 알림창 본문 13 기준으로 옮긴 것). 줄 높이는 본문과 같은 20, 줄 사이 4 → 줄 간격 24
+         (표 모양이라 문단 본문(20)보다 한 칸 숨을 둔다). -->
+    <!-- 제목 상자 → 첫 정보 줄 상자 = 이 값 6 + 줄 위 여백 4 = 10. 본문의 4보다 넓게 — 제목과 표를 "제목 / 내용"으로 나눠 보이게 -->
+    <Thickness x:Key="AlertInfoRowsMargin">0,6,0,0</Thickness>
+    <!-- 줄마다 위로 4(첫 줄 포함) -->
+    <Thickness x:Key="AlertInfoRowMargin">0,4,0,0</Thickness>
+    <!-- 이름 열 → 값. 아이콘 → 텍스트 간격(16)과 같은 값 -->
+    <Thickness x:Key="AlertInfoValueMargin">16,0,0,0</Thickness>
+    <!-- 값 → 보조 문구 -->
+    <Thickness x:Key="AlertInfoNoteMargin">8,0,0,0</Thickness>
+    <sys:Double x:Key="AlertInfoNoteFontSize">12</sys:Double>
+    <!-- 보조 문구 경고(주황) — 새 색이 아니라 업데이트 창 입력칸 경고 글자색(UpdateWarningTextColor #C77700)을 그대로 쓴다.
+         AlertWarningFg #F5A623은 아이콘 원 색이라 흰 바탕 작은 글자로는 옅다(Colors.xaml 주석과 같은 판단). -->
+    <SolidColorBrush x:Key="AlertInfoNoteWarningBrush" Color="{StaticResource UpdateWarningTextColor}"/>
+
     <!-- ===================== 버튼 ===================== -->
     <!-- 텍스트(또는 아이콘) 영역 아래 → 버튼 윗변. 원본 캡처: 제목만 y=128, 본문 1줄 y=130 -->
     <Thickness x:Key="AlertButtonRowMargin">0,64,0,0</Thickness>
@@ -87,6 +105,26 @@
         <Setter Property="LineStackingStrategy" Value="BlockLineHeight"/>
         <Setter Property="TextWrapping" Value="Wrap"/>
         <Setter Property="RenderOptions.ClearTypeHint" Value="Enabled"/>
+    </Style>
+
+    <!-- 정보 줄 이름: 회색 보조 글자(SubTextBrush #8B95A1 — 업데이트 창 정보 카드 이름과 같은 색) -->
+    <Style x:Key="AlertInfoNameTextStyle" TargetType="TextBlock" BasedOn="{StaticResource AlertBodyTextStyle}">
+        <Setter Property="Foreground" Value="{StaticResource SubTextBrush}"/>
+        <Setter Property="TextWrapping" Value="NoWrap"/>
+    </Style>
+
+    <!-- 정보 줄 값: 굵게(CardTitleTextBrush #333D4B — 업데이트 창 정보 카드 값 InfoValueStyle과 같은 색) -->
+    <Style x:Key="AlertInfoValueTextStyle" TargetType="TextBlock" BasedOn="{StaticResource AlertBodyTextStyle}">
+        <Setter Property="FontWeight" Value="Bold"/>
+        <Setter Property="Foreground" Value="{StaticResource CardTitleTextBrush}"/>
+        <Setter Property="TextWrapping" Value="NoWrap"/>
+    </Style>
+
+    <!-- 정보 줄 보조 문구: 12, 줄 높이 20 그대로(BlockLineHeight라 13 값과 기준선이 거의 같은 높이에 온다). 색은 종류별(AlertDialog.xaml 트리거) -->
+    <Style x:Key="AlertInfoNoteTextStyle" TargetType="TextBlock" BasedOn="{StaticResource AlertBodyTextStyle}">
+        <Setter Property="FontSize" Value="{StaticResource AlertInfoNoteFontSize}"/>
+        <Setter Property="Foreground" Value="{StaticResource SubTextBrush}"/>
+        <Setter Property="TextWrapping" Value="NoWrap"/>
     </Style>
 
     <!-- ===================== 포커스 링(D5) ===================== -->

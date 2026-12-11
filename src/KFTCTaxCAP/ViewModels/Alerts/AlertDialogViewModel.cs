@@ -1,5 +1,6 @@
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using CommunityToolkit.Mvvm.ComponentModel;
 using CommunityToolkit.Mvvm.Input;
 
@@ -13,11 +14,13 @@ namespace KFTCTaxCAP.ViewModels.Alerts;
 /// </summary>
 public sealed partial class AlertDialogViewModel : ObservableObject
 {
-    public AlertDialogViewModel(string? text, AlertKind kind, AlertButtons buttons)
+    /// <param name="infoRows">선택 정보 줄(PRD §3.1, 8차 계약 C26). null·빈 목록이면 예전과 똑같다.</param>
+    public AlertDialogViewModel(string? text, AlertKind kind, AlertButtons buttons, IEnumerable<AlertInfoRow>? infoRows = null)
     {
         var (title, body) = AlertTextSplitter.Split(text);
         Title = title;
         Body = body;
+        InfoRows = infoRows?.Where(r => r != null).ToArray() ?? Array.Empty<AlertInfoRow>();
         Kind = kind;
         ButtonsMode = buttons;
         Buttons = AlertBehavior.ButtonsFor(buttons);
@@ -38,6 +41,17 @@ public sealed partial class AlertDialogViewModel : ObservableObject
     /// <summary>본문이 있으면 true — 없으면 View가 제목을 아이콘 세로 중앙에 둔다(PRD §2.2).</summary>
     public bool HasBody => Body.Length > 0;
 
+    /// <summary>정보 줄(이름 · 값 · 보조 문구). 없으면 빈 목록.</summary>
+    public IReadOnlyList<AlertInfoRow> InfoRows { get; }
+
+    public bool HasInfoRows => InfoRows.Count > 0;
+
+    /// <summary>
+    /// 제목 아래에 무언가(본문 또는 정보 줄)가 있으면 true — 제목 위치(아이콘 세로 중앙 / 위)와 텍스트 → 버튼 간격을 정한다.
+    /// 정보 줄이 없으면 <see cref="HasBody"/>와 같다(기존 알림창 겉모습 무변경).
+    /// </summary>
+    public bool HasDetail => HasBody || HasInfoRows;
+
     public AlertKind Kind { get; }
 
     public AlertButtons ButtonsMode { get; }
@@ -48,8 +62,17 @@ public sealed partial class AlertDialogViewModel : ObservableObject
     /// <summary>열릴 때 재생할 알림음(재생은 View).</summary>
     public AlertSound Sound { get; }
 
-    /// <summary>Ctrl+C로 복사할 문구(D7) — 제목 + 빈 줄 + 본문. 본문이 없으면 제목만.</summary>
-    public string CopyText => HasBody ? Title + Environment.NewLine + Environment.NewLine + Body.Replace("\n", Environment.NewLine) : Title;
+    /// <summary>Ctrl+C로 복사할 문구(D7) — 제목 + 빈 줄 + 본문(+ 빈 줄 + 정보 줄 "이름 : 값 보조"). 본문·정보 줄이 없으면 제목만.</summary>
+    public string CopyText
+    {
+        get
+        {
+            string text = HasBody ? Title + Environment.NewLine + Environment.NewLine + Body.Replace("\n", Environment.NewLine) : Title;
+            if (HasInfoRows)
+                text += Environment.NewLine + Environment.NewLine + string.Join(Environment.NewLine, InfoRows.Select(r => r.ToCopyLine()));
+            return text;
+        }
+    }
 
     /// <summary>닫힌 결과. 아직 닫히지 않았으면 null.</summary>
     public AlertResult? Result { get; private set; }
